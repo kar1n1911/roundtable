@@ -1,6 +1,7 @@
 import {workflowStore} from './workflows.mjs'
 import {materialReader} from './materials.mjs'
 import {execFile} from 'node:child_process'
+import {existsSync} from 'node:fs'
 import {promisify} from 'node:util'
 import {fileURLToPath} from 'node:url'
 import {setTimeout as delay} from 'node:timers/promises'
@@ -23,7 +24,9 @@ export default async function activate(orca){
    const args=show==='panel'?['--panel','roundtable']:['--editor',fileURLToPath(new URL('../Roundtable.roundtable',import.meta.url))]
    if(show!=='panel')client.set('studio-room',room)
    const cli=process.env.ORCA_CLI_COMMAND||'/Applications/Orca.app/Contents/Resources/bin/orca'
-   await promisify(execFile)(cli,['plugin','open','local.roundtable',...args,'--json'],{timeout:15000})
+   // GitHub installs use the repository owner. A configured dev checkout is local.
+   const key=servicePath?'local.roundtable':'kar1n1911.roundtable'
+   await promisify(execFile)(cli,['plugin','open',key,...args,'--json'],{timeout:15000})
    if(show!=='panel')orca.panels.post('studio.open',{room})
    else orca.panels.post('studio.panel',{room})
    return {}
@@ -83,7 +86,10 @@ export default async function activate(orca){
        if(client.online())throw Error('后台正在退出，请稍后刷新')
      }
    }else if(permissionAction||input.action==='team-import'||input.action==='service-start'||input.action==='start'||input.action==='resume'){
-     await client.start(nodePath,servicePath)
+     // The distributed manifest has no machine-specific paths. Let the bus
+     // locate background.mjs relative to itself and use the user's Node runtime.
+     const node=nodePath||['/opt/homebrew/bin/node','/usr/local/bin/node'].find(x=>existsSync(x))||'node'
+     await client.start(node,servicePath||undefined)
    }
    if(input.action?.startsWith('service-'))input={room:input.room,op:'read'}
    const former=()=>client.get('former/'+input.room)??[]
