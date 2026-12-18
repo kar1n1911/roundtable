@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "ChatGPT 单入口",
+  "members": [
+    {
+      "who": "ChatGPT-研究员",
+      "role": "researcher",
+      "provider": "chatgpt",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "ChatGPT-分析员",
+      "role": "analyst",
+      "provider": "chatgpt",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "ChatGPT-审稿人",
+      "role": "reviewer",
+      "provider": "chatgpt",
+      "model": "",
+      "effort": "auto"
+    }
+  ]
+}

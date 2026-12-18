@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "OpenAI · ChatGPT + Codex",
+  "members": [
+    {
+      "who": "OpenAI-研究员",
+      "role": "researcher",
+      "provider": "chatgpt",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "OpenAI-分析员",
+      "role": "analyst",
+      "provider": "codex",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "OpenAI-审稿人",
+      "role": "reviewer",
+      "provider": "chatgpt",
+      "model": "",
+      "effort": "auto"
+    }
+  ]
+}

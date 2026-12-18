@@ -1,0 +1,49 @@
+import {DatabaseSync} from 'node:sqlite'
+import {randomUUID} from 'node:crypto'
+import {mkdirSync} from 'node:fs'
+import {homedir} from 'node:os'
+import {join} from 'node:path'
+import {spawn} from 'node:child_process'
+import {setTimeout as delay} from 'node:timers/promises'
+import {fileURLToPath} from 'node:url'
+
+export const root=join(homedir(),'.orca-roundtable')
+export function bus(){
+ mkdirSync(root,{mode:0o700,recursive:true})
+ const db=new DatabaseSync(join(root,'scheduler.db'))
+ db.exec(`PRAGMA busy_timeout=3000;
+ CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY,v TEXT);
+ CREATE TABLE IF NOT EXISTS queue(id TEXT PRIMARY KEY,stamp INTEGER,req TEXT,reply TEXT);`)
+ const get=k=>JSON.parse(db.prepare('SELECT v FROM kv WHERE k=?').get(k)?.v??'null')
+ const set=(k,v)=>db.prepare('INSERT OR REPLACE INTO kv VALUES(?,?)').run(k,JSON.stringify(v))
+ function online(){return Date.now()-(get('beat')??0)<6000}
+ async function send(input){
+   const id=randomUUID()
+   db.prepare('INSERT INTO queue VALUES(?,?,?,NULL)').run(id,Date.now(),JSON.stringify(input))
+   for(let i=0;i<600;i++){
+     await delay(50)
+     const raw=db.prepare('SELECT reply FROM queue WHERE id=?').get(id)?.reply
+     if(!raw)continue
+     db.prepare('DELETE FROM queue WHERE id=?').run(id)
+     const {error,result}=JSON.parse(raw)
+     if(error)throw Error(error)
+     return result
+   }
+   db.prepare('DELETE FROM queue WHERE id=? AND req IS NOT NULL').run(id)
+   throw Error('调度超时，刷新核对状态后再操作')
+ }
+ async function start(node=process.execPath,file=fileURLToPath(new URL('../background.mjs',import.meta.url))){
+   if(online())return
+   if(!node||!file)throw Error('请运行 node configure.mjs')
+   let failed=false
+   const child=spawn(node,[file,'serve'],{detached:true,stdio:'ignore',cwd:root})
+   child.on('error',()=>{failed=true})
+   child.unref()
+   for(let i=0;i<80&&!failed;i++){
+     await delay(50)
+     if(online())return
+   }
+   throw Error('无法启动后台服务，请在插件目录运行 node background.mjs serve')
+ }
+ return {get,set,db,online,start,send}
+}

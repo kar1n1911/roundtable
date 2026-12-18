@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "name": "7 人 · OpenAI · ChatGPT + Codex",
+  "members": [
+    {
+      "who": "OA-数学研究员",
+      "role": "theorist",
+      "provider": "chatgpt",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "OA-数学审稿人",
+      "role": "skeptic",
+      "provider": "chatgpt",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "OA-架构师",
+      "role": "architect",
+      "provider": "codex",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "OA-工程师",
+      "role": "engineer",
+      "provider": "codex",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "OA-独立审查员",
+      "role": "auditor",
+      "provider": "codex",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "OA-实验分析员",
+      "role": "experimenter",
+      "provider": "chatgpt",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "OA-研究助手",
+      "role": "recorder",
+      "provider": "chatgpt",
+      "model": "",
+      "effort": "auto"
+    }
+  ]
+}

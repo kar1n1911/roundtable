@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roundtable · Orca 圆桌研究工作台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#173931;background:#fafbf8;font:17px/1.82 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}main{max-width:1070px;margin:auto;padding:28px 5vw 60px}header,nav,.line{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header{margin-bottom:26px}header img{width:53px}h1{font-size:25px;line-height:1.15;letter-spacing:-.7px;margin:0}small,figcaption,footer{font-size:14px;color:#516861}header a{margin-left:auto}a{color:#10634b;text-underline-offset:4px}a:hover{text-decoration-thickness:2px}.hero,figure img{display:block;width:100%;border-radius:16px;border:1px solid #dfe6dc}section{margin:42px auto;max-width:730px}h2{font-size:clamp(23px,3vw,31px);letter-spacing:-.5px;line-height:1.38;margin:0 0 16px}p{margin:0 0 14px}figure{margin:0}figure img{border-radius:10px}nav{gap:4px;margin:0 0 14px;border-bottom:1px solid #cfdcd3}button{font:inherit;font-weight:550;font-size:15px;cursor:pointer;background:none;color:#516861;border:0;border-bottom:3px solid transparent;padding:8px 13px}button[aria-pressed=true]{color:#05664b;border-color:#05664b}button:hover{background:#e5f3ea}figcaption{margin-top:12px}ol{padding-left:1.4em}li{margin:11px 0}footer{border-top:1px solid #d8e1da;padding-top:20px}code{overflow-wrap:anywhere;font-size:.92em}strong{font-weight:620}details{padding:14px 0;border-top:1px solid #d8e1da}summary{cursor:pointer;font-weight:600}details p{font-size:16px;margin:10px 0 0} @media(max-width:600px){main{padding-top:16px}header{gap:10px}header img{width:42px}header a{font-size:14px}body{font-size:16px}button{font-size:14px;padding:8px 6px}section{margin:30px 0}h1{font-size:22px}}
+</style>
+<main>
+<header><img src="icon.png" alt=""><div><h1>Roundtable</h1><small>macOS · Orca · v1.0.0</small></div><a href="#start">开始使用 ↓</a></header>
+<img class="hero" src="cover.png" alt="Roundtable 圆桌研究工作台。让多个模型独立作答，再匿名互审。">
+<section>
+<h2>搜索快了 30%，功劳该算给缓存吗？</h2>
+<p>看这组演示数据。关闭缓存时，搜索延迟中位数为 120 毫秒。开启缓存后降到 84 毫秒。再看实验记录，第二组还多跑了 100 次预热请求。仅凭这两组数据，无法分清缓存和预热各自的作用。</p>
+<p>在 Orca 里，把数据和实验记录交给同一支团队。成员先各自作答，再按匿名编号审查彼此的依据。打开综合报告，点<strong>「补充实验」</strong>，让团队设计一组能区分两种影响的对照实验。原稿和后续报告都能在历史里找到。</p>
+</section>
+<nav aria-label="界面演示"><button aria-pressed="true">01 选择材料</button><button aria-pressed="false">02 交叉审查</button><button aria-pressed="false">03 继续研究</button></nav>
+<figure><a id="zoom" href="workflow.png" target="_blank" rel="noopener"><img id="shot" src="workflow.png" alt="使用实验设计工作流，选择七个席位与两份材料"></a>
+<figcaption aria-live="polite"><span id="caption">选好成员和材料，设定每次调用的输入预算。</span> 演示数据，点击图片查看原图。</figcaption></figure>
+<section>
+<h2>先选问题，再决定要审到哪一步</h2>
+<p>内置论文审查、项目审计、实验设计和文档编写四套工作流。选好成员、材料要求、预算和交付格式后，可以把配置存成当前项目的模板。</p>
+<p>以七席团队为例，快速汇总只需 8 次调度。按分歧复核需要 15 或 22 次。若希望所有结论都再核查一轮，可选强制复核，预计 22 次。以上均假设全员完成且没有重试，调度次数不能直接换算成费用。</p>
+<p>团队可以使用 ChatGPT、Codex CLI、Claude、Gemini（agy）和本地 HTTP 模型。模型和角色可分别配置。研究结果也可以转为实施计划，执行前由你审批，最终合并仍由你决定。</p>
+</section>
+<section id="start">
+<h2>第一次使用，从两席开始</h2>
+<ol><li>按<a href="../README.md#本机安装">安装说明</a>配置插件。打开 Orca 的圆桌侧栏，添加两位已配置好模型的成员，启动后台，保留只读权限。</li><li>打开「圆桌主页面」，选择「实验设计」，添加非敏感的 CSV 和实验记录。核对材料预览、席位与预算，再发起研究。</li><li>打开「综合报告」，选「追问」「补充实验」「二次审查」或「修订」。确认来源并发起续研。补充实验会生成方案，不会自动运行实验。</li></ol>
+<details open><summary>材料会发送给谁？</summary><p>文件在本机提取文字。研究题目、材料、所选历史稿件和允许访问的项目内容可能发送给参与席位的模型提供商，消耗你的额度。长文会按预算节选。历史记录保存在本机，匿名编号仅用于互审，房间内的公开报告可查看作者。</p></details>
+<details><summary>安装前需要哪些环境和权限？</summary><p>适用于 macOS，要求 Orca 1.4.276 及以上和 Node.js 22.13 及以上。读取文字型 PDF 需要 Poppler。插件使用本机账户运行 Node.js，可读写文件、联网和启动子进程。Orca 授予插件存储和工作区读取权限。房间只读设置约束成员操作，无法隔离插件进程本身。</p></details>
+<details><summary>续研会继承哪些材料？</summary><p>默认继承原问题和选定阶段的公开稿件。旧附件和其他阶段不会自动加入。需要重新核对原数据时，请再次添加文件或关联项目。新报告可以导出为 Markdown，保留来源轮次和阶段。</p></details>
+</section>
+<footer class="line"><strong>Roundtable 1.0.0</strong><a href="../README.md">使用手册</a><a href="../RELEASE.md">首版验收记录</a></footer>
+</main>
+<script>
+const shots=[['workflow','选好成员和材料，设定每次调用的输入预算。'],['review','查看每席进度和耗时，同一阶段的稿件齐备后再公开。'],['report','从报告里的疑点发起下一轮研究，保留原稿和来源。']]
+const buttons=document.querySelectorAll('nav button')
+buttons.forEach((b,i)=>b.onclick=()=>{
+ const [file,label]=shots[i]
+ document.getElementById('zoom').href=document.getElementById('shot').src=file+'.png'
+ document.getElementById('shot').alt=document.getElementById('caption').textContent=label
+ buttons.forEach(x=>x.setAttribute('aria-pressed',String(x===b)))
+})
+</script>
+</html>

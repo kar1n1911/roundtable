@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Gemini 单入口",
+  "members": [
+    {
+      "who": "Gemini-研究员",
+      "role": "researcher",
+      "provider": "gemini",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "Gemini-分析员",
+      "role": "analyst",
+      "provider": "gemini",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "Gemini-审稿人",
+      "role": "reviewer",
+      "provider": "gemini",
+      "model": "",
+      "effort": "auto"
+    }
+  ]
+}

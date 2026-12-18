@@ -1,0 +1,112 @@
+import {workflowStore} from './workflows.mjs'
+import {materialReader} from './materials.mjs'
+import {execFile} from 'node:child_process'
+import {promisify} from 'node:util'
+import {fileURLToPath} from 'node:url'
+import {setTimeout as delay} from 'node:timers/promises'
+import {teamFile} from './team-files.mjs'
+import {parseTeam} from './templates.mjs'
+import {signin} from './signin.mjs'
+import {catalog} from './catalog.mjs'
+import {act,reports,messagePage,previewBoard} from './core.mjs'
+import {view} from './research.mjs'
+import {bus} from './bus.mjs'
+import {nodePath,servicePath} from './paths.mjs'
+import {projects,projectFor} from './projects.mjs'
+let client,auth
+export default async function activate(orca){
+ client=bus()
+ auth=signin(undefined,undefined,state=>orca.panels.post('oauth.changed',state))
+ orca.panels.handle('workflows',workflowStore(client))
+ orca.panels.handle('material',materialReader())
+ orca.panels.handle('studio',async ({room,show})=>{
+   const args=show==='panel'?['--panel','roundtable']:['--editor',fileURLToPath(new URL('../Roundtable.roundtable',import.meta.url))]
+   if(show!=='panel')client.set('studio-room',room)
+   const cli=process.env.ORCA_CLI_COMMAND||'/Applications/Orca.app/Contents/Resources/bin/orca'
+   await promisify(execFile)(cli,['plugin','open','local.roundtable',...args,'--json'],{timeout:15000})
+   if(show!=='panel')orca.panels.post('studio.open',{room})
+   else orca.panels.post('studio.panel',{room})
+   return {}
+ })
+ orca.panels.handle('studio-list',()=>{
+   const ids=new Set((client.get('members-v3')??[]).map(p=>p.room))
+   ids.add('main')
+   const current=client.get('studio-room')
+   if(current)ids.add(current)
+   return {current,rooms:[...ids].map(room=>({room,project:projectFor(client,room)}))}
+ })
+ orca.panels.handle('studio-history',({room})=>{
+   const items=new Map()
+   for(const {round,phase,question,source} of reports(room)){
+     if(!items.has(round))items.set(round,{round,question,phases:[],...(source?{source}:{})})
+     items.get(round).phases.push(phase)
+   }
+   return {items:[...items.values()].reverse()}
+ })
+ orca.panels.handle('oauth',({action})=>auth.request(action))
+ // Keep old bindings paused until the user explicitly resumes them.
+ if(!client.get('members-v3')){
+   const old=await orca.storage.get('members-v3')??[]
+   client.set('members-v3',old.map(p=>({...p,paused:true,state:'升级后暂停'})))
+ }
+ orca.panels.handle('report',input=>{
+     const entry=reports(input.room,undefined,input.round).find(x=>x.round===input.round&&x.phase===input.phase)
+     return {documents:entry?.documents??[]}
+ })
+ orca.panels.handle('models',async input=>{
+   try{return await catalog(input)}catch(e){
+     let source='未读取到列表，请检查登录、服务和权限，或手动输入模型 ID'
+     if(input.provider==='chatgpt'){
+       const code=/^ChatGPT HTTP (\d{3})/.exec(e.message)?.[1]
+       if(code==='401')source='ChatGPT 拒绝了当前凭据，请重新授权（401）'
+       else if(code==='403')source='当前账号无权读取模型列表（403），请检查工作区和权限'
+       else if(code==='429')source='模型列表请求受限（429），请稍后重试'
+       else if(code)source='读取模型列表失败（HTTP '+code+'），请稍后重试'
+       else if(e.name==='TimeoutError')source='读取 ChatGPT 模型列表超时，请重试'
+       else source='未能读取 ChatGPT 模型列表，请检查网络和授权状态后重试'
+     }
+     return {ids:[],source}
+   }
+ })
+ orca.panels.handle('project',input=>projects(client,orca.host,input))
+ orca.panels.handle('team-file',input=>teamFile(input))
+ orca.panels.handle('message-page',input=>messagePage(input))
+ orca.panels.handle('room',async input=>{
+   if(input.action==='team-import')input={...input,json:JSON.stringify(parseTeam(input.json))}
+   const permissionAction=['permission','apply-edit','reject-edit'].includes(input.action)
+   const project=projectFor(client,input.room)
+   if(['plan-draft','plan-generate','plan-approve'].includes(input.action)&&(!project||input.repo!==project.path))throw Error('当前项目与计划目录不一致，请重新选择项目')
+   if(input.action==='service-stop'){
+     if(client.online()){
+       await client.send({stop:true})
+       for(let n=0;n<100&&client.online();n++)await delay(60)
+       if(client.online())throw Error('后台正在退出，请稍后刷新')
+     }
+   }else if(permissionAction||input.action==='team-import'||input.action==='service-start'||input.action==='start'||input.action==='resume'){
+     await client.start(nodePath,servicePath)
+   }
+   if(input.action?.startsWith('service-'))input={room:input.room,op:'read'}
+   const former=()=>client.get('former/'+input.room)??[]
+   if(client.online()){
+     const studyAction=input.action?.endsWith('research')
+     if(permissionAction||input.action==='team-import'||studyAction){
+       // Older daemons treat unknown actions as a single-member request.
+       const caps=await client.send({probe:'team-import',room:input.room,op:'read'})
+       if(input.continuation&&caps.continuationApi!==1)throw Error('旧后台不支持续研，请先重启圆桌后台')
+       if(input.workflow&&caps.workflowApi!==1)throw Error('旧后台不支持工作流，请先重启圆桌后台')
+       if((input.participants||input.materials)&&caps.materialsApi!==1)throw Error('旧后台不支持材料和选席，请先重启圆桌后台')
+       if(studyAction&&caps.teamApi!==2)throw Error('请先升级并重启圆桌后台')
+       if(permissionAction&&caps.projectReadVersion!==3)throw Error('请先在成员页停止所有房间并重启后台')
+       if(caps.teamImportVersion!==1)throw Error('后台版本不匹配。请先在成员页停止所有房间，再启动后台后导入，无需修改成员名。')
+     }
+     const result=await client.send(input)
+     return {...result,oldReplyLimit:result.longReplyVersion!==1,projectRead:result.projectReadVersion===3,legacyService:result.teamImportVersion!==1,online:true,project,oauth:auth.request('status'),former:former()}
+   }
+   if(input.action)throw Error('请先启动后台服务')
+   const board=previewBoard(act({...input,who:'Cole'}))
+   // Match the daemon's JSON transport. Orca rejects undefined optional fields.
+   const study=view(client.get('research/v1/'+input.room))
+   return JSON.parse(JSON.stringify({...board,project,oauth:auth.request('status'),former:former(),plan:client.get('plan/'+input.room),study,online:false,peers:(client.get('members-v3')??[]).filter(p=>p.room===input.room)}))
+ })
+}
+export async function deactivate(){client?.db.close();await auth?.close()}
