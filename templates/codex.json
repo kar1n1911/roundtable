@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Codex 单入口",
+  "members": [
+    {
+      "who": "Codex-研究员",
+      "role": "researcher",
+      "provider": "codex",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "Codex-分析员",
+      "role": "analyst",
+      "provider": "codex",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "Codex-审稿人",
+      "role": "reviewer",
+      "provider": "codex",
+      "model": "",
+      "effort": "auto"
+    }
+  ]
+}

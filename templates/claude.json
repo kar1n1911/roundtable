@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Claude 单入口",
+  "members": [
+    {
+      "who": "Claude-研究员",
+      "role": "researcher",
+      "provider": "claude",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "Claude-分析员",
+      "role": "analyst",
+      "provider": "claude",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "Claude-审稿人",
+      "role": "reviewer",
+      "provider": "claude",
+      "model": "",
+      "effort": "auto"
+    }
+  ]
+}

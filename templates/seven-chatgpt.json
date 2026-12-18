@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "name": "7 人 · ChatGPT 单入口",
+  "members": [
+    {
+      "who": "GPT7-数学研究员",
+      "role": "theorist",
+      "provider": "chatgpt",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "GPT7-数学审稿人",
+      "role": "skeptic",
+      "provider": "chatgpt",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "GPT7-架构师",
+      "role": "architect",
+      "provider": "chatgpt",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "GPT7-工程师",
+      "role": "engineer",
+      "provider": "chatgpt",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "GPT7-独立审查员",
+      "role": "auditor",
+      "provider": "chatgpt",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "GPT7-实验分析员",
+      "role": "experimenter",
+      "provider": "chatgpt",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "GPT7-研究助手",
+      "role": "recorder",
+      "provider": "chatgpt",
+      "model": "",
+      "effort": "auto"
+    }
+  ]
+}

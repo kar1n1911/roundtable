@@ -1,0 +1,10 @@
+{
+  "goal": "实现三个无依赖的统计函数",
+  "constraints": "ESM，默认导出，接收有限数字数组。空数组抛 RangeError，禁止修改测试。",
+  "coordinator": "",
+  "tasks": [
+    {"id":"T1","title":"计算算术均值","deps":[],"inputs":["math.test.mjs"],"files":["mean.mjs"],"acceptance":"mean([1,3,5]) 返回 3"},
+    {"id":"T2","title":"独立计算总体方差","deps":[],"inputs":["math.test.mjs"],"files":["variance.mjs"],"acceptance":"variance([1,3,5]) 返回 8/3"},
+    {"id":"T3","title":"使用已有方差函数计算总体标准差","deps":["T1","T2"],"inputs":["math.test.mjs","mean.mjs","variance.mjs"],"files":["std.mjs"],"acceptance":"std([1,3,5]) 返回 Math.sqrt(8/3)"}
+  ]
+}

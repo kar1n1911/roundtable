@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "name": "7 人 · Codex 单入口",
+  "members": [
+    {
+      "who": "Codex7-数学研究员",
+      "role": "theorist",
+      "provider": "codex",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "Codex7-数学审稿人",
+      "role": "skeptic",
+      "provider": "codex",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "Codex7-架构师",
+      "role": "architect",
+      "provider": "codex",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "Codex7-工程师",
+      "role": "engineer",
+      "provider": "codex",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "Codex7-独立审查员",
+      "role": "auditor",
+      "provider": "codex",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "Codex7-实验分析员",
+      "role": "experimenter",
+      "provider": "codex",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "Codex7-研究助手",
+      "role": "recorder",
+      "provider": "codex",
+      "model": "",
+      "effort": "auto"
+    }
+  ]
+}

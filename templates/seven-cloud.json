@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "name": "7 人 · 联合研发 · 纯云端",
+  "members": [
+    {
+      "who": "云端-数学研究员",
+      "role": "theorist",
+      "provider": "chatgpt",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "云端-数学审稿人",
+      "role": "skeptic",
+      "provider": "chatgpt",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "云端-架构师",
+      "role": "architect",
+      "provider": "claude",
+      "model": "opus",
+      "effort": "auto"
+    },
+    {
+      "who": "云端-工程师",
+      "role": "engineer",
+      "provider": "claude",
+      "model": "sonnet",
+      "effort": "auto"
+    },
+    {
+      "who": "云端-独立审查员",
+      "role": "auditor",
+      "provider": "claude",
+      "model": "opus",
+      "effort": "auto"
+    },
+    {
+      "who": "云端-实验分析员",
+      "role": "experimenter",
+      "provider": "gemini",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "云端-研究助手",
+      "role": "recorder",
+      "provider": "gemini",
+      "model": "",
+      "effort": "auto"
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "混合 · ChatGPT + Gemini + Claude",
+  "members": [
+    {
+      "who": "混合-研究员",
+      "role": "researcher",
+      "provider": "chatgpt",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "混合-分析员",
+      "role": "analyst",
+      "provider": "gemini",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "混合-审稿人",
+      "role": "reviewer",
+      "provider": "claude",
+      "model": "",
+      "effort": "auto"
+    }
+  ]
+}

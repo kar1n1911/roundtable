@@ -1,0 +1,308 @@
+import {normalizeWorkflow,workflowQuestion} from './workflows.mjs'
+import {permissions} from './permissions.mjs'
+import {parseTeam,preview,validName} from './templates.mjs'
+import {forStage,frozenEffort} from './effort.mjs'
+import {planner} from './plans.mjs'
+import {research,view} from './research.mjs'
+import {resolveContinuation} from './continuation.mjs'
+import {publishResearch,reports} from './core.mjs'
+import {seats,roles,modelPattern,localPort} from './profiles.mjs'
+import {execute,selectModel} from './runtime.mjs'
+export function manager(orca,read,run=execute,resolveModel=selectModel,options={}){
+ const key='members-v3',jobs=new Map()
+ let tail=Promise.resolve(),closed=false
+ const serial=fn=>{
+   const job=tail.then(fn)
+   tail=job.catch(()=>{})
+   return job
+ }
+ const plans=planner(orca.storage,options)
+ const rights=permissions()
+ async function accessFor(room){
+   const root=(await orca.storage.get('project/'+room))?.path||plans.get(room)?.spec?.repo
+   return rights.access(room,root)
+ }
+ const study=research(orca.storage,serial,options.publish??publishResearch,options.invoke,accessFor)
+ const load=async()=>await orca.storage.get(key)??[]
+ const save=peers=>orca.storage.set(key,peers)
+ const id=p=>p.room+'/'+p.who
+ const memoryKey=p=>'memory/'+id(p)
+ const memory=async p=>await orca.storage.get(memoryKey(p))??[]
+ function cancel(p){
+   jobs.get(id(p))?.abort()
+   jobs.delete(id(p))
+ }
+ async function start(peers,room,input,cache){
+   const {member,action}=input
+   if(!validName(member))throw Error('成员名限 1–48 个字母、数字、汉字、下划线或连字符，请避开保留名')
+   const p=peers.find(x=>x.room===room&&x.who===member)
+   if(action==='forget'){
+     if(p&&!p.paused)throw Error('请先暂停成员再清除笔记')
+     await orca.storage.set(memoryKey({room,who:member}),[])
+     return
+   }
+   if(action==='effort'){
+     if(!p?.paused)throw Error('请先暂停成员再调整思考等级')
+     const changed={...p,effort:input.effort||''}
+     await resolveModel(changed)
+     delete p.lastEffort
+     if(changed.levels)p.levels=changed.levels
+     if(changed.effort)p.effort=changed.effort
+     else delete p.effort
+     return
+   }
+   if(action==='start'){
+     const def=seats.find(s=>s.who===(input.provider||member))
+     if(!def)throw Error('未知模型入口')
+     if(peers.some(x=>x.room===room&&x.who.toLowerCase()===member.toLowerCase()))throw Error('成员名已占用，请换一个名字')
+     const role=input.role||def.role,model=input.model?.trim()||def.model
+     if(!Object.hasOwn(roles,role)||(model&&!modelPattern.test(model)))throw Error('角色或模型无效')
+     const peer={...def,who:member,provider:def.who,room,role,model,cursor:0,credit:2,paused:false,force:true}
+     if(def.runtime==='local'){
+       if(!model)throw Error('请指定本机模型 ID')
+       peer.port=localPort(input.port)
+     }
+     if(input.session){
+       const session=input.session.trim().replace(/^orca_session_id:/,'')
+       if(def.runtime!=='agy'||!/^[-a-zA-Z0-9_]{8,128}$/.test(session)||model)throw Error('绑定原生会话时请留空模型 ID，在 Orca 里选模型')
+       if(peers.some(x=>x.session===session))throw Error('此会话已绑定其他成员，请使用独立会话')
+       Object.assign(peer,{runtime:'orca-chat',session})
+     }
+     if(input.effort)peer.effort=input.effort
+     if(!model&&peer.runtime==='oauth')peer.autoModel=true
+     if(cache&&input.defer){
+       Object.assign(peer,{paused:true,force:false,unresolved:true,state:'暂停'})
+     }else peer.model=await resolveModel(peer,cache)
+     peers.push(peer)
+   }else if(p){
+     cancel(p)
+     if(action==='detach'){
+       const key='former/'+room
+       await orca.storage.set(key,[...new Set([...(await orca.storage.get(key)??[]),member])])
+       peers.splice(peers.indexOf(p),1)
+     }
+     else if(action==='pause'){p.paused=true;p.state='暂停'}
+     else if(action==='resume'){
+       if(p.unresolved){p.model=await resolveModel(p,cache);delete p.unresolved}
+       p.paused=false;p.credit=2;p.force=true
+     }
+     else throw Error('未知操作')
+   }
+ }
+ async function importMembers(peers,room,input){
+   const team=parseTeam(input.json)
+   const mode=input.teamMode
+   if(!['paused','start','only'].includes(mode))throw Error('请选择团队启用方式')
+   const current=peers.filter(p=>p.room===room)
+   const rows=preview(team,current)
+   if(rows.some(m=>m.status==='重名冲突'))throw Error('成员配置与现有成员冲突，请更名后再导入')
+   const others=current.filter(p=>!p.paused&&!rows.some(m=>m.who===p.who))
+   if(mode==='only'&&others.some(p=>jobs.has(id(p))))throw Error('请等待其他成员完成本次回复，再切换团队')
+   const cache={}
+   for(const m of rows){
+     if(m.status==='新增')await start(peers,room,{...m,member:m.who,action:'start',defer:mode==='paused'},cache)
+     else if(m.status==='已暂停'&&mode!=='paused')await start(peers,room,{member:m.who,action:'resume'},cache)
+   }
+   if(mode==='only')for(const p of others){p.paused=true;p.state='暂停'}
+   await save(peers)
+ }
+ async function sync(peers,room,board,reset,question){
+   const batch=[]
+   const list=peers.filter(p=>p.room===room)
+   const before=JSON.stringify(peers)
+   for(const p of list){
+     if(reset&&!p.paused)p.credit=2
+     if(closed||p.paused||jobs.has(id(p)))continue
+     const pending=board.events.some(e=>e.seq>p.cursor&&e.who!==p.who&&['say','task','submit','reject','release'].includes(e.op))
+     if(!board.events.length||(!pending&&!p.force)){p.state='空闲';continue}
+     if(!p.credit){p.state='本轮已达上限';continue}
+     p.force=false;p.credit--;p.state='工作中'
+     const taskReview=board.tasks.some(t=>t.state==='review'&&t.owner!==p.who)
+     const working=board.tasks.some(t=>t.state==='working'&&t.owner===p.who)
+     const selected=forStage(p,taskReview?'review':working?'implement':'discussion')
+     if(p.effort==='auto')p.lastEffort=selected.effort
+     batch.push(selected)
+   }
+   if(before!==JSON.stringify(peers))await save(peers)
+   for(const p of batch){
+     const token=new AbortController()
+     jobs.set(id(p),token)
+     const finish=(answer,error)=>serial(async()=>{
+       if(closed||jobs.get(id(p))!==token)return
+       jobs.delete(id(p))
+       const current=await load(),target=current.find(x=>id(x)===id(p))
+       if(!target||target.paused)return
+       let posted=false,event
+       try{
+         if(token.signal.reason?.message==='权限已变更'||error?.message==='权限已变更'||answer?.grant?.revoked){
+           target.state='权限已变更，请核对改动后继续';target.force=false;target.paused=true;target.credit=Math.min(2,target.credit+1)
+           await save(current);return
+         }
+         if(error)throw error
+         if(answer.op==='edit'){
+           rights.propose(room,answer.grant,p.who,answer)
+           answer={op:'say',body:'已提议编辑 '+answer.path+'，等待应用。'}
+         }
+         if(answer.op!=='pass')event=read(room,0,{...answer,who:p.who}).cursor
+         posted=true
+         if(answer.note){
+           const notes=await memory(target)
+           const entry={seq:board.cursor,role:p.role,text:answer.note,at:Date.now()}
+           await orca.storage.set(memoryKey(target),[...notes.filter(n=>n.text!==entry.text),entry].slice(-12))
+         }
+         target.cursor=board.cursor
+         target.force=answer.op==='claim'
+         target.state='空闲'
+       }catch(e){
+         if(!posted)target.credit=Math.min(2,target.credit+1)
+         if(answer?.op==='claim'){target.cursor=board.cursor;target.state='领取冲突'}
+         else {target.paused=true;target.state=String(e.message).slice(0,140)}
+       }
+       if(question)target.lastAnswer={question,event,op:posted?answer.op:'failed'}
+       await save(current)
+     })
+     Promise.resolve().then(async()=>{
+       const access=await accessFor(room)
+       return run(p,{...board,access,project:access?.root.split('/').pop(),notes:await memory(p)},token.signal)
+     }).then(a=>finish(a),e=>finish(null,e)).catch(()=>console.warn('Roundtable 保存失败'))
+   }
+   return Promise.all(list.map(async p=>({...p,notes:await memory(p)})))
+ }
+ // Called inside the same serial queue as panel requests and member completions.
+ async function teamCall(input){
+   const {room,action,body,who,permission='read',all=false}=input
+   let {resume=[]}=input
+   const peers=structuredClone(await load()),list=peers.filter(p=>p.room===room)
+   if(!list.length)throw Error('房间没有团队，请先使用 list_teams')
+   const r=await study.get(room),mode=rights.state(room).permission
+   const busy=list.some(p=>jobs.has(id(p)))
+   if(action==='mcp-status')return {room,permission:mode,busy,planBusy:plans.busy(room),study:view(r),
+     members:list.map(({who,role,runtime,model,paused,credit})=>({who,role,runtime,model,paused,credit,working:jobs.has(room+'/'+who)}))}
+   if(action==='mcp-control'){
+     if(mode!==permission||plans.busy(room)||!input.round||!['retry','skip','cancel'].includes(input.operation))throw Error('请核对轮次、操作与权限')
+     await study.control(room,input.operation+'-research','',list,input.member,input)
+     return {room,study:view(await study.get(room))}
+   }
+   if(!['mcp-ask','mcp-research'].includes(action))throw Error('未知团队操作')
+   if(busy||plans.busy(room)||study.active(r))throw Error('请先等待当前讨论、研究或计划结束')
+   if(mode!==permission)throw Error('房间权限与预期不符，请检查 team_status')
+   if(typeof body!=='string'||!body.trim()||body.length>4000||body.includes('\0'))throw Error('题目需为 1–4000 字符')
+   if(action==='mcp-ask'&&(!validName(who)||list.some(p=>p.who.toLowerCase()===who.toLowerCase())))throw Error('请使用独立的会话成员名')
+   if(typeof all!=='boolean'||(all&&resume.length))throw Error('请单独选择全员或指定席位')
+   if(all)resume=list.filter(p=>p.paused).map(p=>p.who)
+   if(!Array.isArray(resume)||resume.some(name=>!list.some(p=>p.who===name&&p.paused)))throw Error('resume 只能指定已暂停的成员')
+   for(const member of new Set(resume))await start(peers,room,{member,action:'resume'})
+   const participants=list.filter(p=>!p.paused)
+   if(!participants.length)throw Error('没有启用的成员，需明确指定 resume')
+   const members=participants.map(p=>p.who)
+   if(action==='mcp-research'){
+     const board=read(room)
+     await study.control(room,'research',body,list,undefined,input)
+     for(const p of participants){p.force=false;p.cursor=board.cursor}
+     await save(peers)
+     return {room,members,round:(await study.get(room)).id}
+   }
+   for(const p of participants)forStage(p,'discussion')
+   const board=read(room,0,{who,op:'say',body})
+   const question=board.cursor
+   await orca.storage.set('ask/v1/'+room,{question,members})
+   await sync(peers,room,board,true,question)
+   return {room,members,round:'ask-'+question}
+ }
+ return {
+   permissions:rights.state,
+   request:input=>serial(async()=>{
+     const {room,op,action}=input
+     if(action?.startsWith('mcp-'))return teamCall(input)
+     if(action==='team-import'&&op!=='read')throw Error('导入仅支持独立操作')
+     if(['permission','apply-edit','reject-edit'].includes(action)){
+       if(op!=='read'||plans.busy(room)||study.active(await study.get(room)))throw Error('请先结束研究或执行')
+       const access=await accessFor(room)
+       if(!access)throw Error('请先打开工作区')
+       const peers=(await load()).filter(p=>p.room===room)
+       if(action==='permission'){
+         rights.change(room,access.root,input.permission)
+         for(const peer of peers)jobs.get(id(peer))?.abort(new Error('权限已变更'))
+       }
+       else{
+         const applied=action==='apply-edit'
+         const path=rights.decide(room,input.editId,applied)
+         read(room,0,{who:'Cole',op:'say',body:(applied?'已应用编辑 ':'已放弃编辑 ')+path})
+       }
+       return {...read(room),peers,plan:plans.get(room),study:view(await study.get(room))}
+     }
+     const isPlan=action?.startsWith('plan-')
+     if((isPlan||plans.busy(room))&&op!=='read')throw Error('执行期间请等待或停止计划')
+     const isStudy=['research','retry-research','cancel-research','skip-research'].includes(action)
+     if(isStudy&&op!=='read')throw Error('研究操作不可同时发言')
+     const board=read(room,0,{room,op,who:'Cole',body:input.body,id:input.id})
+     const peers=action==='team-import'?structuredClone(await load()):await load()
+     const list=peers.filter(p=>p.room===room)
+     if(isPlan||plans.busy(room)){
+       if(action&&!isPlan)throw Error('请先停止当前计划')
+       if(study.active(await study.get(room))||list.some(p=>jobs.has(id(p))))throw Error('请等当前研究或讨论结束')
+       const roster=list.filter(p=>!p.paused).map(p=>{
+         const {who,model,role,runtime,session,port}=p
+         return {who,model,role,runtime,...frozenEffort(p),...(port?{port}:{}),...(session?{session}:{})}
+       })
+       const access=await accessFor(room)
+       if(action==='plan-approve'&&(!access||access.mode==='read'))throw Error('当前为只读，请切换至工作区读写后再执行')
+       const plan=await plans.control(input,roster,await study.get(room),access)
+       return {...board,peers:list,plan}
+     }
+     if(isStudy){
+       if(action==='research'&&list.some(p=>jobs.has(id(p))))throw Error('请等本房间的普通发言完成后再发起研究')
+       let continuation
+       if(action==='research'&&input.continuation){
+         continuation=resolveContinuation(room,input.continuation,input.body,options.reports??reports)
+         input={...input,body:continuation.question}
+       }
+       if(action==='research'&&input.workflow){
+         const workflow=normalizeWorkflow(input.workflow)
+         const {budget,recover,participants}=workflow
+         if(JSON.stringify(participants)!==JSON.stringify(input.participants))throw Error('工作流席位不一致，请刷新')
+         const body=workflowQuestion(input.body,workflow,input.materials??[])
+         input={...input,workflow,body,budget,recover}
+       }
+       let selected=list
+       if(action==='research'&&input.participants!==undefined){
+         const names=input.participants
+         if(!Array.isArray(names)||names.length<2||new Set(names).size!==names.length)throw Error('请至少选择两位不同成员')
+         selected=list.filter(p=>names.includes(p.who))
+         if(selected.length!==names.length||selected.some(p=>p.paused&&input.all!==true))throw Error('所选成员已变化，请刷新后重选')
+         if(selected.some(p=>p.runtime==='orca-chat'))throw Error('请取消选择绑定的原生会话')
+       }
+       if(action==='research'&&input.all===true){
+         if(study.active(await study.get(room)))throw Error('已有研究进行中')
+         for(const p of selected)if(p.paused)await start(peers,room,{member:p.who,action:'resume'})
+       }
+       await study.control(room,action,input.body,selected,input.member,input,continuation)
+       if(action==='research'){
+         for(const p of list)if(!p.paused){p.force=false;p.cursor=board.cursor}
+         await save(peers)
+       }
+     }
+     const r=await study.get(room)
+     if(study.active(r)){
+       if(action&&!isStudy)throw Error('研究期间成员固定，如需更换请先取消本轮')
+       return {...board,study:view(r),peers:list}
+     }
+     if(action==='team-import')await importMembers(peers,room,input)
+     else if(action&&!isStudy){
+       if(!['start','pause','resume','detach','forget','effort'].includes(action))throw Error('后台无法识别操作，请检查插件与后台版本')
+       await start(peers,room,input);await save(peers)
+     }
+     return {...board,plan:plans.get(room),study:view(r),peers:await sync(peers,room,board,['say','task','submit','reject','release'].includes(op))}
+   }),
+   tick:()=>serial(async()=>{
+     const peers=await load()
+     for(const room of new Set(peers.filter(p=>!p.paused).map(p=>p.room))){
+       if(plans.busy(room))continue
+       const r=await study.get(room)
+       if(study.active(r))await study.advance(r)
+       else await sync(peers,room,read(room),false)
+     }
+   }),
+   drain:async()=>{closed=true;await plans.close();study.close();for(const token of jobs.values())token.abort();jobs.clear();return tail}
+ }
+}

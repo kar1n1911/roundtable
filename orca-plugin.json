@@ -1,0 +1,78 @@
+{
+  "manifestVersion": 2,
+  "id": "roundtable",
+  "name": "Roundtable",
+  "version": "1.0.0",
+  "license": "MIT",
+  "repository": "https://github.com/kar1n1911/roundtable",
+  "author": {
+    "name": "kar1n1911",
+    "url": "https://github.com/kar1n1911"
+  },
+  "description": "让多个模型独立作答、匿名互审，汇总证据与分歧。从任一公开阶段继续追问、设计实验或修订报告。",
+  "engines": {
+    "orca": ">=1.4.276"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.mjs",
+  "contributes": {
+    "panels": [
+      {
+        "id": "roundtable",
+        "title": "Roundtable",
+        "icon": "layers",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "studio",
+        "title": "Roundtable · 圆桌",
+        "extensions": [
+          ".roundtable"
+        ],
+        "entry": "src/studio.ts",
+        "frame": "isolated"
+      }
+    ],
+    "newFiles": [
+      {
+        "id": "studio",
+        "title": "Roundtable · 圆桌主页面",
+        "extension": ".roundtable"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "workspace:read"
+    }
+  ],
+  "icon": "listing/icon.png",
+  "cover": {
+    "path": "listing/cover.png",
+    "alt": "Roundtable 圆桌研究工作台，七个对话气泡围绕一份研究报告。"
+  },
+  "screenshots": [
+    {
+      "path": "listing/workflow.png",
+      "alt": "实验设计工作流中已选择七位成员、两份材料和 64 KiB 输入预算。",
+      "caption": "选好成员和材料，设定每次调用的输入预算。"
+    },
+    {
+      "path": "listing/review.png",
+      "alt": "深色界面显示交叉审查阶段，七位成员中已有四位提交。",
+      "caption": "查看每席进度和耗时，同一阶段的稿件齐备后再公开。"
+    },
+    {
+      "path": "listing/report.png",
+      "alt": "综合报告对比两组搜索延迟和预热条件，顶部提供追问、补充实验、二次审查和修订。",
+      "caption": "从报告里的疑点发起下一轮研究，保留原稿和来源。"
+    }
+  ]
+}

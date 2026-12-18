@@ -1,0 +1,13 @@
+node_modules/
+.orca/
+
+dist/
+.DS_Store
+.env
+.env.*
+*.db
+*.db-*
+*.sqlite*
+*.pem
+*.key
+.orca-roundtable/

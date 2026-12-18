@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "name": "7 人 · 联合研发 + 本地助手",
+  "members": [
+    {
+      "who": "联合-数学研究员",
+      "role": "theorist",
+      "provider": "chatgpt",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "联合-数学审稿人",
+      "role": "skeptic",
+      "provider": "chatgpt",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "联合-架构师",
+      "role": "architect",
+      "provider": "claude",
+      "model": "opus",
+      "effort": "auto"
+    },
+    {
+      "who": "联合-工程师",
+      "role": "engineer",
+      "provider": "claude",
+      "model": "sonnet",
+      "effort": "auto"
+    },
+    {
+      "who": "联合-独立审查员",
+      "role": "auditor",
+      "provider": "claude",
+      "model": "opus",
+      "effort": "auto"
+    },
+    {
+      "who": "联合-实验分析员",
+      "role": "experimenter",
+      "provider": "gemini",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "联合-本地助手",
+      "role": "recorder",
+      "provider": "local",
+      "model": "qwen3:14b",
+      "effort": "auto",
+      "port": 11434
+    }
+  ]
+}

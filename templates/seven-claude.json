@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "name": "7 人 · Claude 单入口",
+  "members": [
+    {
+      "who": "Claude7-数学研究员",
+      "role": "theorist",
+      "provider": "claude",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "Claude7-数学审稿人",
+      "role": "skeptic",
+      "provider": "claude",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "Claude7-架构师",
+      "role": "architect",
+      "provider": "claude",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "Claude7-工程师",
+      "role": "engineer",
+      "provider": "claude",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "Claude7-独立审查员",
+      "role": "auditor",
+      "provider": "claude",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "Claude7-实验分析员",
+      "role": "experimenter",
+      "provider": "claude",
+      "model": "",
+      "effort": "auto"
+    },
+    {
+      "who": "Claude7-研究助手",
+      "role": "recorder",
+      "provider": "claude",
+      "model": "",
+      "effort": "auto"
+    }
+  ]
+}
