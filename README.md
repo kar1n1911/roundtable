@@ -131,6 +131,10 @@
 
 ## 本机安装
 
+**从 Orca 市场安装**　使用 macOS、Orca 1.4.276 及以上版本和 Node.js 22.13 及以上版本。插件会在 Homebrew、/usr/local/bin 和 PATH 中寻找 Node。安装后在「圆桌」侧栏配置并登录模型，打开主页面，启动后台。市场版可直接使用圆桌界面。若需要 Orca 会话内的 MCP 工具，请使用下方的开发目录安装方式，避免同时启用两份插件。
+
+**从源码安装（含 MCP）**
+
 ```sh
 git clone https://github.com/kar1n1911/roundtable.git
 cd roundtable
