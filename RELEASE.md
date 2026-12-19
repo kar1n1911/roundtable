@@ -3,7 +3,8 @@
 - 系统差异集中到 `src/platform.mjs`：PATH 按系统分隔符拼接并补充常见安装位置，Node、各家 CLI 与 Orca CLI 按系统查找。所有子进程都不经过 shell。Windows 上的 npm `.cmd` 包装和 `orca.cmd` 直接改为启动其脚本，模型文本不会经过 cmd.exe。
 - MCP 启动器改为 `node -e`，按各系统的 Orca 用户数据目录定位已安装版本，在旧版 Node 上给出版本提示。
 - .docx 改为插件内置解析，各系统通用。目录与团队文件对话框在 Windows 使用 PowerShell，在 Linux 使用 zenity 或 kdialog；浏览器授权使用 rundll32 或 xdg-open。Windows 上拒绝设备名和以点、空格结尾的路径，超长命令行会提示降低预算。
-- 测试辅助 `tests/fixtures.mjs` 让模拟 CLI 和 Word 样例跨平台可用，并修复了模拟 CLI 在 Node 22.13.0 上因顶层 await 失败的问题。新增 `verify-platform.mjs` 和 GitHub Actions `verify` 工作流，覆盖 Ubuntu、Windows、macOS 以及 Node 22.13 与最新 22.x。
+- Windows CI 发现并修复两处问题：Git 根目录检查未展开 8.3 短路径（如 RUNNER~1），以及 Node 22.13 的 lstat 在 Windows 上返回设备号 0，导致项目文件读取被拒。
+- 测试辅助 `tests/fixtures.mjs` 让模拟 CLI 和 Word 样例跨平台可用，并修复了模拟 CLI 在 Node 22.13 上因顶层 await 失败、在 macOS 上退出过早截断输出的问题。新增 `verify-platform.mjs` 和 GitHub Actions `verify` 工作流，覆盖 Ubuntu、Windows、macOS 以及 Node 22.13 与最新 22.x，六项全部通过。
 
 ## Roundtable 1.1.0 · 市场版 MCP
 
