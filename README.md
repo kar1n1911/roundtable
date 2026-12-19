@@ -1,4 +1,4 @@
-# Roundtable 1.0.0 · macOS / Orca
+# Roundtable 1.0.1 · macOS / Orca
 
 **让多个模型独立作答、匿名互审，汇总证据与分歧。从任一公开阶段继续追问、设计实验或修订报告。**
 
@@ -245,6 +245,8 @@ ChatGPT OAuth 使用 Responses 的 reasoning.effort，Codex 传 model_reasoning_
 独立进程以本机账户权限运行，使用 ~/.orca-roundtable/scheduler.db 记录队列、身份配置和笔记，不监听 TCP 或 Unix 端口。队列内容、讨论和笔记是本机明文。敏感内容不要放进圆桌。模型可在每次回答中附带一条 note。每个房间和成员保留最近 12 条去重笔记，每条最多 480 字符，重启或解绑不丢失。成员笔记可在侧栏展开查看，暂停后可二次确认清空。笔记会随下一轮上下文送给同一成员，切换其模型或绑定方式前如有必要先清空。该机制不能删除既有对话或服务商已经收到的副本。
 
 ## 验证范围
+
+可选布局回归需 Playwright 和 Chrome。运行 `node tests/studio-layout.cjs` 检查长报告滚动、侧栏高度及离线按钮间距。
 
 `node verify-continuation.mjs` 使用临时 SQLite 与模拟席位验证续研，`node verify-service.mjs` 覆盖 Worker、独立调度进程、历史及导出。显式传入 `node verify-continuation.mjs --live` 会通过已登录的 Codex 和 Claude CLI 发送合成记录并消耗模型额度。无关联项目，不读取用户的研究记录。详见 [首版验收](RELEASE.md)。
 
