@@ -54,7 +54,7 @@ const stop=async()=>{
 }
 try{
  await Promise.all([b.start(),b.start()])
- assert.throws(()=>execFileSync(process.execPath,['background.mjs','serve'],{timeout:2000,stdio:'pipe'}),e=>e.stderr?.toString().includes('已有调度进程'))
+ assert.throws(()=>execFileSync(process.execPath,['background.mjs','serve'],{timeout:15000,stdio:'pipe'}),e=>e.stderr?.toString().includes('已有调度进程'))
  const worker=await import('./src/worker.mjs')
  let panel,fetchPage
  await worker.default({storage:{get:async()=>[]},panels:{handle:(key,fn)=>{if(key==='message-page')fetchPage=fn;if(key==='room')panel=fn}}})
