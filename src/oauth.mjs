@@ -1,11 +1,11 @@
 import {advertised} from './effort.mjs'
 import {randomUUID,randomBytes,createHash,createPublicKey,verify} from 'node:crypto'
 import {mkdirSync,readFileSync,writeFileSync,renameSync,rmSync} from 'node:fs'
-import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {createServer} from 'node:http'
 import {once} from 'node:events'
 import {setTimeout as delay} from 'node:timers/promises'
+import {dataDir} from './data-dir.mjs'
 
 const issuer='https://auth.openai.com',resource='https://api.openai.com/v1'
 const random=()=>randomBytes(32).toString('base64url')
@@ -19,7 +19,7 @@ export function validate(jwt,keys,client,nonce){
  check(c.iss===issuer&&[c.aud].flat().includes(client)&&(!c.azp||c.azp===client)&&Number.isFinite(c.exp)&&c.exp>Date.now()/1000&&c.sub&&(!nonce||nonce===c.nonce),'ID token 身份验证失败')
  return c.sub
 }
-export function connection(dir=join(homedir(),'.orca-roundtable','oauth'),http=fetch,listen=createServer){
+export function connection(dir=join(dataDir(),'oauth'),http=fetch,listen=createServer){
  const path=join(dir,'session.json')
  function read(){
    try{return JSON.parse(readFileSync(path,'utf8'))}catch(e){if(e.code==='ENOENT')return {};throw e}

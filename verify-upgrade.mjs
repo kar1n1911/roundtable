@@ -9,7 +9,9 @@ import {LEGACY_USER,USER} from './src/identity.mjs'
 import {removeTree} from './tests/fixtures.mjs'
 const dir=mkdtempSync(join(tmpdir(),'rt-upgrade-'))
 process.env.HOME=dir;process.env.USERPROFILE=dir
-const {bus}=await import('./src/bus.mjs')
+const {bus,root}=await import('./src/bus.mjs')
+// Static imports load before HOME changes. Never let this test reach the real scheduler.
+assert.equal(root,join(dir,'.orca-roundtable'))
 const b=bus()
 const worker=await import('./src/worker.mjs')
 let request

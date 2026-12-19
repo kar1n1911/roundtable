@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
-import {mkdtempSync,mkdirSync,readFileSync,rmSync,symlinkSync,writeFileSync} from 'node:fs'
+import {existsSync,mkdtempSync,mkdirSync,readFileSync,rmSync,symlinkSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {fileURLToPath} from 'node:url'
+import {fileURLToPath,pathToFileURL} from 'node:url'
 
 // The published manifest cannot carry machine paths, and Orca passes command and
 // args to agents verbatim. The portable entry finds the installed copy at run time.
@@ -20,6 +20,16 @@ for(const arg of portable.args){
 const declared=manifest.contributes.mcpServers
 if(declared?.[0]?.command==='node')assert.deepEqual(declared,[portable])
 else assert.deepEqual(declared?.[0]?.args,[join(here,'mcp.mjs')],'Run node configure.mjs or check the clean filter')
+
+// The studio always opens the bundled main.roundtable. Orca's untitled-file entry would
+// only scatter empty .roundtable files through projects.
+assert.equal(manifest.contributes.newFiles,undefined)
+assert.ok(existsSync(join(here,'main.roundtable')))
+// Orca keys installs by repository owner, so a fork must not open this repository's key.
+const {pluginKey}=await import('./src/worker.mjs')
+const worker=(...dirs)=>pathToFileURL(join(tmpdir(),...dirs,'src','worker.mjs')).href
+assert.equal(pluginKey(worker('orca','plugins','someone.roundtable','f'.repeat(64))),'someone.roundtable')
+assert.equal(pluginKey(worker('checkout','roundtable')),'local.roundtable')
 
 const tmp=mkdtempSync(join(tmpdir(),'roundtable-mcp-'))
 function install(data,hash='a'.repeat(64)){
@@ -83,5 +93,5 @@ try{
  const stale=await launch({HOME:home,USERPROFILE:home,ORCA_USER_DATA_PATH:data,SystemRoot:process.env.SystemRoot})
  assert.equal(stale.code,1)
  assert.match(stale.err,/no installed plugin/)
- console.log('PASS portable manifest entry, Orca data path, platform default folder, initialize, tools, offline list, missing and stale installs')
+ console.log('PASS portable manifest entry, bundled studio file, plugin key, Orca data path, platform default folder, initialize, tools, offline list, missing and stale installs')
 }finally{rmSync(tmp,{recursive:true,force:true})}

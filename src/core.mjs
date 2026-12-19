@@ -1,8 +1,8 @@
 import {DatabaseSync} from 'node:sqlite'
 import {mkdirSync} from 'node:fs'
-import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {LEGACY_USER,USER} from './identity.mjs'
+import {dataDir} from './data-dir.mjs'
 
 // Version 1 renames the pre-1.1 user identity. Members could never use that name.
 function migrate(db){
@@ -18,7 +18,7 @@ function migrate(db){
   }catch(e){db.exec('ROLLBACK');throw e}
 }
 
-export function act({room,who,op='read',body='',id=0,after=0},dir=join(homedir(),'.orca-roundtable')) {
+export function act({room,who,op='read',body='',id=0,after=0},dir=dataDir()) {
   for(const name of [room,who]) if(typeof name!=='string'|| !/^[\p{L}\p{N}_-]{1,48}$/u.test(name)) throw Error('名称限 1–48 个字母、数字、汉字、下划线或连字符')
   if(typeof body!=='string')throw Error('消息正文必须是文本')
   if(who===USER&&body.length>4000)throw Error('输入内容限 4000 字符')
@@ -59,7 +59,7 @@ export function act({room,who,op='read',body='',id=0,after=0},dir=join(homedir()
 }
 
 // No API for inserting individual responses. Only complete batches become readable.
-export function publishResearch(r,phase,answers,dir=join(homedir(),'.orca-roundtable')){
+export function publishResearch(r,phase,answers,dir=dataDir()){
  const db=new DatabaseSync(join(dir,'rooms.db'))
  try{
    db.exec(`PRAGMA busy_timeout=5000;
@@ -78,7 +78,7 @@ export function publishResearch(r,phase,answers,dir=join(homedir(),'.orca-roundt
    db.exec('COMMIT')
  }finally{db.close()}
 }
-export function reports(room,dir=join(homedir(),'.orca-roundtable'),round){
+export function reports(room,dir=dataDir(),round){
  const db=new DatabaseSync(join(dir,'rooms.db'),{readOnly:true})
  try{
    db.exec('PRAGMA busy_timeout=3000')
@@ -102,7 +102,7 @@ export function previewBoard(board){
    }))
  }
 }
-export function messagePage({room,key,page},dir=join(homedir(),'.orca-roundtable')){
+export function messagePage({room,key,page},dir=dataDir()){
  if(typeof key!=='string'||!/^([etr])[1-9]\d{0,15}$/.test(key)||!Number.isSafeInteger(page)||page<0||page>100000)throw Error('无效的消息页')
  const [table,column,id]=key[0]==='e'?['events','body','seq']:['tasks',key[0]==='t'?'title':'result','id']
  const db=new DatabaseSync(join(dir,'rooms.db'),{readOnly:true})

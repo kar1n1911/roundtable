@@ -1,13 +1,13 @@
 import {DatabaseSync} from 'node:sqlite'
 import {randomUUID} from 'node:crypto'
 import {mkdirSync} from 'node:fs'
-import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {spawn} from 'node:child_process'
 import {setTimeout as delay} from 'node:timers/promises'
 import {fileURLToPath} from 'node:url'
+import {dataDir} from './data-dir.mjs'
 
-export const root=join(homedir(),'.orca-roundtable')
+export const root=dataDir()
 export function bus(){
  mkdirSync(root,{mode:0o700,recursive:true})
  const db=new DatabaseSync(join(root,'scheduler.db'))

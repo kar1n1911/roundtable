@@ -22,7 +22,7 @@
 
 | 范围 | 主要文件 |
 |---|---|
-| 主页面、报告与公式渲染 | `Roundtable.roundtable`、`src/studio.ts`、`src/vendor/temml.js` |
+| 主页面、报告与公式渲染 | `main.roundtable`、`src/studio.ts`、`src/vendor/temml.js` |
 | 侧栏、权限审批与请求 | `src/panel.tsx`、`src/protocol.ts`、`src/worker.mjs` |
 | 本机后台、调度与数据 | `background.mjs`、`src/bus.mjs`、`src/team.mjs`、`src/core.mjs` |
 | 运行时与权限 | `src/runtime.mjs`、`src/cli-permissions.mjs`、`src/permissions.mjs`、`src/agy.mjs` |
