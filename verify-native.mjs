@@ -1,4 +1,4 @@
-import {execute,inWorkspace,command} from './src/runtime.mjs'
+import {execute,inWorkspace,command,cliTimeout} from './src/runtime.mjs'
 import {realpathSync,existsSync,mkdirSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {delimiter,join} from 'node:path'
@@ -48,5 +48,19 @@ import(${reader}).then(({docxText})=>console.log(JSON.stringify({op:'say',body:d
  }
  assert.equal(command({runtime:'claude'},'','')[1].includes('Read,Glob,Grep,Bash'),false)
  assert.throws(()=>inWorkspace({runtime:'codex'},{root,revoked:true},'',{},()=>{}))
+ {
+  const none={},key='ROUNDTABLE_CLI_TIMEOUT_MS'
+  assert.equal(cliTimeout(root,'read',none),150000)
+  assert.equal(cliTimeout(undefined,'full',none),150000)
+  assert.equal(cliTimeout(root,'workspace',none),600000)
+  assert.equal(cliTimeout(root,'full',none),600000)
+  assert.equal(cliTimeout(root,'read',{[key]:'90000'}),90000)
+  assert.equal(cliTimeout(root,'workspace',{[key]:'90000'}),90000)
+  assert.equal(cliTimeout(root,'full',{[key]:'99999999'}),1800000)
+  for(const bad of ['','0','-5','1.5','abc','1e3','12s',' ']){
+   assert.equal(cliTimeout(root,'read',{[key]:bad}),150000)
+   assert.equal(cliTimeout(root,'workspace',{[key]:bad}),600000)
+  }
+ }
  console.log('PASS native cwd and real DOCX via simulated Claude, Codex, agy, text-only fallback and isolation')
 }finally{process.env.PATH=previous;rmSync(base,{recursive:true,force:true})}
