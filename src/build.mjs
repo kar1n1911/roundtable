@@ -251,6 +251,7 @@ function hasEdits(edit){
   return dirty||count!==base.size
 }
 const resumeNote='上次调用中断，目录保留了已做的改动，请先核对再继续'
+const correctionNote=e=>'上一条回复不是合规 JSON：'+String(e?.message||'').slice(0,140)+'。目录中已有的改动会保留，请先核对现状，不要重复修改，只返回本阶段要求的那一个 JSON 对象'
 const transientRe=/\b429\b|RESOURCE_EXHAUSTED|rate[\s_-]*limit|限流|额度|ECONNRESET|ETIMEDOUT|socket hang up|响应流中断/i
 function isTransient(e,signal){
   if(!e||signal?.aborted||e.protocol||e.name==='AbortError')return false
@@ -289,19 +290,28 @@ export async function build(run,save,signal,ask=dispatch,options={}){
      return withInputs(tree,payload.task,workspace=>ask(member,hint,payload,signal,workspace,op==='implement'?'workspace':'scratch'))
    }
    const result=(queues.get(who)??Promise.resolve()).then(async()=>{
-     for(let k=0;;k++){
+     let k=0,interrupted=false,corrected=false,correction=''
+     for(;;){
        signal.throwIfAborted()
-       const payload=k>0&&edit&&op==='implement'&&hasEdits(edit)?{...data,resumeNote}:data
+       const resumed=interrupted&&edit&&op==='implement'&&hasEdits(edit)
+       const payload=resumed||correction?{...data,...(resumed?{resumeNote}:{}),...(correction?{correction}:{})}:data
        try{return await invoke(payload)}catch(e){
+         if(e?.protocol&&!signal?.aborted&&!corrected){
+           corrected=true
+           correction=correctionNote(e)
+           interrupted=false
+           continue
+         }
          if(!isTransient(e,signal)||k>=delays.length)throw e
-         const waitMs=Math.max(0,Number(delays[k])||0)
-         const note='限流或网络中断，'+Math.ceil(waitMs/1000)+' 秒后重试（第 '+(k+1)+' 次）'
+         const waitMs=Math.max(0,Number(delays[k++])||0)
+         const note='限流或网络中断，'+Math.ceil(waitMs/1000)+' 秒后重试（第 '+k+' 次）'
          if(t)t.error=note;else run.error=note
          update()
          await sleep(waitMs,undefined,{signal})
          signal.throwIfAborted()
          if(t)delete t.error;else delete run.error
          update()
+         interrupted=true
        }
      }
    })

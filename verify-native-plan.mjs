@@ -30,7 +30,7 @@ const cwd=fs.realpathSync(process.cwd())
 const mode=name==='codex'?flag('--sandbox'):name==='agy'?flag('--mode'):flag('--permission-mode')
 const everything=name==='agy'?argv.join(' '):argv.join(' ')+raw
 fs.appendFileSync(path.join(ctl,'calls.jsonl'),JSON.stringify({who:name,op:data.op||'discuss',task:data.task?.id,cwd,git:fs.existsSync(path.join(cwd,'.git')),mode,argv,
-  feedback:data.feedback||'',resumeNote:data.resumeNote||'',editPrompt:everything.includes('不要把文件内容放进回复'),size:raw.length,sources:data.sources,listing:fs.readdirSync(cwd,{recursive:true}).sort()})+'\n')
+  feedback:data.feedback||'',resumeNote:data.resumeNote||'',correction:data.correction||'',editPrompt:everything.includes('不要把文件内容放进回复'),size:raw.length,sources:data.sources,listing:fs.readdirSync(cwd,{recursive:true}).sort()})+'\n')
 const out=o=>process.stdout.write(JSON.stringify(o))
 if(!data.op)return out({op:'say',body:'ok'})
 if(data.op==='review')return out({approved:true,reason:'ok'})
@@ -46,6 +46,7 @@ for(const [p,c] of Object.entries(step.write||{})){
 }
 for(const p of step.remove||[])fs.rmSync(p)
 for(const [p,target] of Object.entries(step.symlink||{}))fs.symlinkSync(target,p)
+if(typeof step.raw==='string')return process.stdout.write(step.raw)
 out(step.fail?{__fail:step.fail}:step.reply||{done:true,summary:'ok',deleted:step.deleted||[]})
 `
 fakeCli(bin,'codex',fake)
@@ -336,6 +337,80 @@ try{
   assert.ok(!r.notes.some(n=>n.includes('秒后重试')))
   assert.ok(Date.now()-timeoutStart<5000,'non-transient error did not enter 60s backoff')
   console.log('PASS transient 429/network backoff retry preserves edits, 3x 429 blocks, signal aborts wait < 1s')
+
+  // 12. Protocol format errors are corrected once in place without consuming an attempt or transient retry; two consecutive format errors fail the attempt as before.
+  r=await scenario('protocol-recover',{
+    tasks:[task('T1',['feature.mjs'])],
+    script:{T1:[
+      {write:{'feature.mjs':good},raw:'updated feature.mjs, not JSON'},
+      {reply:{done:true,summary:'corrected to JSON',deleted:[]}}
+    ]}
+  })
+  assert.equal(r.run.status,'done',r.run.error)
+  assert.equal(r.run.tasks[0].state,'integrated')
+  assert.equal(r.run.tasks[0].attempt,1,'format correction does not consume an implementation attempt')
+  assert.equal(r.implement.length,2)
+  assert.equal(r.implement[0].cwd,r.implement[1].cwd,'format correction reuses the same edit directory')
+  assert.equal(r.implement[0].correction,'')
+  assert.equal(r.implement[1].correction,'上一条回复不是合规 JSON：成员回复不完整或未遵守 JSON 协议，请点击继续重试。目录中已有的改动会保留，请先核对现状，不要重复修改，只返回本阶段要求的那一个 JSON 对象')
+  assert.equal(r.implement[1].resumeNote,'')
+  assert.deepEqual(r.implement[1].listing,['feature.mjs'])
+  assert.ok(patch(r).includes('feature.mjs')&&patch(r).includes('+export default 1'))
+
+  r=await buildScenario('protocol-not-attempt',{
+    tasks:[task('T1',['feature.mjs'])],
+    script:{T1:[
+      {write:{'feature.mjs':good,'other.txt':'x'},raw:'not json'},
+      {reply:{done:true,summary:'corrected json',deleted:[]}},
+      {write:{'feature.mjs':good},reply:{done:true,summary:'attempt 2 clean',deleted:[]}}
+    ]}
+  })
+  assert.equal(r.run.status,'done',r.run.error)
+  assert.equal(r.run.tasks[0].attempt,2,'second implementation attempt still available after in-place format correction')
+  assert.equal(r.implement.length,3)
+  assert.equal(r.implement[0].cwd,r.implement[1].cwd)
+  assert.notEqual(r.implement[1].cwd,r.implement[2].cwd)
+  assert.equal(r.implement[2].correction,'')
+  assert.match(r.implement[2].feedback,/越界.*other\.txt/s)
+
+  r=await buildScenario('protocol-with-429',{
+    tasks:[task('T1',['feature.mjs'])],
+    script:{T1:[
+      {fail:'HTTP 429 rate limit'},
+      {write:{'feature.mjs':good},raw:''},
+      {fail:'HTTP 429 rate limit'},
+      {reply:{done:true,summary:'ok',deleted:[]}}
+    ]},
+    options:{retryDelays:[10,20]}
+  })
+  assert.equal(r.run.status,'done',r.run.error)
+  assert.equal(r.run.tasks[0].attempt,1)
+  assert.equal(r.implement.length,4,'format correction does not consume a transient retry')
+  assert.equal(r.implement[2].correction,'上一条回复不是合规 JSON：成员没有返回有效内容，请点击继续重试。目录中已有的改动会保留，请先核对现状，不要重复修改，只返回本阶段要求的那一个 JSON 对象')
+  assert.equal(r.implement[2].resumeNote,'')
+  assert.equal(r.implement[3].correction,r.implement[2].correction)
+  assert.equal(r.implement[3].resumeNote,'上次调用中断，目录保留了已做的改动，请先核对再继续')
+
+  r=await scenario('protocol-twice',{
+    tasks:[task('T1',['feature.mjs'])],
+    script:{T1:[
+      {write:{'feature.mjs':good},raw:'not json first time'},
+      {raw:'not json second time'},
+      {write:{'feature.mjs':good},reply:{done:true,summary:'unreachable',deleted:[]}}
+    ]}
+  })
+  assert.equal(r.run.status,'blocked')
+  assert.equal(r.run.tasks[0].state,'blocked')
+  assert.equal(r.run.tasks[0].attempt,1)
+  assert.match(r.run.error,/JSON 协议/)
+  assert.match(r.run.tasks[0].error,/JSON 协议/)
+  assert.equal(r.implement.length,2,'format correction happens only once')
+  assert.equal(r.implement[0].cwd,r.implement[1].cwd)
+  assert.equal(r.implement[0].correction,'')
+  assert.match(r.implement[1].correction,/^上一条回复不是合规 JSON：/)
+  assert.equal(commits(r),1)
+  assert.ok(!r.run.patch)
+  console.log('PASS protocol format error corrected once in place, two consecutive format errors fail the attempt')
 }finally{
   for(const [k,v] of Object.entries(saved))v===undefined?delete process.env[k]:process.env[k]=v
   rmSync(base,{recursive:true,force:true})
