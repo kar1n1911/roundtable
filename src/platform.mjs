@@ -120,8 +120,8 @@ export function samePath(a,b){
 }
 
 /**
- * Whether two stats of one path describe the same file. Some Windows Node releases report
- * different inode numbers from lstat and fstat, so there size and timestamps must agree instead.
+ * Whether two stats of one path describe the same file. Node 22.13 on Windows reports device 0
+ * from lstat but the real volume from fstat, so there size and timestamps must agree instead.
  */
 export function sameFile(a,b){
  if(a.ino===b.ino&&a.dev===b.dev)return true
