@@ -1,5 +1,7 @@
 import {planner} from './src/plans.mjs'
 import {normalize} from './src/build.mjs'
+import {act} from './src/core.mjs'
+import {USER} from './src/identity.mjs'
 import {mkdtempSync,writeFileSync,readFileSync,rmSync,existsSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
@@ -15,9 +17,9 @@ const clone=()=>structuredClone(raw)
 const x=clone();x.tasks[0].deps=['sum'];assert.throws(()=>normalize(x,people),/循环/)
 const y=clone();y.tasks[0].files=['../escape'];assert.throws(()=>normalize(y,people),/相对/)
 const z=clone();z.tasks[0].files=['b.mjs'];assert.throws(()=>normalize(z,people),/重叠/)
-let mode='ok',parallel=0,peak=0
+let mode='ok',parallel=0,peak=0,planReply=raw
 async function ask(p,hint,{op,task,sources,feedback},signal){
- if(op==='plan')return raw
+ if(op==='plan')return planReply
  if(op==='claim')return {ids:['a','b','sum']}
  if(op==='assign')return {assignments:[{id:'a',who:'codex'},{id:'b',who:'claude'},{id:'sum',who:'codex'}]}
  if(op==='review'){
@@ -73,5 +75,52 @@ test('values',async()=>{for(const [file,n] of [['a',1],['b',2],['sum',3]])if(exi
    if(mode==='escape')assert.match(run.error,/越界/)
    assert.ok(!run.patch)
  }
- console.log('PASS frozen approval, DAG, concurrency, retries, review, integration, patch, scope, cancellation')
+ const offlineDraft={...clone(),tasks:[{id:'a',title:'a',owner:'offline-peer',files:['a.mjs'],inputs:[],deps:[],acceptance:'ok'}]}
+ planReply=offlineDraft
+ await control('plan-generate',{goal:'offline'})
+ run=await wait()
+ assert.equal(run.status,'blocked')
+ assert.match(run.error,/执行者必须在线/)
+ assert.deepEqual(JSON.parse(run.raw),offlineDraft)
+ assert.equal(run.spec,undefined)
+ const overlapDraft=clone();overlapDraft.tasks[0].files=['b.mjs'];overlapDraft.tasks[2].deps=['a','b']
+ planReply=overlapDraft
+ await control('plan-generate',{goal:'overlap'})
+ run=await wait()
+ assert.equal(run.status,'blocked')
+ assert.match(run.error,/重叠/)
+ assert.deepEqual(JSON.parse(run.raw),overlapDraft)
+ assert.equal(run.spec,undefined)
+ const boardDir=join(dir,'board')
+ let board=act({room:'r1',who:USER,op:'task',body:'任务一'},boardDir)
+ const id1=board.tasks[0].id
+ assert.throws(()=>act({room:'r1',who:USER,op:'reclaim',id:id1},boardDir),/状态或身份不允许此操作，请刷新/)
+ board=act({room:'r1',who:'codex',op:'claim',id:id1},boardDir)
+ assert.throws(()=>act({room:'r1',who:'claude',op:'reclaim',id:id1},boardDir),/状态或身份不允许此操作，请刷新/)
+ assert.throws(()=>act({room:'r1',who:'codex',op:'close',id:id1},boardDir),/状态或身份不允许此操作，请刷新/)
+ board=act({room:'r1',who:USER,op:'reclaim',id:id1},boardDir)
+ assert.equal(board.tasks.find(t=>t.id===id1).state,'open')
+ assert.equal(board.tasks.find(t=>t.id===id1).owner,null)
+ assert.equal(board.events.at(-1).op,'release')
+ assert.equal(board.events.at(-1).body,'用户收回任务')
+ board=act({room:'r1',who:'codex',op:'claim',id:id1},boardDir)
+ board=act({room:'r1',who:'codex',op:'submit',body:'提交一',id:id1},boardDir)
+ assert.throws(()=>act({room:'r1',who:'claude',op:'reclaim',id:id1},boardDir),/状态或身份不允许此操作，请刷新/)
+ board=act({room:'r1',who:USER,op:'reclaim',id:id1},boardDir)
+ assert.equal(board.tasks.find(t=>t.id===id1).state,'open')
+ assert.equal(board.tasks.find(t=>t.id===id1).owner,null)
+ assert.equal(board.events.at(-1).op,'release')
+ assert.equal(board.events.at(-1).body,'用户收回任务')
+ board=act({room:'r1',who:'codex',op:'claim',id:id1},boardDir)
+ board=act({room:'r1',who:'codex',op:'submit',body:'完成',id:id1},boardDir)
+ board=act({room:'r1',who:'claude',op:'approve',id:id1},boardDir)
+ assert.equal(board.tasks.find(t=>t.id===id1).state,'done')
+ assert.throws(()=>act({room:'r1',who:USER,op:'close',id:id1},boardDir),/状态或身份不允许此操作，请刷新/)
+ board=act({room:'r1',who:USER,op:'task',body:'任务二'},boardDir)
+ const id2=board.tasks.find(t=>t.title==='任务二').id
+ board=act({room:'r1',who:USER,op:'close',id:id2},boardDir)
+ assert.equal(board.tasks.find(t=>t.id===id2).state,'done')
+ assert.equal(board.events.at(-1).op,'close')
+ assert.throws(()=>act({room:'r1',who:USER,op:'close',id:id2},boardDir),/状态或身份不允许此操作，请刷新/)
+ console.log('PASS frozen approval, DAG, concurrency, retries, review, integration, patch, scope, cancellation, reclaim, close, blocked raw plan')
 }finally{await plan.close();rmSync(dir,{recursive:true,force:true})}

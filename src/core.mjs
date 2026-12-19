@@ -42,13 +42,15 @@ export function act({room,who,op='read',body='',id=0,after=0},dir=dataDir()) {
         const rule=new Map([
           ['claim',["state='working',owner=? WHERE room=? AND id=? AND state='open'",who,room,id]],
           ['release',["state='open',owner=NULL WHERE room=? AND id=? AND state='working' AND owner=?",room,id,who]],
+          ['reclaim',who===USER&&["state='open',owner=NULL WHERE room=? AND id=? AND state IN ('working','review')",room,id]],
           ['submit',["state='review',result=? WHERE room=? AND id=? AND state='working' AND owner=?",body,room,id,who]],
           ['approve',["state='done' WHERE room=? AND id=? AND state='review' AND owner<>?",room,id,who]],
-          ['reject',["state='working' WHERE room=? AND id=? AND state='review' AND owner<>?",room,id,who]]
+          ['reject',["state='working' WHERE room=? AND id=? AND state='review' AND owner<>?",room,id,who]],
+          ['close',who===USER&&["state='done' WHERE room=? AND id=? AND state<>'done'",room,id]]
         ]).get(op)
         if(!rule||!run('UPDATE tasks SET '+rule[0],...rule.slice(1)).changes) throw Error('状态或身份不允许此操作，请刷新')
       }
-      run('INSERT INTO events(room,who,op,body,task) VALUES(?,?,?,?,?)',room,who,op,body,id)
+      run('INSERT INTO events(room,who,op,body,task) VALUES(?,?,?,?,?)',room,who,op==='reclaim'?'release':op,op==='reclaim'?'用户收回任务':body,id)
     }
     const events=db.prepare('SELECT seq,who,op,body,task,at FROM events WHERE room=? AND seq>? ORDER BY seq '+(after?'ASC':'DESC')+' LIMIT 30').all(room,after)
     if(!after) events.reverse()
