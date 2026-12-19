@@ -108,25 +108,29 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
    if(mode==='only')for(const p of others){p.paused=true;p.state='暂停'}
    await save(peers)
  }
- async function sync(peers,room,board,reset,question){
+ const taskOps=['claim','release','submit','approve','reject']
+ async function sync(peers,room,board,reset,question,only){
    const batch=[]
    const list=peers.filter(p=>p.room===room)
    const before=JSON.stringify(peers)
    for(const p of list){
+     if(only&&p.who!==only)continue
      if(reset&&!p.paused)p.credit=2
      if(closed||p.paused||jobs.has(id(p)))continue
      const pending=board.events.some(e=>e.seq>p.cursor&&e.who!==p.who&&['say','task','submit','reject','release'].includes(e.op))
-     if(!board.events.length||(!pending&&!p.force)){p.state='空闲';continue}
+     if(!board.events.length||(!pending&&!p.force)){if(!p.conflict)p.state='空闲';continue}
      if(!p.credit){p.state='本轮已达上限';continue}
+     const conflict=p.conflict
+     if(conflict)delete p.conflict
      p.force=false;p.credit--;p.state='工作中'
      const taskReview=board.tasks.some(t=>t.state==='review'&&t.owner!==p.who)
      const working=board.tasks.some(t=>t.state==='working'&&t.owner===p.who)
      const selected=forStage(p,taskReview?'review':working?'implement':'discussion')
      if(p.effort==='auto')p.lastEffort=selected.effort
-     batch.push(selected)
+     batch.push({p:selected,conflict})
    }
    if(before!==JSON.stringify(peers))await save(peers)
-   for(const p of batch){
+   for(const {p,conflict} of batch){
      const token=new AbortController()
      jobs.set(id(p),token)
      const finish=(answer,error)=>serial(async()=>{
@@ -134,7 +138,7 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
        jobs.delete(id(p))
        const current=await load(),target=current.find(x=>id(x)===id(p))
        if(!target||target.paused)return
-       let posted=false,event
+       let posted=false,event,boardConflict=false
        try{
          if(token.signal.reason?.message==='权限已变更'||error?.message==='权限已变更'||answer?.grant?.revoked){
            target.state='权限已变更，请核对改动后继续';target.force=false;target.paused=true;target.credit=Math.min(2,target.credit+1)
@@ -145,7 +149,13 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
            rights.propose(room,answer.grant,p.who,answer)
            answer={op:'say',body:'已提议编辑 '+answer.path+'，等待应用。'}
          }
-         if(answer.op!=='pass')event=read(room,0,{...answer,who:p.who}).cursor
+         if(answer.op!=='pass'){
+           try{event=read(room,0,{...answer,who:p.who}).cursor}
+           catch(e){
+             if(taskOps.includes(answer.op))boardConflict=true
+             throw e
+           }
+         }
          posted=true
          if(answer.note){
            const notes=await memory(target)
@@ -156,16 +166,25 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
          target.force=answer.op==='claim'
          target.state='空闲'
        }catch(e){
-         if(!posted)target.credit=Math.min(2,target.credit+1)
-         if(answer?.op==='claim'){target.cursor=board.cursor;target.state='领取冲突'}
-         else {target.paused=true;target.state=String(e.message).slice(0,140)}
+         if(boardConflict){
+           target.cursor=board.cursor
+           target.force=false
+           target.conflict={op:answer.op,id:answer.id,reason:String(e?.message??e).slice(0,140)}
+           target.state='上轮动作冲突：'+answer.op+(answer.id?' #'+answer.id:'')
+         }else{
+           if(!posted)target.credit=Math.min(2,target.credit+1)
+           target.paused=true;target.state=String(e.message).slice(0,140)
+         }
        }
        if(question)target.lastAnswer={question,event,op:posted?answer.op:'failed'}
        await save(current)
+       if(posted&&answer.op==='claim'&&target.credit>0&&!target.paused&&!closed&&!plans.busy(room)&&!study.active(await study.get(room))){
+         if(!closed&&!plans.busy(room)&&!jobs.has(id(target)))await sync(current,room,read(room),false,question,target.who)
+       }
      })
      Promise.resolve().then(async()=>{
        const access=await accessFor(room)
-       const input={...board,access,project:access&&basename(access.root),notes:await memory(p)}
+       const input={...board,access,project:access&&basename(access.root),notes:await memory(p),...(conflict?{conflict}:{})}
         try{return await run(p,input,token.signal)}
         catch(e){
           // A malformed reply gets one corrective retry in the same turn. No extra credit is spent.
