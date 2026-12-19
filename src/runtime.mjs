@@ -93,10 +93,47 @@ function protocolError(message){return Object.assign(Error(message),{protocol:tr
 export function correctionHint(reason){
  return ' 上一条回复不合规（'+String(reason||'').slice(0,140)+'）。这次只返回一个 JSON 对象，不要附加其他文字或 Markdown 围栏，例如 {"op":"say","body":"新增观点"}。任务操作的编号字段必须写 "id"，例如 {"op":"claim","id":7}，不要写 "task"。say、task、submit、reject 必须带非空文本 body。上一次调用中已完成的文件改动或命令不要重复执行，先核对工作区现状，只重新给出最终 JSON。'
 }
+export function conflictHint(conflict){
+ const detail=conflict?.op?conflict.op+(conflict.id?' #'+conflict.id:'')+(conflict.reason?'：'+String(conflict.reason).slice(0,140):''):''
+ return ' 上轮动作未生效，请先核对任务状态'+(detail?'（'+detail+'）':'')+'。'
+}
 export function parseReply(raw){
- const text=raw?.trim().replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\s*\x60{3}$/,'').trim()
+ let text=typeof raw==='string'?raw.trim():''
+ text=text.replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\s*\x60{3}$/,'').trim()
+ if(text.startsWith('`')&&text.endsWith('`')&&text.length>=2&&!text.startsWith('``'))text=text.slice(1,-1).trim()
  if(!text)throw protocolError('成员没有返回有效内容，请点击继续重试')
- try{return JSON.parse(text)}catch{throw protocolError('成员回复不完整或未遵守 JSON 协议，请点击继续重试')}
+ const first=text.indexOf('{'),last=text.lastIndexOf('}')
+ if(first<0||last<=first)throw protocolError('成员回复不完整或未遵守 JSON 协议，请点击继续重试')
+ const slice=text.slice(first,last+1)
+ const objects=[]
+ let depth=0,inString=false,escape=false,start=-1
+ for(let i=0;i<slice.length;i++){
+   const ch=slice[i]
+   if(depth===0){
+     if(ch==='{'){start=i;depth=1;inString=false;escape=false}
+     continue
+   }
+   if(inString){
+     if(escape)escape=false
+     else if(ch==='\\')escape=true
+     else if(ch==='"')inString=false
+     continue
+   }
+   if(ch==='"')inString=true
+   else if(ch==='{')depth++
+   else if(ch==='}'){
+     depth--
+     if(depth===0){
+       try{
+         const parsed=JSON.parse(slice.slice(start,i+1))
+         if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed))objects.push(parsed)
+       }catch{}
+       start=-1
+     }
+   }
+ }
+ if(objects.length===1)return objects[0]
+ throw protocolError('成员回复不完整或未遵守 JSON 协议，请点击继续重试')
 }
 export function parseAction(raw,grant){
  const a=parseReply(raw)
@@ -125,7 +162,7 @@ function excerpt(text,limit){
  return text.slice(0,head).replace(/[\uD800-\uDBFF]$/,'')+'…[中间内容已省略]…'+text.slice(head-limit).replace(/^[\uDC00-\uDFFF]/,'')
 }
 export function discussionData(p,board){
- const data={room:p.room,project:board.project,after:p.cursor,notes:board.notes,events:[],tasks:[]}
+ const data={room:p.room,project:board.project,after:p.cursor,notes:board.notes,...(board.conflict?{conflict:board.conflict}:{}),events:[],tasks:[]}
  const tasks=board.tasks.slice(0,20)
  const events=board.events.slice(-20)
  let remaining=96000-Buffer.byteLength(JSON.stringify(data))
@@ -146,7 +183,7 @@ export function discussionData(p,board){
 }
 export async function execute(p,board,signal){
  const editable=board.access&&board.access.mode!=='read'
- const system=instructions(p,!!board.access&&nativeCLI(p))+(board.correction?correctionHint(board.correction):'')+(editable&&nativeCLI(p)?' 如用户明确要求直接改文件，使用原生工具并以 say 报告实际结果，不返回 edit 提案。':editable?' 用户明确要求修改时，可将最终动作改为 {"op":"edit","path":"相对路径","before":"唯一原文","after":"替换文本"}。新建文件 before 为空。每次一处，等待用户应用，禁止声称已写入。'+(board.access.mode==='full'?'允许使用工作区外绝对路径。':''):'')
+ const system=instructions(p,!!board.access&&nativeCLI(p))+(board.conflict?conflictHint(board.conflict):'')+(board.correction?correctionHint(board.correction):'')+(editable&&nativeCLI(p)?' 如用户明确要求直接改文件，使用原生工具并以 say 报告实际结果，不返回 edit 提案。':editable?' 用户明确要求修改时，可将最终动作改为 {"op":"edit","path":"相对路径","before":"唯一原文","after":"替换文本"}。新建文件 before 为空。每次一处，等待用户应用，禁止声称已写入。'+(board.access.mode==='full'?'允许使用工作区外绝对路径。':''):'')
  const data=discussionData(p,board)
  const raw=await inWorkspace(p,board.access,system,data,(rules,payload,workspace,permission)=>{
    const input=JSON.stringify(payload)
