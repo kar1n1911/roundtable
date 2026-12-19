@@ -2,6 +2,8 @@ import temml from './vendor/temml.js'
 import type {Room,Material,Workflow,SavedWorkflow,Source} from './protocol'
 import type {} from 'orca/frame'
 import {USER} from './identity.mjs'
+import {roleNames} from './profiles.mjs'
+import {effortLabel} from './effort.mjs'
 const bridge=window.orca.plugin
 const styles=document.createElement('style')
 styles.textContent=`
@@ -22,7 +24,7 @@ aside>*{flex-shrink:0}
 #state{white-space:nowrap;flex:none}
 #service{justify-content:flex-end;margin-left:auto}
 header{border-bottom:1px solid var(--line);padding:15px 26px}h1,h2,h3,p{margin:0}h1{font-size:19px;letter-spacing:-.4px}h2{font-size:20px;line-height:1.45;font-weight:600}h3{font-size:14px}.scroll{overflow:auto;min-height:0;scrollbar-gutter:stable}#content,footer{max-width:1000px;width:100%;margin:auto;padding:24px 30px}section{margin:0 0 22px}.box{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:16px 19px}.copy{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.85}.report .equation{display:block;overflow-x:auto;padding:.45em 0;text-align:center}.report math{color:inherit;font-size:1.08em}.report{font-size:15px;padding:12px 0}.stages{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:20px 0}.stage{border-top:3px solid var(--line);padding-top:8px;font-size:13px}.stage.good{border-color:var(--accent)}.stage small{display:block}.divider{padding:15px 0;border-bottom:1px solid var(--line)}.divider:last-child{border-bottom:0}details summary{cursor:pointer}details[open] summary{margin-bottom:10px}.tabs{border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px}
-.wf-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:9px 0}.wf-grid label{color:var(--muted);font-size:12px;min-width:0}.wf-grid .wide{grid-column:1/-1}.wf-grid input,.wf-grid select{display:block;color:var(--ink);width:100%;padding:6px 9px;border-radius:7px;border:1px solid var(--line);background:var(--card);margin-top:3px}.wf-grid input:focus{outline:1px solid var(--accent)}#wf-editor[open]+#wf-description.muted{display:none}@media(max-width:560px){.wf-grid{grid-template-columns:1fr}}#flow{max-width:min(42vw,240px)}#wf-editor,#wf-description{margin-top:5px;font-size:13px}#origin{background:var(--tint);padding:6px 9px;border-radius:7px;margin-bottom:8px}#origin strong{color:var(--accent)}#setup{margin-bottom:6px}#setup summary{cursor:pointer;color:var(--accent)}#setup pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 monospace}#materials,#names{max-height:17vh;overflow:auto}#materials .row{align-items:flex-start;margin:5px 0}#materials .grow{min-width:0}#compose.drag{background:var(--tint);border-color:var(--accent)}#drop{color:var(--accent);padding:3px 6px}footer{max-height:62vh;overflow:auto;padding-top:10px;padding-bottom:16px}textarea{width:100%;resize:vertical;min-height:55px;max-height:23vh;background:none;border:0;padding:4px;display:block;margin-bottom:8px}#compose{padding:10px 13px}#compose:focus-within{border-color:var(--accent)}#notice{background:var(--tint);padding:8px 24px;overflow-wrap:anywhere}#notice:empty, [hidden]{display:none!important}.empty{padding:9vh 0 20px;max-width:580px;margin:auto}.empty p{color:var(--muted);margin:10px 0 25px}.empty button{display:block;margin:10px 0;text-align:left;padding:14px;width:100%;white-space:normal}input{accent-color:var(--accent)}.confirm{padding:10px;background:var(--tint);border-radius:8px;margin-bottom:10px}.plan{font-size:13px}#historyItem{width:100%;max-width:100%}#switch{display:flex;gap:6px}#access{display:flex;flex-direction:column;gap:5px}#permission{width:100%}.edit pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:30vh;overflow:auto;font:12px/1.6 ui-monospace,monospace;background:var(--rail);padding:8px;border-radius:6px;margin:6px 0}.taskForm textarea{border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px;margin:8px 0}#switch input{width:0;flex:1;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 9px}
+.wf-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:9px 0}.wf-grid label{color:var(--muted);font-size:12px;min-width:0}.wf-grid .wide{grid-column:1/-1}.wf-grid input,.wf-grid select{display:block;color:var(--ink);width:100%;padding:6px 9px;border-radius:7px;border:1px solid var(--line);background:var(--card);margin-top:3px}.wf-grid input:focus{outline:1px solid var(--accent)}#wf-editor[open]+#wf-description.muted{display:none}@media(max-width:560px){.wf-grid{grid-template-columns:1fr}}#flow{max-width:min(42vw,240px)}#wf-editor,#wf-description{margin-top:5px;font-size:13px}#origin{background:var(--tint);padding:6px 9px;border-radius:7px;margin-bottom:8px}#origin strong{color:var(--accent)}#setup{margin-bottom:6px}#setup summary{cursor:pointer;color:var(--accent)}#setup pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 monospace}#materials,#names{max-height:17vh;overflow:auto}#materials .row{align-items:flex-start;margin:5px 0}#materials .grow{min-width:0}#compose.drag{background:var(--tint);border-color:var(--accent)}#drop{color:var(--accent);padding:3px 6px}footer{max-height:62vh;overflow:auto;padding-top:10px;padding-bottom:16px}textarea{width:100%;resize:vertical;min-height:55px;max-height:23vh;background:none;border:0;padding:4px;display:block;margin-bottom:8px}#compose{padding:10px 13px}#compose:focus-within{border-color:var(--accent)}#notice{background:var(--tint);padding:8px 24px;overflow-wrap:anywhere}#notice:empty, [hidden]{display:none!important}.empty{padding:9vh 0 20px;max-width:580px;margin:auto}.empty p{color:var(--muted);margin:10px 0 25px}.empty button{display:block;margin:10px 0;text-align:left;padding:14px;width:100%;white-space:normal}input{accent-color:var(--accent)}.confirm{padding:10px;background:var(--tint);border-radius:8px;margin-bottom:10px}.plan{font-size:13px}#historyItem{width:100%;max-width:100%}#switch{display:flex;gap:6px}#access{display:flex;flex-direction:column;gap:5px}#permission{width:100%}.edit pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:30vh;overflow:auto;font:12px/1.6 ui-monospace,monospace;background:var(--rail);padding:8px;border-radius:6px;margin:6px 0}.plan-form textarea,.plan-form input{width:100%;border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px;margin:6px 0}.plan-form textarea.json{font:12px/1.6 ui-monospace,monospace;min-height:200px;max-height:50vh}.plan-task{padding:12px 0;border-bottom:1px solid var(--line)}.plan-task:last-child{border-bottom:0}.taskForm textarea{border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px;margin:8px 0}#switch input{width:0;flex:1;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 9px}
 article{overflow-wrap:anywhere;line-height:1.85}article h2,article h3{margin:22px 0 8px}article h3{font-size:16px}article p{margin:0 0 10px}article pre,.matrix{overflow:auto}article pre,article code{font:13px/1.6 ui-monospace,monospace;background:var(--rail);padding:3px 5px;border-radius:4px}article pre{padding:14px}article ul,article ol{padding-left:22px}article li{margin:5px 0}article li::marker{color:var(--accent)}article hr{border:0;border-top:1px solid var(--line);margin:24px 0}article blockquote{margin:10px 0;border-left:3px solid var(--accent);padding-left:12px;color:var(--muted)}article table{width:100%;border-collapse:collapse;font-size:13px}article th,article td{padding:7px 10px;text-align:left;border:1px solid var(--line);min-width:85px}article th{background:var(--rail)}
 @media(max-width:850px){#app{grid-template-columns:180px minmax(0,1fr)}aside{padding:14px 10px}#content,footer,header{padding:13px 15px}.stage{font-size:12px}.stages{gap:5px}.brand{font-size:15px}}
 @media(max-width:620px){#app{display:flex;flex-direction:column}main{flex:1}aside{padding:8px;display:block;border:0;flex:none}nav{display:flex;overflow:auto}nav button{justify-content:center;gap:4px;padding:5px}nav i,.brand,#roster,.sideBottom,nav small,#permission-note{display:none}#access{flex-direction:row;align-items:center;flex-wrap:wrap;margin-top:5px}#permission{width:auto;flex:1}.stages{margin:8px 0}#project{max-width:100%}#switch{margin-top:5px}}
@@ -35,7 +37,7 @@ document.body.innerHTML=`<div id="app"><aside>
 <div id="switch" hidden><input id="path" aria-label="项目目录" placeholder="已有项目绝对路径"><button id="open" class="line">打开</button></div>
 <div id="access" hidden><select id="permission" aria-label="项目权限"><option value="read">只读</option><option value="workspace">工作区读写</option><option value="full">完全访问</option></select><small id="permission-note"></small><button id="edit-alert" class="line warn" hidden></button></div>
 <nav></nav><div id="roster" class="grow" style="flex:1 0 auto"></div>
-<div class="sideBottom"><button id="manage" class="line" style="width:100%">成员设置与计划审批 ↗</button></div></aside>
+<div class="sideBottom"><button id="manage" class="line" style="width:100%">成员设置 ↗</button></div></aside>
 <main><header class="row spread wrap"><h1></h1><div class="row wrap" id="service"><span id="state" class="muted"></span><button id="start" class="primary" hidden>启动后台</button><button id="refresh" class="line">刷新</button></div></header>
 <div id="notice" role="status"></div><div class="scroll"><div id="content"></div></div>
 <footer><div class="confirm" hidden></div><div id="compose" class="box">
@@ -63,6 +65,9 @@ const states:Record<string,string>={open:'待领取',working:'进行中',review:
 const tabs=['研究','讨论','任务','计划','历史']
 const taskOps:Record<string,string>={claim:'领取',release:'退回',submit:'提交',approve:'通过',reject:'需修改'}
 const access:Record<string,string>={read:'只读。切换为工作区读写后，原生 CLI 可直接修改项目并运行沙箱命令。',workspace:'原生 CLI 可直接修改项目。agy 自动运行沙箱内命令。文本接口仍需应用编辑。',full:'原生 CLI 可直接读写项目外文件。文本接口仍需应用编辑。'}
+const planStates:Record<string,string>={consulting:'咨询中',waiting:'上游受阻',draft:'待批准',planning:'拆分中',running:'执行中',blocked:'受阻',cancelled:'已停止',done:'已交付',pending:'待依赖',claimed:'已领取',working:'实现中',testing:'测试中',review:'审查中',approved:'已通过',integrated:'已集成'}
+const runners=['node','python','npm']
+const approval='批准后将向对应模型发送所列源码、改动和测试日志。成员可在批准范围内拆分任务、调整依赖并相互咨询，共享模块信息和消息，可能增加调用量。测试会以你的本机权限运行新代码，可访问本机和网络。仅在可信环境执行。系统不会自动推送或合并至原仓库。'
 const fullAccess='本房间所有成员都能读取并向模型发送项目外文件。原生 CLI 可直接写入项目外文件，Codex 将解除命令沙箱，可能访问网络。仅在可信环境开启。后台重启恢复只读。'
 const short=(v:string,n=90)=>v.length>n?v.slice(0,n)+'…':v
 const time=(v=0)=>Math.floor(v/60)+'分 '+v%60+'秒'
@@ -70,6 +75,8 @@ const drafts=new Map<string,string>()
 let room='',tab=0,board:Room|null=null,loading=false,epoch=0,report='',signature='',historyRound=''
 // Submitting evidence or asking for changes needs a note, typed under the task itself.
 let taskForm:{id:number,op:'submit'|'reject',text:string}|null=null
+// The plan form: the goal for a generated draft, a pasted or revised JSON plan, and the test runner.
+let planForm={goal:'',json:'',test:'node',editing:false}
 let history:{round:string,question:string,source?:Source,phases:string[]}[]=[]
 const cache=new Map<string,{label:string,who:string,body:string}[]>()
 function el(parent:HTMLElement,tag:string,text='',cls=''){
@@ -263,7 +270,7 @@ async function list(preferred?:string){
 }
 async function change(id:string){
  if(loading){picker.value=room;return}
- drafts.set(room+':'+tab,area.value);room=id;epoch++;taskForm=null;resetSetup();renderFiles();board=null;history=[];report='';signature='';historyRound='';tab=0;cache.clear()
+ drafts.set(room+':'+tab,area.value);room=id;epoch++;taskForm=null;planForm={goal:'',json:'',test:'node',editing:false};resetSetup();renderFiles();board=null;history=[];report='';signature='';historyRound='';tab=0;cache.clear()
  area.value=drafts.get(room+':0')??'';all.checked=false;$('.confirm').hidden=true
  content.replaceChildren();$('#roster').replaceChildren();$('footer').hidden=true;note('正在读取圆桌…');showFlows([])
  const token=epoch
@@ -374,6 +381,99 @@ function editsView(d:Room,blocked:boolean){
    btn(actions,'应用编辑',()=>command('apply-edit','read','',{editId:e.id}),'primary').disabled=blocked||!d.online
    btn(actions,'放弃编辑',()=>command('reject-edit','read','',{editId:e.id}),'line').disabled=blocked||!d.online
  }
+}
+function planCommand(d:Room,action:string){
+ const x=d.plan
+ const repo=d.project?.path??x?.spec?.repo??''
+ return command(action,'read','',{version:x?.version??0,hash:x?.hash??'',repo,test:planForm.test,
+   json:action==='plan-draft'?planForm.json:'',goal:action==='plan-generate'?planForm.goal.trim():''})
+}
+function planView(d:Room,study:boolean){
+ const x=d.plan,s=x?.spec,busy=x?.status==='running'||x?.status==='planning'
+ const head=box(content,'row spread wrap')
+ el(head,'h2',x?'计划 v'+x.version+'  ·  '+(planStates[x.status]||x.status):'执行计划')
+ if(!d.project&&!x){
+   el(content,'p','讨论、研究和任务不需要目录。要执行代码计划，请先在左侧打开 Git 项目。','muted')
+   return
+ }
+ if(study&&!busy){el(content,'p','独立研究结束后可生成或修订计划。','muted');return}
+ if(x?.error)el(content,'p',x.error,'warn copy')
+ if(busy){
+   el(content,'p',x?.status==='planning'?'架构师正在拆分任务，完成后生成待批准的草案。':'计划执行中，可随时停止。已完成的任务保留在运行目录。','muted')
+   btn(content,'停止执行',()=>confirmAction('停止当前计划？已发出的请求可能继续运行。',()=>planCommand(d,'plan-stop')),'warn').disabled=!d.online
+ }
+ const people=(d.peers??[]).filter(p=>!p.paused).length
+ if(!busy&&(planForm.editing||!s)){
+   const form=el(content,'section','','box plan-form')
+   const repo=d.project?.path||s?.repo||''
+   el(form,'div',repo+' · 执行需要干净的 Git 仓库和可运行的测试','muted copy')
+   const runner=box(form,'row wrap')
+   el(runner,'small','测试命令')
+   for(const k of runners)btn(runner,k,()=>{planForm.test=k;rerender()},planForm.test===k?'sel':'line')
+   if(!d.online||people<2)el(form,'p',!d.online?'生成和执行计划需要后台在线，请先在右上角启动后台。':'执行与复核需要至少两位已启用的成员，请先在成员设置中启用。','warn')
+   const goal=el(form,'textarea','') as HTMLTextAreaElement
+   goal.id='plan-goal';goal.rows=3;goal.maxLength=4000;goal.value=planForm.goal
+   goal.placeholder='计划目标。留空则使用最近一轮研究的题目，草案会参考已完成研究的综合报告。'
+   goal.oninput=()=>{planForm.goal=goal.value}
+   const actions=box(form,'row wrap')
+   btn(actions,'生成草案',()=>planCommand(d,'plan-generate').then(ok=>{if(ok){planForm.editing=false;rerender()}}),'primary').disabled=!d.online||people<2||!repo
+   if(planForm.editing&&s)btn(actions,'取消修订',()=>{planForm.editing=false;rerender()},'line')
+   const paste=el(form,'details') as HTMLDetailsElement
+   paste.open=!!planForm.json
+   el(paste,'summary','粘贴或修订计划 JSON')
+   const json=el(paste,'textarea','','json') as HTMLTextAreaElement
+   json.id='plan-json';json.spellcheck=false;json.value=planForm.json
+   json.oninput=()=>{planForm.json=json.value}
+   btn(paste,'校验并保存为新版本',()=>{
+     if(!planForm.json.trim())throw Error('请先粘贴计划 JSON')
+     return planCommand(d,'plan-draft').then(ok=>{if(ok){planForm={...planForm,json:'',editing:false};rerender()}})
+   },'primary').disabled=!d.online||people<2||!repo
+ }
+ if(!s||planForm.editing&&!busy)return
+ const plan=el(content,'section')
+ el(plan,'h3',s.plan.goal,'copy')
+ el(plan,'p',s.plan.constraints||'无附加约束','muted copy')
+ el(plan,'small',s.repo+' · '+s.base.slice(0,12)+' · '+s.command.join(' ')+' · '+(s.plan.coordinator||'自主领取'))
+ const roster=el(plan,'details') as HTMLDetailsElement
+ el(roster,'summary','参与成员 · '+s.people.length)
+ for(const p of s.people)el(roster,'div',[p.who,p.runtime+(p.port?' :'+p.port:''),p.model||'默认模型',effortLabel(p.effort),roleNames[p.role as keyof typeof roleNames]||p.role,p.session||''].filter(Boolean).join(' · '),'muted')
+ for(const proposal of x?.proposals??[]){
+   const card=el(content,'section','','box')
+   el(card,'strong','待修订 · '+proposal.task+' · '+proposal.from)
+   el(card,'div',proposal.reason,'copy')
+   if(proposal.issue)el(card,'div',proposal.issue,'muted copy')
+   if(proposal.plan)btn(card,'载入修订草案',()=>revise(s,proposal.plan),'line').disabled=busy
+ }
+ if(x?.messages?.length){
+   const log=el(content,'details') as HTMLDetailsElement
+   el(log,'summary','执行交流 · 最近 '+Math.min(10,x.messages.length)+' 条')
+   for(const m of x.messages.slice(-10))el(log,'div',m.task+' · '+m.from+' → '+m.to+' · '+m.kind+'　'+m.body,'copy divider')
+ }
+ const list=el(content,'section')
+ for(const t of x?.tasks??s.plan.tasks){
+   const r=x?.tasks?.find(a=>a.id===t.id)
+   const item=box(list,'plan-task')
+   el(item,'strong',t.id+' · '+t.title+(r?.parent?' · 拆自 '+r.parent:''),'copy')
+   el(item,'div',(t.owner||'待认领')+' · 依赖 '+(t.deps.join(', ')||'无'),'muted')
+   el(item,'div','读入 '+(t.inputs.join(', ')||'无')+' · 读写 '+t.files.join(', '),'muted copy')
+   el(item,'div','验收 · '+t.acceptance,'copy')
+   if(r)el(item,'div',[planStates[r.state]||r.state,r.worker,r.reviewer?'→ '+r.reviewer:'',r.commit?.slice(0,10)].filter(Boolean).join(' · '),'good')
+   if(r?.review)el(item,'div',r.review,'copy')
+   if(r?.error)el(item,'div',r.error,'warn copy')
+ }
+ if(x?.dir)el(content,'p','运行目录 · '+x.dir,'muted copy')
+ if(x?.patch)el(content,'p','交付补丁 · '+x.patch,'good copy')
+ if(x?.status==='draft'){
+   const gate=el(content,'section','','box')
+   el(gate,'p',approval,'copy')
+   if(d.permission==='read')el(gate,'p','只读模式可生成计划，执行前请在左侧切换到工作区读写。','warn')
+   btn(gate,'批准并执行 v'+x.version,()=>planCommand(d,'plan-approve'),'primary').disabled=!d.online||d.permission==='read'
+ }
+ if(!busy)btn(content,'修订计划',()=>revise(s),'line')
+}
+function revise(spec:NonNullable<NonNullable<Room['plan']>['spec']>,proposal?:unknown){
+ planForm={...planForm,editing:true,json:JSON.stringify(proposal??spec.plan,null,2),test:spec.command[0]==='python3'?'python':spec.command[0]==='npm'?'npm':'node'}
+ rerender()
 }
 function tasksView(d:Room,blocked:boolean){
  if(!d.tasks.length)el(content,'p','没有任务。可在下方发布，也可从讨论开始。','muted')
@@ -581,7 +681,7 @@ function paint(){
  missing=rosterLock?[...rosterLock].filter(name=>!members.some(p=>p.who===name)):[]
  const active=!!d.study&&!['done','cancelled'].includes(d.study.phase)
  const blocked=active||['running','planning'].includes(d.plan?.status??'')
- const sig=JSON.stringify([tab,d.cursor,d.online,d.permission,d.edits?.map(e=>e.id),d.project?.path,d.projectRead,d.study,d.plan?.status,d.plan?.version,d.tasks,members.map(p=>[p.who,p.model,p.state,p.credit,p.paused]),all.checked])
+ const sig=JSON.stringify([tab,d.cursor,d.online,d.permission,d.edits?.map(e=>e.id),d.project?.path,d.projectRead,d.study,d.plan?.status,d.plan?.version,tab===3?d.plan:null,d.tasks,members.map(p=>[p.who,p.model,p.state,p.credit,p.paused]),all.checked])
  if(sig===signature)return
  signature=sig
  picker.title=d.project?.path??room
@@ -647,8 +747,9 @@ function paint(){
  const estimate=mode.value==='quick'?String(n+1):mode.value==='full'?String(3*n+1):(2*n+1)+'–'+(3*n+1)
  $('#hint').textContent=blocked?'当前工作进行中，切换页面不会中止调度。':tab===0?n<2?'独立研究至少需要两位成员。':'预计 '+estimate+' 次席位调度，重试另计。材料可能发送给供应商。':tab<3?'⌘ / Ctrl + Enter 发送':''
  const opened=Array.from(content.querySelectorAll('details')).filter(e=>e.open).map(e=>e.querySelector('summary')?.textContent)
- const typing=document.activeElement?.id==='task-note'?document.activeElement as HTMLTextAreaElement:null
- const caret=typing?[typing.selectionStart,typing.selectionEnd]:null
+ // Repaints replace the content. Keep the cursor in whichever note or form field had it.
+ const typing=content.contains(document.activeElement)&&document.activeElement?.id&&document.activeElement instanceof HTMLTextAreaElement?document.activeElement:null
+ const caret=typing?{id:typing.id,start:typing.selectionStart,end:typing.selectionEnd,scroll:typing.scrollTop}:null
  content.replaceChildren()
  editsView(d,blocked)
  if(tab===0)studyView(d)
@@ -663,13 +764,7 @@ function paint(){
    }
  }
  if(tab===2)tasksView(d,blocked)
- if(tab===3){
-   el(content,'h2',d.plan?'计划 v'+d.plan.version+'  ·  '+(states[d.plan.status]||d.plan.status):'尚未创建计划')
-   el(content,'p',d.plan?.spec?.plan.goal||'在项目房间创建计划，并由你决定是否批准执行。','copy')
-   if(d.plan?.error)el(content,'p',d.plan.error,'warn copy')
-   for(const t of d.plan?.tasks??d.plan?.spec?.plan.tasks??[])el(content,'p',t.id+' · '+t.title+' · '+(('state' in t&&t.state)||t.owner||'待分配'),'divider copy')
-   btn(content,'打开计划与审批侧栏 ↗',manage,'line')
- }
+ if(tab===3)planView(d,active)
  if(tab===4){
    const item=history.find(x=>x.round===historyRound)
    if(!history.length)el(content,'p','当前房间暂无已公开研究。','muted')
@@ -690,8 +785,8 @@ function paint(){
    }
  }
  for(const item of Array.from(content.querySelectorAll('details')))if(opened.includes(item.querySelector('summary')?.textContent))item.open=true
- const note_=document.getElementById('task-note') as HTMLTextAreaElement|null
- if(note_&&caret){note_.focus();note_.setSelectionRange(caret[0],caret[1])}
+ const field_=caret&&document.getElementById(caret.id)
+ if(caret&&field_ instanceof HTMLTextAreaElement){field_.focus();field_.setSelectionRange(caret.start,caret.end);field_.scrollTop=caret.scroll}
 }
 const manage=()=>bridge.request('studio',{room,show:'panel'})
 $('#manage').onclick=guard(manage)

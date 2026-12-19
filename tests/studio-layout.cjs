@@ -21,6 +21,8 @@ async function check(){
        {id:3,title:'等我复核的任务',state:'review',owner:'成员1',result:'已完成，测试通过'}
      ]
      let edits=[{id:'e1',who:'成员2',path:'src/a.txt',before:'旧内容\n'.repeat(40),after:'新内容'}]
+     const spec={repo:'/tmp/demo',base:'abc1234567890',command:['node','--test'],people:[{who:'成员0',runtime:'claude',model:'opus',role:'architect',effort:'auto'},{who:'成员1',runtime:'codex',model:'',role:'engineer',effort:'auto'}],plan:{goal:'实现登录',constraints:'',coordinator:'',tasks:[{id:'T1',title:'写接口',owner:'成员1',inputs:[],files:['src/a.js'],deps:[],acceptance:'测试通过'}]}}
+     window.plan={version:1,status:'draft',hash:'h1',spec}
      window.calls=[]
      window.orca={document:{get:async()=>({})},plugin:{on:()=>{},request:async(name,input)=>{
        if(name==='studio-list')return {current:'test',rooms:[{room:'test',project}]}
@@ -30,11 +32,17 @@ async function check(){
        if(input.action==='service-start')online=true
        if(input.action==='permission'){permission=input.permission;edits=[]}
        if(input.action==='apply-edit')edits=edits.filter(e=>e.id!==input.editId)
-       return {room:'test',project,permission,edits,projectRead:true,peers,study,online,tasks,events:[]}
+       if(input.action==='plan-approve')window.plan={...window.plan,status:'running',tasks:[{...spec.plan.tasks[0],state:'working',worker:'成员1'}]}
+       if(input.action==='plan-stop')window.plan={...window.plan,status:'cancelled'}
+       if(input.action==='plan-draft'||input.action==='plan-generate')window.plan={version:window.plan.version+1,status:'draft',hash:'h2',spec}
+       return {room:'test',project,permission,edits,projectRead:true,peers,study,online,tasks,events:[],plan:window.plan}
      }}}
    })
    const vendor=readFileSync('src/vendor/temml.js','utf8').replace('export default temml','')
-   const studio=readFileSync('src/studio.ts','utf8').replace(/^import temml from .*$/m,'').replace(/^import \{USER\} from .*$/m,"const USER='用户'")
+   // Inline the studio's small relative modules, which Orca bundles into the editor frame.
+   const studio=readFileSync('src/studio.ts','utf8').replace(/^import temml from .*$/m,'')
+     .replace(/^import \{([^}]+)\} from '\.\/([\w-]+\.mjs)'$/gm,(_,names,file)=>
+       'const {'+names+'}=(()=>{'+readFileSync('src/'+file,'utf8').replace(/^export /gm,'')+'\nreturn {'+names+'}})()')
    await page.addScriptTag({content:vendor+'\n'+stripTypeScriptTypes(studio)})
    await page.locator('article').waitFor()
    for(const online of [false,true]){
@@ -102,7 +110,36 @@ async function check(){
    await page.locator('.confirm').getByRole('button',{name:'确认',exact:true}).click()
    assert.equal((await last()).permission,'full')
    await page.waitForFunction(()=>document.querySelector('#permission').value==='full')
-   console.log('PASS 24 studio layouts: scroll containment, rail, footer and offline controls; edits, task actions and permission on the main page')
+   // Plans are generated, revised, approved and stopped on the main page.
+   await page.locator('nav button',{hasText:'计划'}).click()
+   await page.getByRole('heading',{name:'计划 v1  ·  待批准'}).waitFor()
+   await page.getByText('批准后将向对应模型发送',{exact:false}).waitFor()
+   await page.getByRole('button',{name:'批准并执行 v1'}).click()
+   assert.deepEqual(await last(),{room:'test',action:'plan-approve',member:'',op:'read',body:'',version:1,hash:'h1',repo:'/tmp/demo',test:'node',json:'',goal:''})
+   await page.getByText('实现中 · 成员1').waitFor()
+   await page.getByRole('button',{name:'停止执行'}).click()
+   await page.locator('.confirm').getByRole('button',{name:'确认',exact:true}).click()
+   assert.equal((await last()).action,'plan-stop')
+   await page.getByRole('button',{name:'修订计划'}).click()
+   assert.match(await page.inputValue('#plan-json'),/"goal": "实现登录"/)
+   await page.locator('#plan-json').fill(JSON.stringify({...JSON.parse(await page.inputValue('#plan-json')),constraints:'不改接口'}))
+   await page.getByRole('button',{name:'python',exact:true}).click()
+   await page.getByRole('button',{name:'校验并保存为新版本'}).click()
+   const draft=await last()
+   assert.equal(draft.action,'plan-draft');assert.equal(draft.test,'python');assert.match(draft.json,/不改接口/)
+   await page.getByRole('heading',{name:'计划 v2  ·  待批准'}).waitFor()
+   await page.getByRole('button',{name:'修订计划'}).click()
+   // A periodic repaint must not take the cursor or the text from the goal field.
+   await page.locator('#plan-goal').fill('补充注册流程')
+   await shot('plan-form')
+   await page.evaluate(()=>{window.plan={...window.plan,error:'上一轮的提示'}})
+   await page.getByText('上一轮的提示').waitFor({timeout:6000})
+   assert.equal(await page.evaluate(()=>document.activeElement.id),'plan-goal')
+   assert.equal(await page.inputValue('#plan-goal'),'补充注册流程')
+   await page.getByRole('button',{name:'生成草案'}).click()
+   assert.equal((await last()).action,'plan-generate');assert.equal((await last()).goal,'补充注册流程')
+   await shot('plan')
+   console.log('PASS 24 studio layouts: scroll containment, rail, footer and offline controls; edits, task actions, permission and plans on the main page')
  }finally{await browser.close()}
 }
 check().catch(e=>{console.error(e);process.exitCode=1})
