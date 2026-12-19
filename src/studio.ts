@@ -4,6 +4,7 @@ import type {} from 'orca/frame'
 import {USER} from './identity.mjs'
 import {roleNames} from './profiles.mjs'
 import {effortLabel} from './effort.mjs'
+import {initMembers,membersView,opened as membersOpened,resetMembers,syncOAuth} from './studio-members'
 const bridge=window.orca.plugin
 const styles=document.createElement('style')
 styles.textContent=`
@@ -24,7 +25,7 @@ aside>*{flex-shrink:0}
 #state{white-space:nowrap;flex:none}
 #service{justify-content:flex-end;margin-left:auto}
 header{border-bottom:1px solid var(--line);padding:15px 26px}h1,h2,h3,p{margin:0}h1{font-size:19px;letter-spacing:-.4px}h2{font-size:20px;line-height:1.45;font-weight:600}h3{font-size:14px}.scroll{overflow:auto;min-height:0;scrollbar-gutter:stable}#content,footer{max-width:1000px;width:100%;margin:auto;padding:24px 30px}section{margin:0 0 22px}.box{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:16px 19px}.copy{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.85}.report .equation{display:block;overflow-x:auto;padding:.45em 0;text-align:center}.report math{color:inherit;font-size:1.08em}.report{font-size:15px;padding:12px 0}.stages{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:20px 0}.stage{border-top:3px solid var(--line);padding-top:8px;font-size:13px}.stage.good{border-color:var(--accent)}.stage small{display:block}.divider{padding:15px 0;border-bottom:1px solid var(--line)}.divider:last-child{border-bottom:0}details summary{cursor:pointer}details[open] summary{margin-bottom:10px}.tabs{border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px}
-.wf-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:9px 0}.wf-grid label{color:var(--muted);font-size:12px;min-width:0}.wf-grid .wide{grid-column:1/-1}.wf-grid input,.wf-grid select{display:block;color:var(--ink);width:100%;padding:6px 9px;border-radius:7px;border:1px solid var(--line);background:var(--card);margin-top:3px}.wf-grid input:focus{outline:1px solid var(--accent)}#wf-editor[open]+#wf-description.muted{display:none}@media(max-width:560px){.wf-grid{grid-template-columns:1fr}}#flow{max-width:min(42vw,240px)}#wf-editor,#wf-description{margin-top:5px;font-size:13px}#origin{background:var(--tint);padding:6px 9px;border-radius:7px;margin-bottom:8px}#origin strong{color:var(--accent)}#setup{margin-bottom:6px}#setup summary{cursor:pointer;color:var(--accent)}#setup pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 monospace}#materials,#names{max-height:17vh;overflow:auto}#materials .row{align-items:flex-start;margin:5px 0}#materials .grow{min-width:0}#compose.drag{background:var(--tint);border-color:var(--accent)}#drop{color:var(--accent);padding:3px 6px}footer{max-height:62vh;overflow:auto;padding-top:10px;padding-bottom:16px}textarea{width:100%;resize:vertical;min-height:55px;max-height:23vh;background:none;border:0;padding:4px;display:block;margin-bottom:8px}#compose{padding:10px 13px}#compose:focus-within{border-color:var(--accent)}#notice{background:var(--tint);padding:8px 24px;overflow-wrap:anywhere}#notice:empty, [hidden]{display:none!important}.empty{padding:9vh 0 20px;max-width:580px;margin:auto}.empty p{color:var(--muted);margin:10px 0 25px}.empty button{display:block;margin:10px 0;text-align:left;padding:14px;width:100%;white-space:normal}input{accent-color:var(--accent)}.confirm{padding:10px;background:var(--tint);border-radius:8px;margin-bottom:10px}.plan{font-size:13px}#historyItem{width:100%;max-width:100%}#switch{display:flex;gap:6px}#access{display:flex;flex-direction:column;gap:5px}#permission{width:100%}.edit pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:30vh;overflow:auto;font:12px/1.6 ui-monospace,monospace;background:var(--rail);padding:8px;border-radius:6px;margin:6px 0}.plan-form textarea,.plan-form input{width:100%;border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px;margin:6px 0}.plan-form textarea.json{font:12px/1.6 ui-monospace,monospace;min-height:200px;max-height:50vh}.plan-task{padding:12px 0;border-bottom:1px solid var(--line)}.plan-task:last-child{border-bottom:0}.taskForm textarea{border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px;margin:8px 0}#switch input{width:0;flex:1;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 9px}
+.wf-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:9px 0}.wf-grid label{color:var(--muted);font-size:12px;min-width:0}.wf-grid .wide{grid-column:1/-1}.wf-grid input,.wf-grid select{display:block;color:var(--ink);width:100%;padding:6px 9px;border-radius:7px;border:1px solid var(--line);background:var(--card);margin-top:3px}.wf-grid input:focus{outline:1px solid var(--accent)}#wf-editor[open]+#wf-description.muted{display:none}@media(max-width:560px){.wf-grid{grid-template-columns:1fr}}#flow{max-width:min(42vw,240px)}#wf-editor,#wf-description{margin-top:5px;font-size:13px}#origin{background:var(--tint);padding:6px 9px;border-radius:7px;margin-bottom:8px}#origin strong{color:var(--accent)}#setup{margin-bottom:6px}#setup summary{cursor:pointer;color:var(--accent)}#setup pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 monospace}#materials,#names{max-height:17vh;overflow:auto}#materials .row{align-items:flex-start;margin:5px 0}#materials .grow{min-width:0}#compose.drag{background:var(--tint);border-color:var(--accent)}#drop{color:var(--accent);padding:3px 6px}footer{max-height:62vh;overflow:auto;padding-top:10px;padding-bottom:16px}textarea{width:100%;resize:vertical;min-height:55px;max-height:23vh;background:none;border:0;padding:4px;display:block;margin-bottom:8px}#compose{padding:10px 13px}#compose:focus-within{border-color:var(--accent)}#notice{background:var(--tint);padding:8px 24px;overflow-wrap:anywhere}#notice:empty, [hidden]{display:none!important}.empty{padding:9vh 0 20px;max-width:580px;margin:auto}.empty p{color:var(--muted);margin:10px 0 25px}.empty button{display:block;margin:10px 0;text-align:left;padding:14px;width:100%;white-space:normal}input{accent-color:var(--accent)}.confirm{padding:10px;background:var(--tint);border-radius:8px;margin-bottom:10px}.plan{font-size:13px}#historyItem{width:100%;max-width:100%}#switch{display:flex;flex-direction:column;gap:6px}#switch .row{gap:6px}#switch button{padding:5px 8px}#access{display:flex;flex-direction:column;gap:5px}#permission{width:100%}.edit pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:30vh;overflow:auto;font:12px/1.6 ui-monospace,monospace;background:var(--rail);padding:8px;border-radius:6px;margin:6px 0}.members-link{width:100%}textarea.json{font:12px/1.6 ui-monospace,monospace;min-height:200px;max-height:50vh;border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px}.seat{cursor:pointer;border-radius:8px}.seat:hover{background:var(--tint)}.plan-form textarea,.plan-form input{width:100%;border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px;margin:6px 0}.plan-form textarea.json{font:12px/1.6 ui-monospace,monospace;min-height:200px;max-height:50vh}.plan-task{padding:12px 0;border-bottom:1px solid var(--line)}.plan-task:last-child{border-bottom:0}.taskForm textarea{border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px;margin:8px 0}#switch input{width:0;flex:1;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 9px}
 article{overflow-wrap:anywhere;line-height:1.85}article h2,article h3{margin:22px 0 8px}article h3{font-size:16px}article p{margin:0 0 10px}article pre,.matrix{overflow:auto}article pre,article code{font:13px/1.6 ui-monospace,monospace;background:var(--rail);padding:3px 5px;border-radius:4px}article pre{padding:14px}article ul,article ol{padding-left:22px}article li{margin:5px 0}article li::marker{color:var(--accent)}article hr{border:0;border-top:1px solid var(--line);margin:24px 0}article blockquote{margin:10px 0;border-left:3px solid var(--accent);padding-left:12px;color:var(--muted)}article table{width:100%;border-collapse:collapse;font-size:13px}article th,article td{padding:7px 10px;text-align:left;border:1px solid var(--line);min-width:85px}article th{background:var(--rail)}
 @media(max-width:850px){#app{grid-template-columns:180px minmax(0,1fr)}aside{padding:14px 10px}#content,footer,header{padding:13px 15px}.stage{font-size:12px}.stages{gap:5px}.brand{font-size:15px}}
 @media(max-width:620px){#app{display:flex;flex-direction:column}main{flex:1}aside{padding:8px;display:block;border:0;flex:none}nav{display:flex;overflow:auto}nav button{justify-content:center;gap:4px;padding:5px}nav i,.brand,#roster,.sideBottom,nav small,#permission-note{display:none}#access{flex-direction:row;align-items:center;flex-wrap:wrap;margin-top:5px}#permission{width:auto;flex:1}.stages{margin:8px 0}#project{max-width:100%}#switch{margin-top:5px}}
@@ -34,10 +35,10 @@ document.head.append(styles)
 document.body.innerHTML=`<div id="app"><aside>
 <div class="brand row"><span class="mark"></span>Roundtable</div>
 <select id="project" aria-label="项目"></select>
-<div id="switch" hidden><input id="path" aria-label="项目目录" placeholder="已有项目绝对路径"><button id="open" class="line">打开</button></div>
+<div id="switch" hidden><div class="row"><input id="path" list="recent" aria-label="项目目录" placeholder="项目目录，如 ~/repos/app"><button id="browse" class="line">浏览…</button></div><datalist id="recent"></datalist><div class="row wrap"><button id="open" class="line">打开</button><button id="folder" class="line">新建空目录</button><button id="create" class="line">新建 Git 项目</button></div><div class="row"><input id="room-name" aria-label="房间名" placeholder="按房间名进入"><button id="enter" class="line">进入</button></div><div class="row wrap"><button id="none" class="line">无项目讨论</button><button id="close-switch" class="line">收起</button></div><small>原生 CLI 会在项目中运行并可能加载项目配置，只打开可信目录。私密资料请用无项目讨论。新建 Git 项目会提交空的初始版本。</small></div>
 <div id="access" hidden><select id="permission" aria-label="项目权限"><option value="read">只读</option><option value="workspace">工作区读写</option><option value="full">完全访问</option></select><small id="permission-note"></small><button id="edit-alert" class="line warn" hidden></button></div>
 <nav></nav><div id="roster" class="grow" style="flex:1 0 auto"></div>
-<div class="sideBottom"><button id="manage" class="line" style="width:100%">成员设置 ↗</button></div></aside>
+<div class="sideBottom"><button id="members" class="line members-link">成员与团队</button></div></aside>
 <main><header class="row spread wrap"><h1></h1><div class="row wrap" id="service"><span id="state" class="muted"></span><button id="start" class="primary" hidden>启动后台</button><button id="refresh" class="line">刷新</button></div></header>
 <div id="notice" role="status"></div><div class="scroll"><div id="content"></div></div>
 <footer><div class="confirm" hidden></div><div id="compose" class="box">
@@ -62,7 +63,7 @@ const area=$<HTMLTextAreaElement>('textarea'),picker=$<HTMLSelectElement>('#proj
 const all=$<HTMLInputElement>('#all'),auto=$<HTMLInputElement>('#auto'),budget=$<HTMLSelectElement>('#budget')
 const phases:Record<string,string>={answer:'独立作答',review:'交叉审查',verify:'分歧复核',summary:'综合报告',done:'已完成',cancelled:'已取消'}
 const states:Record<string,string>={open:'待领取',working:'进行中',review:'待复核',done:'完成',blocked:'受阻',running:'执行中',draft:'待批准',planning:'规划中',cancelled:'取消'}
-const tabs=['研究','讨论','任务','计划','历史']
+const tabs=['研究','讨论','任务','计划','历史','成员']
 const taskOps:Record<string,string>={claim:'领取',release:'退回',submit:'提交',approve:'通过',reject:'需修改'}
 const access:Record<string,string>={read:'只读。切换为工作区读写后，原生 CLI 可直接修改项目并运行沙箱命令。',workspace:'原生 CLI 可直接修改项目。agy 自动运行沙箱内命令。文本接口仍需应用编辑。',full:'原生 CLI 可直接读写项目外文件。文本接口仍需应用编辑。'}
 const planStates:Record<string,string>={consulting:'咨询中',waiting:'上游受阻',draft:'待批准',planning:'拆分中',running:'执行中',blocked:'受阻',cancelled:'已停止',done:'已交付',pending:'待依赖',claimed:'已领取',working:'实现中',testing:'测试中',review:'审查中',approved:'已通过',integrated:'已集成'}
@@ -253,6 +254,7 @@ function navigate(n:number){
  drafts.set(room+':'+tab,area.value);tab=n;area.value=drafts.get(room+':'+tab)??''
  $('.confirm').hidden=true;historyRound='';report='';signature='';$('.scroll').scrollTop=0;paint()
  if(n===4)void guard(loadHistory)()
+ if(n===5)void guard(membersOpened)()
 }
 async function loadHistory(){
  const id=room,items=await bridge.request('studio-history',{room})
@@ -270,10 +272,11 @@ async function list(preferred?:string){
 }
 async function change(id:string){
  if(loading){picker.value=room;return}
- drafts.set(room+':'+tab,area.value);room=id;epoch++;taskForm=null;planForm={goal:'',json:'',test:'node',editing:false};resetSetup();renderFiles();board=null;history=[];report='';signature='';historyRound='';tab=0;cache.clear()
+ drafts.set(room+':'+tab,area.value);room=id;epoch++;taskForm=null;resetMembers();planForm={goal:'',json:'',test:'node',editing:false};resetSetup();renderFiles();board=null;history=[];report='';signature='';historyRound='';tab=0;cache.clear()
  area.value=drafts.get(room+':0')??'';all.checked=false;$('.confirm').hidden=true
  content.replaceChildren();$('#roster').replaceChildren();$('footer').hidden=true;note('正在读取圆桌…');showFlows([])
  const token=epoch
+ void bridge.request('studio-focus',{room:id}).catch(()=>{})
  await fetchBoard()
  const result=await bridge.request('workflows',{room:id,action:'list'})
  if(token===epoch&&result.items)showFlows(result.items)
@@ -293,6 +296,7 @@ async function fetchBoard(action='',member='',op='read',body='',round=board?.stu
    if(action==='research'){report='';resetSetup();renderFiles()}
    if(board?.study?.round!==next.study?.round){report='';$('.confirm').hidden=true}
    board=next
+   if(next.oauth)void syncOAuth(next.oauth,true)
    if(action||op!=='read'||$('#notice').textContent==='正在读取圆桌…')note()
    paint()
    return true
@@ -328,10 +332,10 @@ function post(op:string){
 }
 function rerender(){signature='';paint()}
 // A click must not be dropped because the periodic refresh is still in flight.
-async function command(action:string,op='read',body='',extra:Record<string,unknown>={}){
+async function command(action:string,op='read',body='',extra:Record<string,unknown>={},member=''){
  for(let i=0;loading&&i<100;i++)await new Promise(r=>setTimeout(r,50))
  if(loading)throw Error('圆桌正在同步，请稍后再试')
- return fetchBoard(action,'',op,body,undefined,extra)
+ return fetchBoard(action,member,op,body,undefined,extra)
 }
 function setPermission(permission:string){
  return command('permission','read','',{permission})
@@ -475,6 +479,7 @@ function revise(spec:NonNullable<NonNullable<Room['plan']>['spec']>,proposal?:un
  planForm={...planForm,editing:true,json:JSON.stringify(proposal??spec.plan,null,2),test:spec.command[0]==='python3'?'python':spec.command[0]==='npm'?'npm':'node'}
  rerender()
 }
+const kit={el,box,btn,confirm:confirmAction,rerender:()=>rerender(),note,command:(action:string,member='',extra:Record<string,unknown>={})=>command(action,'read','',extra,member)}
 function tasksView(d:Room,blocked:boolean){
  if(!d.tasks.length)el(content,'p','没有任务。可在下方发布，也可从讨论开始。','muted')
  for(const t of d.tasks){
@@ -681,7 +686,7 @@ function paint(){
  missing=rosterLock?[...rosterLock].filter(name=>!members.some(p=>p.who===name)):[]
  const active=!!d.study&&!['done','cancelled'].includes(d.study.phase)
  const blocked=active||['running','planning'].includes(d.plan?.status??'')
- const sig=JSON.stringify([tab,d.cursor,d.online,d.permission,d.edits?.map(e=>e.id),d.project?.path,d.projectRead,d.study,d.plan?.status,d.plan?.version,tab===3?d.plan:null,d.tasks,members.map(p=>[p.who,p.model,p.state,p.credit,p.paused]),all.checked])
+ const sig=JSON.stringify([tab,d.cursor,d.online,d.permission,d.edits?.map(e=>e.id),d.project?.path,d.projectRead,d.study,d.plan?.status,d.plan?.version,tab===3?d.plan:null,tab===5?[d.peers,d.former,d.legacyService,d.oldReplyLimit]:null,d.tasks,members.map(p=>[p.who,p.model,p.state,p.credit,p.paused]),all.checked])
  if(sig===signature)return
  signature=sig
  picker.title=d.project?.path??room
@@ -700,7 +705,7 @@ function paint(){
  const nav=$('nav');nav.replaceChildren()
  tabs.forEach((v,i)=>{
    const b=btn(nav,'',()=>navigate(i),i===tab?'sel':'')
-   el(b,'i',['◎','≡','☑','◫','◷'][i]);el(b,'span',v)
+   el(b,'i',['◎','≡','☑','◫','◷','◉'][i]);el(b,'span',v)
    if(i===2)el(b,'small',String(d.tasks.filter(t=>t.state!=='done').length))
    if(i===0&&active)el(b,'small','进行中','good')
  })
@@ -708,6 +713,7 @@ function paint(){
  el(roster,'div','团队     '+enabled.length+' / '+members.length+' 已启用','caption')
  for(const m of members){
    const r=box(roster,'row seat'+(m.paused?' off':''))
+   r.onclick=()=>navigate(5)
    el(r,'span',(m.who.split('-').at(-1)||m.who).slice(0,1).toUpperCase(),'avatar')
    const desc=box(r,'grow')
    el(desc,'div',m.who,'cut').title=m.who
@@ -715,7 +721,7 @@ function paint(){
    const meta=(m.model||m.runtime)+' · '+(m.paused?'暂停':status||m.state)
    el(desc,'div',meta,'muted cut').title=meta
  }
- if(!members.length)el(roster,'p','还没有团队，请先在成员设置中添加席位。','muted')
+ if(!members.length)el(roster,'p','还没有团队，点下方「成员与团队」添加席位或导入预设。','muted')
  $('#start').hidden=!!d.online
  $('footer').hidden=false
  $('#compose').hidden=blocked||tab>=3
@@ -748,8 +754,10 @@ function paint(){
  $('#hint').textContent=blocked?'当前工作进行中，切换页面不会中止调度。':tab===0?n<2?'独立研究至少需要两位成员。':'预计 '+estimate+' 次席位调度，重试另计。材料可能发送给供应商。':tab<3?'⌘ / Ctrl + Enter 发送':''
  const opened=Array.from(content.querySelectorAll('details')).filter(e=>e.open).map(e=>e.querySelector('summary')?.textContent)
  // Repaints replace the content. Keep the cursor in whichever note or form field had it.
- const typing=content.contains(document.activeElement)&&document.activeElement?.id&&document.activeElement instanceof HTMLTextAreaElement?document.activeElement:null
- const caret=typing?{id:typing.id,start:typing.selectionStart,end:typing.selectionEnd,scroll:typing.scrollTop}:null
+ const focused=document.activeElement
+ const typing=focused&&content.contains(focused)&&focused.id&&(focused instanceof HTMLTextAreaElement||focused instanceof HTMLInputElement||focused instanceof HTMLSelectElement)?focused:null
+ const caret=typing?{id:typing.id,start:'selectionStart' in typing?typing.selectionStart:null,end:'selectionEnd' in typing?typing.selectionEnd:null,scroll:typing.scrollTop}:null
+ const scrolled=$('.scroll').scrollTop
  content.replaceChildren()
  editsView(d,blocked)
  if(tab===0)studyView(d)
@@ -765,6 +773,7 @@ function paint(){
  }
  if(tab===2)tasksView(d,blocked)
  if(tab===3)planView(d,active)
+ if(tab===5)membersView(content,d,blocked)
  if(tab===4){
    const item=history.find(x=>x.round===historyRound)
    if(!history.length)el(content,'p','当前房间暂无已公开研究。','muted')
@@ -786,10 +795,14 @@ function paint(){
  }
  for(const item of Array.from(content.querySelectorAll('details')))if(opened.includes(item.querySelector('summary')?.textContent))item.open=true
  const field_=caret&&document.getElementById(caret.id)
- if(caret&&field_ instanceof HTMLTextAreaElement){field_.focus();field_.setSelectionRange(caret.start,caret.end);field_.scrollTop=caret.scroll}
+ if(caret&&field_){
+   field_.focus({preventScroll:true})
+   if((field_ instanceof HTMLTextAreaElement||field_ instanceof HTMLInputElement)&&caret.start!==null&&caret.end!==null)try{field_.setSelectionRange(caret.start,caret.end)}catch{}
+   field_.scrollTop=caret.scroll
+   $('.scroll').scrollTop=scrolled
+ }
 }
-const manage=()=>bridge.request('studio',{room,show:'panel'})
-$('#manage').onclick=guard(manage)
+$('#members').onclick=()=>navigate(5)
 $('#start').onclick=guard(async()=>{
  const button=$<HTMLButtonElement>('#start')
  button.disabled=true
@@ -798,20 +811,40 @@ $('#start').onclick=guard(async()=>{
 $('#refresh').onclick=guard(async()=>{signature='';note();await fetchBoard();if(tab===4)await loadHistory()})
 all.onchange=rerender
 picker.onchange=guard(async()=>{
- if(picker.value==='+'){picker.value=room;$('#switch').hidden=false;$('#path').focus();return}
+ if(picker.value==='+'){
+   picker.value=room;$('#switch').hidden=false;$('#path').focus()
+   $<HTMLInputElement>('#room-name').value=room
+   // Recent folders and Orca workspaces, current workspace first, as suggestions for the path.
+   const x=await bridge.request('project',{mode:'list'})
+   const recent=$('#recent');recent.replaceChildren()
+   for(const path of [...new Set([x.current,...(x.paths??[])].filter((v):v is string=>!!v))])recent.append(new Option(path,path))
+   return
+ }
  $('#switch').hidden=true;await change(picker.value)
 })
-$('#open').onclick=guard(async()=>{
- const path=$<HTMLInputElement>('#path').value.trim()
- const x=await bridge.request('project',{mode:'open',path})
- if(x.room){$('#switch').hidden=true;await list(x.room)}
-})
+async function openProject(mode:string,path='',name=''){
+ if(['open','folder','create'].includes(mode)&&!path)throw Error('请填写项目目录')
+ if(mode==='room'&&!name)throw Error('请填写房间名')
+ const x=await bridge.request('project',{mode,path,room:name})
+ if(mode==='browse'){if(x.path)$<HTMLInputElement>('#path').value=x.path;return}
+ if(!x.room)throw Error('未找到房间')
+ $('#switch').hidden=true;$<HTMLInputElement>('#path').value='';await list(x.room)
+}
+const pathValue=()=>$<HTMLInputElement>('#path').value.trim()
+$('#browse').onclick=guard(()=>openProject('browse',pathValue()))
+$('#folder').onclick=guard(()=>openProject('folder',pathValue()))
+$('#create').onclick=guard(()=>openProject('create',pathValue()))
+$('#enter').onclick=guard(()=>openProject('room','',$<HTMLInputElement>('#room-name').value.trim()))
+$('#none').onclick=guard(()=>openProject('none'))
+$('#close-switch').onclick=()=>{$('#switch').hidden=true}
+$('#open').onclick=guard(()=>openProject('open',pathValue()))
 area.onkeydown=e=>{
  if(!e.isComposing&&(e.metaKey||e.ctrlKey)&&e.key==='Enter'&&!$('#compose').hidden){e.preventDefault();void guard(()=>post(['research','say','task'][tab]))()}
 }
 bridge.on('studio.open',({room:id})=>{if(id!==room)void guard(()=>list(id))()})
 void guard(async()=>{
  await orca.document!.get()
+ await initMembers(kit)
  await list()
  setInterval(()=>{if(!document.hidden&&!loading)void fetchBoard()},4000)
 })()

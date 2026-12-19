@@ -1,0 +1,358 @@
+// The studio's 成员 page: the backend, each seat, adding a model and importing a team.
+// It renders plain DOM through the helpers the studio passes in, like the rest of the studio.
+import {autoLevels,effortLabel,levelsFor} from './effort.mjs'
+import {seats,roleNames,roles,nextName} from './profiles.mjs'
+import {exportTeam,parseTeam,presets,preview} from './templates.mjs'
+import type {Room,OAuthState} from './protocol'
+
+type Peer=NonNullable<Room['peers']>[number]
+type Form={effort:string,provider:string,model:string,role:string,session:string,port:string,alias:string}
+type Team={version:number,name:string,members:{who:string,provider:string,model:string,role:string,effort:string,port?:number|string}[]}
+type Saved={name:string,json:string}
+export type Kit={
+ el:(parent:HTMLElement,tag:string,text?:string,cls?:string)=>HTMLElement
+ box:(parent:HTMLElement,cls?:string)=>HTMLElement
+ btn:(parent:HTMLElement,title:string,fn:()=>unknown,cls?:string)=>HTMLButtonElement
+ confirm:(message:string,fn:()=>unknown)=>void
+ command:(action:string,member?:string,extra?:Record<string,unknown>)=>Promise<boolean>
+ rerender:()=>void
+ note:(text:string)=>void
+}
+
+const bridge=window.orca.plugin
+const providers=[
+ {value:'chatgpt',label:'OpenAI · ChatGPT OAuth'},
+ {value:'codex',label:'OpenAI · Codex CLI'},
+ {value:'claude',label:'Anthropic · Claude Code'},
+ {value:'gemini',label:'Google · agy / Orca'},
+ {value:'local',label:'本机 · OpenAI 兼容接口'}
+]
+// Shared with the sidebar through the plugin's own storage.
+const TEMPLATES='team-templates'
+const manualOnly=['xhigh','max','ultra','persistent']
+const initial=(provider:string):Form=>({provider,effort:'auto',model:'',role:seats.find(s=>s.who===provider)?.role||'researcher',session:'',port:'11434',alias:''})
+const forNewMember=(effort='')=>manualOnly.includes(effort)?'auto':effort
+const stringify=(x:unknown)=>JSON.stringify(x,null,2)
+
+let form=initial('chatgpt')
+let models:{ids:string[],source:string,efforts?:Record<string,string[]>}={ids:[],source:''},loading=false,modelRequest=0
+let auth:OAuthState|null=null,checking=false,authRequest=0
+let notes='',clearing=''
+let team={open:false,editor:false,text:'',selected:'preset-0',mode:'paused',title:'',notice:'',pending:false,uniform:'',seat:'',seatModel:'',seatPort:'',seatError:''}
+let saved:Saved[]=[]
+let kit:Kit
+
+export function resetMembers(){
+ modelRequest++;loading=false;models={ids:[],source:''}
+ form=initial('chatgpt');notes='';clearing=''
+ team={...team,open:false,pending:false,mode:'paused',text:'',notice:''}
+}
+export async function initMembers(k:Kit){
+ kit=k
+ const stored=await window.orca.storage.get(TEMPLATES)
+ if(Array.isArray(stored))saved=stored as Saved[]
+ window.orca.storage.onDidChange(()=>void window.orca.storage.get(TEMPLATES).then(v=>{if(Array.isArray(v)){saved=v as Saved[];kit.rerender()}}))
+ bridge.on('oauth.changed',state=>void syncOAuth(state as OAuthState))
+ setInterval(()=>{if(auth?.pending)void oauth()},1500)
+}
+export function opened(){
+ if(form.provider==='chatgpt')return oauth()
+}
+
+export async function syncOAuth(next:OAuthState,fromRoom=false){
+ const before=auth
+ if(fromRoom&&(!before?.pending||next.pending))return
+ authRequest++
+ checking=false;auth=next
+ kit.rerender()
+ if(form.provider!=='chatgpt')return
+ if(!next.authorized){modelRequest++;loading=false;models={ids:[],source:''};kit.rerender()}
+ if(next.authorized&&!next.pending&&!loading&&(!models.ids.length||before?.pending))await loadModels()
+}
+async function oauth(action:'status'|'login'|'cancel'='status'){
+ if(checking&&action!=='cancel')return
+ const id=++authRequest
+ checking=true;kit.rerender()
+ try{
+   const next=await bridge.request('oauth',{action},{timeoutMs:action==='status'?5000:20000})
+   if(id===authRequest)await syncOAuth(next)
+ }catch{
+   if(id===authRequest)auth={authorized:auth?.authorized??false,pending:auth?.pending??false,notice:'暂时无法连接认证服务，请点击刷新授权状态'}
+ }finally{if(id===authRequest){checking=false;kit.rerender()}}
+}
+async function loadModels(){
+ const id=++modelRequest,{provider,port}=form
+ loading=true;kit.rerender()
+ try{
+   const result=await bridge.request('models',{provider,port})
+   if(id===modelRequest)models=result
+ }catch{
+   if(id===modelRequest)models={ids:[],source:'读取模型列表失败，请重试或手动填写 ID'}
+ }finally{if(id===modelRequest){loading=false;kit.rerender()}}
+}
+function choices(runtime:string,model:string,levels?:string[],current=''){
+ const values=new Set<string>(levelsFor(runtime,model,levels))
+ if(current&&current!=='auto')values.add(current)
+ const automatic=autoLevels(runtime,model,levels).length||current==='auto'?['auto']:[]
+ return [...automatic,'',...values].map(value=>({value:value||'default',label:effortLabel(value)}))
+}
+
+function field(parent:HTMLElement,label:string,cls=''){
+ const l=kit.el(parent,'label',label,cls)
+ return l
+}
+function select(parent:HTMLElement,label:string,id:string,value:string,options:{value:string,label:string}[],change:(v:string)=>unknown,disabled=false,cls=''){
+ const s=document.createElement('select')
+ s.id=id;s.disabled=disabled
+ for(const o of options)s.add(new Option(o.label,o.value))
+ s.value=value
+ s.onchange=()=>Promise.resolve().then(()=>change(s.value)).catch(e=>kit.note(String(e)))
+ field(parent,label,cls).append(s)
+ return s
+}
+function input(parent:HTMLElement,label:string,id:string,value:string,change:(v:string)=>void,placeholder='',cls=''){
+ const i=document.createElement('input')
+ i.id=id;i.value=value;i.placeholder=placeholder
+ i.oninput=()=>{change(i.value);kit.rerender()}
+ field(parent,label,cls).append(i)
+ return i
+}
+
+function serviceView(content:HTMLElement,d:Room){
+ const bar=kit.box(content,'row spread wrap divider')
+ kit.el(bar,'span',d.online?'● 后台在线。停止会结束所有房间的调度，正在进行的请求可能继续运行。':'○ 后台离线。启动后各房间未暂停的成员会继续工作。',d.online?'good':'muted')
+ if(d.online)kit.btn(bar,'停止所有房间',()=>kit.confirm('停止后台会结束所有房间的调度和执行中的计划，已发出的请求可能继续运行。确认停止？',()=>kit.command('service-stop')),'warn')
+ else kit.btn(bar,'启动后台',()=>kit.command('service-start'),'primary')
+ if(d.legacyService)kit.el(content,'p','后台版本不匹配。请等待各房间任务结束，先停止所有房间，再启动后台。','warn')
+ if(d.oldReplyLimit)kit.el(content,'p','旧后台仍限制长回复。请停止所有房间，再启动新版后台。','warn')
+}
+
+function addView(content:HTMLElement,d:Room){
+ const peers=d.peers??[],list=models
+ const section=kit.el(content,'section','','box')
+ kit.el(section,'h3','添加模型')
+ const login=auth,needsLogin=form.provider==='chatgpt'&&(!login?.authorized||login.pending)
+ const runtime=seats.find(s=>s.who===form.provider)?.runtime||''
+ const specific=list.efforts?.[form.model.trim()]
+ const unavailable=form.effort==='auto'&&!form.session&&!autoLevels(runtime,form.model.trim(),specific).length
+ const suggested=nextName(form.provider,[...peers,...(d.former??[]).map(who=>({who}))])
+ const who=form.alias.trim()||suggested
+ const duplicate=peers.some(p=>p.who.toLowerCase()===who.toLowerCase())
+ const grid=kit.box(section,'wf-grid')
+ select(grid,'模型入口','m-provider',form.provider,providers,v=>{
+   modelRequest++;loading=false;models={ids:[],source:''};form=initial(v);kit.rerender()
+   if(v==='chatgpt')return oauth()
+ })
+ select(grid,'成员角色','m-role',form.role,Object.entries(roleNames).map(([value,label])=>({value,label})),role=>{form={...form,role};kit.rerender()})
+ if(form.provider==='chatgpt'){
+   const box=kit.box(section,'row wrap confirm')
+   kit.el(box,'strong',login?.pending?(login.notice||'等待浏览器授权'):login?.authorized?(list.ids.length?'已连接 · '+list.ids.length+' 个模型':'已保存授权'):login?'未登录':'检查授权中',login?.authorized&&!login.pending?'good':'')
+   if(login?.pending)kit.btn(box,'取消授权流程',()=>oauth('cancel'),'line')
+   else kit.btn(box,login?.authorized?'重新授权':'登录 ChatGPT',()=>oauth('login'),'line').disabled=checking
+   kit.btn(box,'刷新授权状态',()=>oauth(),'line').disabled=checking
+   if(login?.pending&&!login.notice)kit.el(box,'small','请在系统浏览器确认 Roundtable 和账号权限。完成后自动读取模型，3 分钟内有效。')
+   if(!login?.pending&&login?.notice&&login.notice!=='授权成功')kit.el(box,'small',login.notice)
+ }
+ const grid2=kit.box(section,'wf-grid')
+ if(form.provider==='local')input(grid2,'127.0.0.1 端口','m-port',form.port,port=>{modelRequest++;models={ids:[],source:''};form={...form,port}})
+ if(form.provider==='gemini')input(grid2,'Orca 会话 ID（可选）','m-session',form.session,session=>{form={...form,session,model:'',effort:session.trim()?'':'auto'}},'留空使用 agy，每位成员独立会话')
+ if(!form.session&&!needsLogin){
+   if(list.ids.length)select(grid2,'可选模型','m-list',list.ids.includes(form.model)?form.model:'__manual',[{value:'__manual',label:'手动输入或使用默认模型'},...list.ids.map(id=>({value:id,label:id}))],model=>{form={...form,model:model==='__manual'?'':model,effort:'auto'};kit.rerender()})
+   input(grid2,'模型 ID','m-model',form.model,model=>{form={...form,model,effort:'auto'}},form.provider==='local'?'必填，使用本机服务中的模型 ID':'可直接输入，留空使用默认模型')
+ }
+ if(form.session)kit.el(grid2,'small','思考等级由 Orca 原生会话控制','wide')
+ else select(grid2,'思考等级','m-effort',form.effort||'default',choices(runtime,form.model.trim(),specific,form.effort),v=>{form={...form,effort:v==='default'?'':v};kit.rerender()})
+ input(grid2,'成员名（可选）','m-alias',form.alias,alias=>{form={...form,alias}},suggested)
+ if(!form.session&&!needsLogin){
+   const row=kit.box(section,'row wrap')
+   kit.btn(row,loading?'正在读取模型列表…':list.ids.length?'刷新模型列表':list.source?'重试读取模型列表':'读取模型列表',loadModels,'line').disabled=loading
+   if(list.source)kit.el(row,'small',list.source)
+ }
+ if(unavailable)kit.el(section,'p','此模型没有可自动选择的档位，请手动选择。','warn')
+ if(!form.session&&form.effort==='auto')kit.el(section,'small','讨论用低档，执行用中档，规划、研究作答和复核用高档。更高档位仅手动开启。较高等级可能增加等待时间和用量。')
+ if(!duplicate&&d.former?.includes(who))kit.el(section,'p','重新使用此成员名会继承其历史任务和笔记。','warn')
+ if(duplicate)kit.el(section,'p','此名称已占用，请换一个名字。','warn')
+ kit.el(section,'p','启动后会向所选服务发送本房间近期讨论和任务。每名成员每轮最多两次调用，同一账号共享额度。','muted')
+ kit.btn(section,'添加并启动 · '+who,async()=>{
+   const ok=await kit.command('start',who,{provider:form.provider,effort:form.effort,model:form.model.trim(),session:form.session.trim(),role:form.role,port:form.port})
+   if(ok){form={...form,alias:'',session:'',effort:form.session?'auto':forNewMember(form.effort)};kit.rerender()}
+ },'primary').disabled=needsLogin||unavailable||duplicate||(form.provider==='local'&&!form.model.trim())
+}
+
+function seatView(content:HTMLElement,d:Room,peer:Peer,active:boolean){
+ const who=peer.who
+ const card=kit.box(content,'divider')
+ const head=kit.box(card,'row spread wrap')
+ kit.el(head,'strong',who)
+ kit.el(head,'span',(roleNames[peer.role as keyof typeof roleNames]||peer.role)+(peer.paused?' · 暂停':''),peer.paused?'muted':'good')
+ kit.el(card,'div',peer.runtime+(peer.port?' :'+peer.port:'')+' · '+(peer.model||(peer.runtime==='orca-chat'?'会话指定':'默认模型')))
+ if(peer.runtime!=='orca-chat')kit.el(card,'small','思考 · '+effortLabel(peer.effort)+(peer.lastEffort?' · 最近讨论 '+effortLabel(peer.lastEffort):''))
+ kit.el(card,'div',peer.state+' · 本轮剩余 '+peer.credit+' 次','muted')
+ const actions=kit.box(card,'row wrap')
+ if(!active){
+   kit.btn(actions,peer.paused?'继续':'暂停',()=>kit.command(peer.paused?'resume':'pause',who),peer.paused?'primary':'line')
+   if(!peer.paused&&!peer.credit)kit.btn(actions,'追加两次',()=>kit.command('resume',who),'line')
+   kit.btn(actions,'复制配置',()=>copy(peer),'line')
+   kit.btn(actions,'解绑',()=>kit.confirm('解绑 '+who+'？其历史任务和笔记保留，重新使用此名称会继承。',()=>kit.command('detach',who)),'warn')
+   if(peer.paused&&peer.runtime!=='orca-chat'){
+     const s=select(actions,'思考等级','effort-'+who,peer.effort||'default',choices(peer.runtime,peer.model,peer.levels,peer.effort),v=>kit.command('effort',who,{effort:v==='default'?'':v}))
+     s.disabled=!d.online
+   }
+ }
+ kit.btn(actions,'成员笔记 · '+(peer.notes?.length??0),()=>{notes=notes===who?'':who;clearing='';kit.rerender()},'line')
+ if(notes===who){
+   const list=kit.box(card)
+   if(!peer.notes?.length)kit.el(list,'small','暂无笔记')
+   for(const n of peer.notes??[])kit.el(list,'div','#'+n.seq+' · '+n.role+' · '+n.text,'muted copy')
+   if(!active&&peer.paused&&d.online)kit.btn(list,clearing===who?'确认清空':'清空笔记',()=>{
+     if(clearing===who){clearing='';return kit.command('forget',who)}
+     clearing=who;kit.rerender()
+   },clearing===who?'warn':'line')
+ }
+}
+function copy(peer:Peer){
+ const provider=peer.provider||seats.find(s=>s.runtime===peer.runtime)?.who||'gemini'
+ modelRequest++;loading=false;models={ids:[],source:''}
+ form={...initial(provider),effort:forNewMember(peer.effort),model:peer.model,role:peer.role,port:String(peer.port||11434)}
+ kit.rerender()
+ document.getElementById('m-alias')?.scrollIntoView({block:'center'})
+ if(provider==='chatgpt')return oauth()
+}
+
+function fill(value:string,choice='custom'){
+ team={...team,seat:'',title:JSON.parse(value).name,text:value,selected:choice,editor:false,uniform:'',notice:'',mode:'paused'}
+}
+async function teamFile(action:'open'|'save'){
+ team={...team,pending:true,notice:''};kit.rerender()
+ try{
+   const result=await bridge.request('team-file',{action,json:action==='save'?stringify(parseTeam(team.text)):''},{timeoutMs:115000})
+   if(result.json)fill(result.json)
+   if(result.path)team.notice='已保存到 '+result.path
+ }catch(e){team.notice=String(e)}
+ finally{team.pending=false;kit.rerender()}
+}
+async function storeTemplates(next:Saved[]){
+ saved=next
+ await window.orca.storage.set(TEMPLATES,next)
+}
+function teamView(content:HTMLElement,d:Room){
+ const peers=d.peers??[],busy=team.pending
+ const pick=(choice:string)=>{
+   if(choice==='custom'){team={...team,selected:choice,editor:true};return kit.rerender()}
+   const [kind,i]=choice.split('-')
+   fill(kind==='saved'?saved[Number(i)].json:stringify(presets[Number(i)]),choice);kit.rerender()
+ }
+ const section=kit.el(content,'details','','box') as HTMLDetailsElement
+ section.open=team.open
+ section.ontoggle=()=>{if(section.open!==team.open){team.open=section.open;if(team.open&&!team.text)pick('preset-0');kit.rerender()}}
+ kit.el(section,'summary','团队预设与导入')
+ if(!team.open)return
+ const options=[...presets.map((t,i)=>({label:t.name,value:'preset-'+i})),...saved.map((t,i)=>({label:'我的 · '+t.name,value:'saved-'+i})),{label:'自定义 JSON',value:'custom'}]
+ const grid=kit.box(section,'wf-grid')
+ select(grid,'团队模板','t-template',team.selected,options,pick,busy,'wide')
+ const tools=kit.box(section,'row wrap')
+ kit.btn(tools,'导入 JSON 文件',()=>teamFile('open'),'line').disabled=busy
+ const capture=(activeOnly=false)=>{
+   const source=peers.filter(p=>(!activeOnly||!p.paused)&&p.runtime!=='orca-chat')
+   if(!source.length){team.notice='没有可提取的独立模型成员。Orca 原生会话需在目标房间单独绑定。';return kit.rerender()}
+   fill(stringify(exportTeam(source,'我的团队')))
+   if(peers.some(p=>p.runtime==='orca-chat'))team.notice='已跳过 Orca 原生会话，请在目标房间单独绑定。'
+   kit.rerender()
+ }
+ kit.btn(tools,'提取当前团队',()=>capture(),'line').disabled=busy||!peers.length
+ if(peers.some(p=>p.paused))kit.btn(tools,'仅提取启用成员',()=>capture(true),'line').disabled=busy
+ kit.btn(tools,team.editor?'收起 JSON':'粘贴或编辑 JSON',()=>{team.editor=!team.editor;kit.rerender()},'line')
+ if(team.editor){
+   const area=kit.el(section,'textarea','','json') as HTMLTextAreaElement
+   area.id='t-json';area.rows=8;area.maxLength=60000;area.value=team.text;area.spellcheck=false
+   area.oninput=()=>{
+     team={...team,seat:'',text:area.value,selected:'custom',notice:'',mode:'paused'}
+     try{team.title=parseTeam(area.value).name}catch{}
+     kit.rerender()
+   }
+ }
+ let parsed:Team|null=null,problem=''
+ try{parsed=parseTeam(team.text) as Team}catch(e){problem=(e as Error).message}
+ if(problem)kit.el(section,'p',problem+' · 请展开 JSON 编辑','warn')
+ if(parsed){
+   const current=parsed
+   const rows=preview(current,peers,d.former??[]) as (Team['members'][number]&{status:string})[]
+   const conflict=rows.some(m=>m.status==='重名冲突')
+   const others=peers.filter(p=>!p.paused&&!rows.some(m=>m.who===p.who))
+   const same=rows.length>0&&rows.every(m=>m.provider===rows[0].provider)
+   const names=kit.box(section,'wf-grid')
+   input(names,'团队名称','t-title',team.title,name=>{team.title=name;if(name.trim())team.text=stringify({...current,name});team.selected='custom';team.notice=''})
+   if(same){
+     input(names,'统一模型 ID','t-uniform',team.uniform,v=>{team.uniform=v},'可选，留空保留预设')
+     kit.btn(names,'应用到全员',()=>{fill(stringify({...current,members:current.members.map(m=>({...m,model:team.uniform.trim()}))}));kit.rerender()},'line').disabled=busy||!team.uniform.trim()
+   }
+   if(!team.title.trim())kit.el(section,'p','请填写团队名称','warn')
+   kit.el(section,'h3','团队预览 · '+rows.length+' 人')
+   if(rows.length===7)kit.el(section,'small','仅这七人参加独立研究时，预计调用 15–22 次，不含失败重试。所有岗位共用各自入口的账号额度。')
+   if(rows.some(m=>m.provider==='local'))kit.el(section,'p','请核对本机模型 ID 和端口。没有本机服务可选「7 人 · 联合研发 · 纯云端」。','warn')
+   for(const m of rows){
+     const row=kit.box(section,'divider')
+     const head=kit.box(row,'row spread wrap')
+     kit.el(head,'strong',m.who)
+     kit.el(head,'span',m.status,m.status==='重名冲突'?'warn':'muted')
+     kit.el(row,'small',[m.provider,m.port,m.model||'默认模型',roleNames[m.role as keyof typeof roleNames],effortLabel(m.effort)].filter(Boolean).join(' · '))
+     kit.btn(row,team.seat===m.who?'收起':'配置 · '+m.who,()=>{team={...team,seat:team.seat===m.who?'':m.who,seatModel:m.model,seatPort:String(m.port||''),seatError:''};kit.rerender()},'line').disabled=busy
+     if(team.seat===m.who){
+       kit.el(row,'small',roles[m.role as keyof typeof roles])
+       const g=kit.box(row,'wf-grid')
+       input(g,'岗位模型 ID','t-seat-model',team.seatModel,v=>{team.seatModel=v},'留空使用入口默认模型')
+       if(m.provider==='local')input(g,'本机服务端口','t-seat-port',team.seatPort,v=>{team.seatPort=v})
+       if(team.seatError)kit.el(row,'p',team.seatError,'warn')
+       kit.btn(row,'更新预览',()=>{
+         try{
+           const next=parseTeam(team.text) as Team
+           const seat=next.members.find(x=>x.who===m.who)
+           if(!seat)throw Error('成员配置已变化，请刷新')
+           seat.model=team.seatModel.trim()
+           if(seat.provider==='local')seat.port=team.seatPort
+           fill(stringify(parseTeam(stringify(next))))
+         }catch(e){team.seatError=(e as Error).message}
+         kit.rerender()
+       },'line').disabled=busy
+     }
+   }
+   kit.el(section,'small','仅导入成员配置。超出高档的思考等级会重置为自动。恢复历史身份会沿用旧笔记与任务。')
+   const keep=kit.box(section,'row wrap')
+   kit.btn(keep,'保存为我的模板',async()=>{
+     const value=parseTeam(team.text) as Team
+     if(saved.some(t=>t.name===value.name)){team.notice='已有同名模板，请先改名';return kit.rerender()}
+     await storeTemplates([...saved,{name:value.name,json:stringify(value)}])
+     team={...team,selected:'saved-'+(saved.length-1),notice:'已保存，可跨项目选用'};kit.rerender()
+   },'line').disabled=busy||!team.title.trim()
+   kit.btn(keep,'导出 JSON',()=>teamFile('save'),'line').disabled=busy||!team.title.trim()
+   if(team.selected.startsWith('saved-'))kit.btn(keep,'移出模板',async()=>{
+     await storeTemplates(saved.filter((_,i)=>'saved-'+i!==team.selected))
+     team={...team,selected:'custom',notice:'已移出模板列表，仍可重新保存'};kit.rerender()
+   },'line').disabled=busy
+   if(conflict)kit.el(section,'p','请在 JSON 中修改冲突的成员名，现有配置不会被覆盖。','warn')
+   const grid2=kit.box(section,'wf-grid')
+   select(grid2,'导入方式','t-mode',team.mode,[{value:'paused',label:'仅添加缺少的成员，保持暂停'},{value:'start',label:'启用这支团队，保留其他成员'},{value:'only',label:'仅启用这支团队，暂停其他成员'}],v=>{team.mode=v;kit.rerender()},busy,'wide')
+   if(team.mode==='only'&&others.length)kit.el(section,'p','将暂停 '+others.map(p=>p.who).join('、'),'warn')
+   if(team.mode!=='paused')kit.el(section,'p','启用将向对应服务发送本房间近期讨论和任务，可能消耗额度。请先完成对应入口的登录。','warn')
+   if(!d.online)kit.el(section,'small','导入将启动后台，其他房间未暂停的成员也可能继续运行。')
+   kit.btn(section,team.mode==='paused'?'导入并保持暂停':'确认并启用团队',async()=>{
+     const teamMode=team.mode
+     team.notice=''
+     if(await kit.command('team-import','',{json:stringify(parseTeam(team.text)),teamMode})){
+       team.notice=teamMode==='paused'?'已导入。新增成员保持暂停。':'已应用团队，请在成员列表查看运行状态。';kit.rerender()
+     }
+   },'primary').disabled=busy||!!d.legacyService||conflict||!team.title.trim()
+ }
+ if(team.notice)kit.el(section,'p',team.notice,'good')
+}
+
+export function membersView(content:HTMLElement,d:Room,active:boolean){
+ serviceView(content,d)
+ if(active)kit.el(content,'p','研究或计划进行中，成员配置暂不可改，结束后再调整。','muted')
+ const peers=d.peers??[]
+ const list=kit.el(content,'section')
+ kit.el(list,'h3','成员 · '+peers.length)
+ if(!peers.length)kit.el(list,'p','还没有成员。可在下方添加模型，或导入团队预设。','muted')
+ for(const peer of peers)seatView(list,d,peer,active)
+ if(!active){addView(content,d);teamView(content,d)}
+}
