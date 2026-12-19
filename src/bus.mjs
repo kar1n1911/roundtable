@@ -42,7 +42,8 @@ export function bus(){
    const child=spawn(node,[file,'serve'],{detached:true,stdio:'ignore',cwd:tmpdir(),windowsHide:true})
    child.on('error',()=>{failed=true})
    child.unref()
-   for(let i=0;i<80&&!failed;i++){
+   // A cold Node start with SQLite can take several seconds on a busy or Windows machine.
+   for(let i=0;i<300&&!failed;i++){
      await delay(50)
      if(online())return
    }
