@@ -3,21 +3,22 @@ import {forStage} from './effort.mjs'
 import {collaboration,protocol,specTask} from './collaboration.mjs'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
-import {tmpdir} from 'node:os'
+import {homedir,tmpdir} from 'node:os'
 import {copyFileSync,mkdtempSync,rmSync,mkdirSync,writeFileSync,readFileSync,existsSync,lstatSync,realpathSync} from 'node:fs'
 import {join,dirname,isAbsolute} from 'node:path'
 import {randomUUID,createHash} from 'node:crypto'
 import {nativeCLI,researchCall,parseReply} from './runtime.mjs'
 import {chat} from './orca-chat.mjs'
+import {isWindows,reservedName,resolveCommand,searchPath,systemEnv} from './platform.mjs'
 const exec=promisify(execFile)
 const check=(x,msg)=>{if(!x)throw Error(msg)}
-const env={HOME:process.env.HOME,PATH:[process.env.PATH,'/opt/homebrew/bin','/usr/local/bin','/usr/bin','/bin'].join(':'),LANG:'en_US.UTF-8',CI:'true',GIT_TERMINAL_PROMPT:'0',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null'}
+const env={...systemEnv(),HOME:process.env.HOME??homedir(),PATH:searchPath(),LANG:'en_US.UTF-8',CI:'true',GIT_TERMINAL_PROMPT:'0',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null'}
 async function git(cwd,...args){
- const {stdout}=await exec('git',['-c','core.hooksPath=/dev/null','-c','user.name=Roundtable','-c','user.email=roundtable@localhost',...args],{cwd,env,timeout:60000,maxBuffer:8*1024*1024})
+ const {stdout}=await exec('git',['-c','core.hooksPath=/dev/null','-c','user.name=Roundtable','-c','user.email=roundtable@localhost',...args],{cwd,env,timeout:60000,maxBuffer:8*1024*1024,windowsHide:true})
  return stdout.trimEnd()
 }
 function pathOK(f){
- return typeof f==='string'&&f.length<=240&&f.split('/').every(x=>/^[\p{L}\p{N}_.@+ -]+$/u.test(x)&&x.trim()===x&&!['.','..','.git','.env'].includes(x.toLowerCase())&&!/^\.env\./i.test(x))
+ return typeof f==='string'&&f.length<=240&&f.split('/').every(x=>/^[\p{L}\p{N}_.@+ -]+$/u.test(x)&&x.trim()===x&&!['.','..','.git','.env'].includes(x.toLowerCase())&&!/^\.env\./i.test(x)&&!reservedName(x))
 }
 const str=x=>typeof x==='string'&&x.trim()&&x.length<=4000
 function fileList(a){
@@ -69,7 +70,7 @@ export async function dispatch(p,system,data,signal,workspace,permission){
 }
 const commands={
  node:[process.execPath,'--test'],
- python:['python3','-m','unittest','discover'],
+ python:[isWindows?'python':'python3','-m','unittest','discover'],
  npm:['npm','test']
 }
 export function commandFor(name){
@@ -77,12 +78,12 @@ export function commandFor(name){
  return commands[name]
 }
 async function test(cwd,command,log,signal){
- const [exe,...args]=command
+ const [exe,args]=resolveCommand(command[0],command.slice(1),env.PATH)
  const target=log+'.checkout'
  mkdirSync(target)
  await git(cwd,'checkout-index','--all','--prefix='+target+'/')
  try{
-   const r=await exec(exe,args,{cwd:target,env:{PATH:env.PATH,HOME:target,CI:'true',LANG:env.LANG},timeout:120000,maxBuffer:2000000,signal})
+   const r=await exec(exe,args,{cwd:target,env:{...systemEnv(),PATH:env.PATH,HOME:target,...(isWindows?{USERPROFILE:target}:{}),CI:'true',LANG:env.LANG},timeout:120000,maxBuffer:2000000,signal,windowsHide:true})
    const result=r.stdout+'\n'+r.stderr
    writeFileSync(log,result)
    check(!/(?:^|\n)(?:# |ℹ )?tests 0\b|Ran 0 tests\b/m.test(result),'没有发现测试')
@@ -265,7 +266,7 @@ export async function build(run,save,signal,ask=dispatch){
    for(const t of passed)t.state='integrated'
    run.head=await git(integrated,'rev-parse','HEAD');update()
  }
- const patch=await exec('git',['diff','--binary',base,run.head],{cwd:integrated,env,maxBuffer:8000000})
+ const patch=await exec('git',['diff','--binary',base,run.head],{cwd:integrated,env,maxBuffer:8000000,windowsHide:true})
  check(patch.stdout.length,'集成结果为空')
  run.patch=join(dir,'delivery.patch')
  writeFileSync(run.patch,patch.stdout)

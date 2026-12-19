@@ -1,11 +1,12 @@
 import {execFile} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {promisify} from 'node:util'
+import {orcaCommand} from './platform.mjs'
 const exec=promisify(execFile)
 async function call(args,signal){
- const bin=process.env.ORCA_CLI_COMMAND||'/usr/local/bin/orca'
  try{
-   const {stdout}=await exec(bin,['agent',...args,'--json'],{signal,timeout:160000,maxBuffer:4*1024*1024})
+   const [bin,argv,env]=orcaCommand(['agent',...args,'--json'])
+   const {stdout}=await exec(bin,argv,{env,signal,timeout:160000,maxBuffer:4*1024*1024,windowsHide:true})
    const data=JSON.parse(stdout)
    if(data.ok)return data.result
  }catch{}

@@ -1,18 +1,18 @@
 import {realpathSync,mkdirSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {delimiter,join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {execFileSync} from 'node:child_process'
 import assert from 'node:assert/strict'
+import {fakeCli} from './tests/fixtures.mjs'
 const dir=mkdtempSync(join(tmpdir(),'rt-daemon-'))
-process.env.HOME=dir
-process.env.PATH=dir+':'+process.env.PATH
+process.env.HOME=dir;process.env.USERPROFILE=dir
+process.env.PATH=dir+delimiter+process.env.PATH
 const {bus}=await import('./src/bus.mjs')
 const b=bus()
 const wait=async fn=>{for(let i=0;i<110;i++){if(await fn())return;await delay(100)}throw Error('timeout')}
 const request=(room,action='',op='read',body='')=>b.send({room,member:'claude',action,op,body})
-writeFileSync(join(dir,'claude'),`#!/usr/bin/env node
-let data=''
+fakeCli(dir,'claude',`let data=''
 for await (const chunk of process.stdin)data+=chunk
 const x=JSON.parse(data)
 const {readFileSync,existsSync}=await import('node:fs')
@@ -39,13 +39,12 @@ if(x.op==='review'){console.log(JSON.stringify({approved:true,reason:process.arg
 if(x.op==='implement'){console.log(JSON.stringify({files:[{path:'double.mjs',content:'export default n=>2*n'}]}));process.exit(0)}
 if(x.question){console.log('preamble <roundtable-final>'+(x.review?'synthesis':x.answer?'peer review [OK]':'independent draft')+'</roundtable-final>');process.exit(0)}
 console.log(JSON.stringify({op:'say',body:'memory-'+x.notes.length,note:x.room+'-saved'}))
-`,{mode:0o700})
-writeFileSync(join(dir,'codex'),`#!/usr/bin/env node
-let input=''
+`)
+fakeCli(dir,'codex',`let input=''
 for await(const chunk of process.stdin)input+=chunk
 const x=JSON.parse(input.trim().split('\\n').at(-1))
 console.log(x.op==='review'?JSON.stringify({approved:true,reason:'good'}):x.review?'synthesis':x.answer?'peer review [OK]':'codex draft')
-`,{mode:0o700})
+`)
 const stop=async()=>{if(b.online())await b.send({stop:true});await wait(()=>!b.online())}
 try{
  await Promise.all([b.start(),b.start()])

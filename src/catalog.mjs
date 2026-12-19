@@ -6,6 +6,7 @@ import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {connection} from './oauth.mjs'
 import {localPort,modelPattern} from './profiles.mjs'
+import {resolveCommand,searchPath,withEnv} from './platform.mjs'
 export async function localAPI(port,body,signal,http=fetch){
  const url='http://127.0.0.1:'+localPort(port)+'/v1/'+(body?'chat/completions':'models')
  const timeout=AbortSignal.timeout(body?150000:8000)
@@ -36,7 +37,8 @@ export async function catalog({provider,port},opts={}){
    raw=['opus','sonnet','haiku']
    source='Claude CLI 别名，实际权限以账号为准'
  }else if(provider==='gemini'){
-   const out=opts.agy??(await promisify(execFile)('agy',['models'],{timeout:12000,env:{...process.env,PATH:[process.env.PATH,'/opt/homebrew/bin','/usr/local/bin'].join(':')}})).stdout
+   const path=searchPath(),[file,args]=opts.agy?[]:resolveCommand('agy',['models'],path)
+   const out=opts.agy??(await promisify(execFile)(file,args,{timeout:12000,windowsHide:true,env:withEnv(process.env,{PATH:path})})).stdout
    raw=out.replace(/\x1b\[[\d;]*m/g,'').split(/\s+/).map(x=>x.replace(/^[*(\["']+|[\])"',:]+$/g,'')).filter(x=>/^(gemini|claude|gpt|models\/)[-\w./]*\d/i.test(x))
    source='agy models'
  }else if(provider==='local'){

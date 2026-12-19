@@ -10,7 +10,7 @@ const out=o=>console.log(JSON.stringify({jsonrpc:'2.0',...o}))
 async function handle({method,params,id}){
  if(id===undefined)return
  const ok=result=>out({id,result})
- if(method==='initialize')return ok({protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'roundtable',version:'1.1.0'}})
+ if(method==='initialize')return ok({protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'roundtable',version:'1.2.0'}})
  if(method==='ping')return ok({})
  if(method==='tools/list')return ok({tools:[tool,...teamTools]})
  if(method!=='tools/call')return out({id,error:{code:-32601,message:'Unknown method'}})

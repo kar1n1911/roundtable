@@ -3,9 +3,10 @@ import {manager} from './src/team.mjs'
 import {act} from './src/core.mjs'
 import {mkdtempSync,realpathSync,existsSync,readFileSync,writeFileSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {delimiter,join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import assert from 'node:assert/strict'
+import {fakeCli} from './tests/fixtures.mjs'
 const dir=realpathSync(mkdtempSync(join(tmpdir(),'rt-agy-test-')))
 const original=process.env.PATH
 const calls=join(dir,'calls')
@@ -17,9 +18,8 @@ const db=new Map([['project/demo',{path:dir}]])
 const storage={get:k=>structuredClone(db.get(k)),set:(k,v)=>db.set(k,structuredClone(v))}
 const team=manager({storage},(room,after=0,input={})=>act({who:'用户',...input,room,after},dir))
 try{
- process.env.PATH=dir+':'+original
- writeFileSync(join(dir,'agy'),`#!/usr/bin/env node
-const fs=require('node:fs'),args=process.argv.slice(2)
+ process.env.PATH=dir+delimiter+original
+ fakeCli(dir,'agy',`const fs=require('node:fs'),args=process.argv.slice(2)
 const get=k=>args[args.indexOf(k)+1]
 const log=get('--log-file'),prompt=get('-p'),model=get('--model')
 if(!args.includes('--sandbox')||args.includes('--dangerously-skip-permissions')||!prompt.includes('原生文件读取'))process.exit(2)
@@ -34,7 +34,7 @@ else if(model==='blank')console.log('  ')
 else if(model==='truncated')console.log('{"op":')
 else if(model==='recover'&&prompt.includes('本次严禁使用 Bash'))console.log('{"op":"say","body":"已恢复"}')
 else fs.writeFileSync(log,'Print mode: soft-denying tool confirmation "Bash" at step 2')
-`,{mode:0o700})
+`)
  const results=await Promise.allSettled([run('recover'),run('blocked'),run('blank'),run('truncated')])
  assert.equal(results[0].value?.body,'已恢复')
  assert.match(results[1].reason.message,/拒绝 Bash/)

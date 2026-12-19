@@ -126,7 +126,7 @@ export default function Panel(){
    </Row>
    <Text muted size="xs">{project?.path||'房间 · '+read(name)}</Text>
    {project&&<Stack gap="xs">
-    {project.path==='/'?<Text>不支持系统根目录</Text>:d?.online&&!d.projectRead?<Text>请在成员页停止所有房间并重启新版后台。</Text>:<Stack gap="xs">
+    {/^(?:[A-Za-z]:)?[\\/]$/.test(project.path)?<Text>不支持系统根目录</Text>:d?.online&&!d.projectRead?<Text>请在成员页停止所有房间并重启新版后台。</Text>:<Stack gap="xs">
      <Row wrap gap="xs">
       <Button disabled={lock||active||mode==='read'} onPress={()=>select('read')}>{mode==='read'?'✓ 只读':'只读'}</Button>
       <Button disabled={lock||active||mode==='workspace'} onPress={()=>select('workspace')}>{mode==='workspace'?'✓ 工作区读写':'工作区读写'}</Button>

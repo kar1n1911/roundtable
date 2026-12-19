@@ -62,7 +62,8 @@ try{
    cb.search=new URLSearchParams({state:q.get('state'),code:'x',client_id:'registered'})
    assert.equal((await send(cb)).status,200)
  })
- assert.equal(statSync(join(dir,'session.json')).mode&0o777,0o600)
+ // Windows has no POSIX mode bits; the file sits in the user's profile.
+ if(process.platform!=='win32')assert.equal(statSync(join(dir,'session.json')).mode&0o777,0o600)
  await Promise.all([c.models(),c.models()])
  assert.equal(refresh,1)
  assert.equal(await c.respond('test','a','b',new AbortController().signal),'ok')

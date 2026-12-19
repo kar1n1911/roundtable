@@ -9,6 +9,7 @@ import {publishResearch,reports} from './core.mjs'
 import {seats,roles,modelPattern,localPort} from './profiles.mjs'
 import {execute,selectModel} from './runtime.mjs'
 import {USER} from './identity.mjs'
+import {basename} from 'node:path'
 export function manager(orca,read,run=execute,resolveModel=selectModel,options={}){
  const key='members-v3',jobs=new Map()
  let tail=Promise.resolve(),closed=false
@@ -164,7 +165,7 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
      })
      Promise.resolve().then(async()=>{
        const access=await accessFor(room)
-       return run(p,{...board,access,project:access?.root.split('/').pop(),notes:await memory(p)},token.signal)
+       return run(p,{...board,access,project:access&&basename(access.root),notes:await memory(p)},token.signal)
      }).then(a=>finish(a),e=>finish(null,e)).catch(()=>console.warn('Roundtable 保存失败'))
    }
    return Promise.all(list.map(async p=>({...p,notes:await memory(p)})))

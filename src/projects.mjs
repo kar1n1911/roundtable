@@ -2,8 +2,11 @@ import {createHash} from 'node:crypto'
 import {mkdirSync,realpathSync,statSync} from 'node:fs'
 import {basename,isAbsolute,normalize} from 'node:path'
 import {homedir} from 'node:os'
-import {promisify} from 'node:util'
-import {execFile,execFileSync} from 'node:child_process'
+import {execFileSync} from 'node:child_process'
+import {choosePath,isRoot,systemEnv} from './platform.mjs'
+
+// UNC and other network paths are not local projects.
+const localPath=p=>typeof p==='string'&&isAbsolute(p)&&!/^[\\/]{2}/.test(p)
 
 export function projectFor(db,room){
  const path=db.get('project/'+room)?.path||db.get('plan/'+room)?.spec?.repo
@@ -11,19 +14,14 @@ export function projectFor(db,room){
 }
 export async function projects(db,host,{mode,path,room}){
  if(mode==='browse'){
-   try{
-     const {stdout}=await promisify(execFile)('/usr/bin/osascript',['-e','POSIX path of (choose folder with prompt "选择圆桌项目目录")'],{timeout:120000})
-     return {path:stdout.trimEnd()}
-   }catch(e){
-     if(e.stderr?.includes('(-128)'))return {}
-     throw Error('无法打开系统选择器，请直接输入路径')
-   }
+   const path=await choosePath({kind:'folder',title:'选择圆桌项目目录'})
+   return path?{path}:{}
  }
  if(mode==='list'){
    const [ctx,list]=await Promise.all(['workspace.readContext','workspace.list'].map(async method=>{
      try{return await host.call(method)}catch{return null}
    }))
-   const local=(list?.workspaces??[]).filter(w=>(w.hostId==null||w.hostId==='local')&&w.path.startsWith('/')&&!w.path.startsWith('//'))
+   const local=(list?.workspaces??[]).filter(w=>(w.hostId==null||w.hostId==='local')&&localPath(w.path))
    const current=local.find(w=>w.id===ctx?.workspaceId)?.path
    const paths=[...new Set([current,...(db.get('recent-projects')??[]),...local.map(w=>w.path)].filter(Boolean))]
    return {paths,current:current??'',available:!!list}
@@ -38,9 +36,10 @@ export async function projects(db,host,{mode,path,room}){
    return {room:id}
  }
  if(!['open','create','folder'].includes(mode)||typeof path!=='string')throw Error('项目操作无效')
- path=path.trim().replace(/^~\//,()=>homedir()+'/')
- if(!isAbsolute(path)||path.startsWith('//')||path.includes('\0'))throw Error('请填写本机绝对路径或 ~/ 开头的目录')
+ path=path.trim().replace(/^~(?=[\\/])/,()=>homedir())
+ if(!localPath(path)||path.includes('\0'))throw Error('请填写本机绝对路径或 ~/ 开头的目录')
  path=normalize(path)
+ if(isRoot(path))throw Error('不支持系统根目录')
  if(mode==='create'||mode==='folder'){
    try{mkdirSync(path,{mode:0o700})}catch(e){
      if(e.code==='EEXIST')throw Error('目录已存在，请选择「打开目录」')
@@ -49,7 +48,7 @@ export async function projects(db,host,{mode,path,room}){
    }
  }
  if(mode==='create'){
-   const git=(...args)=>execFileSync('git',['-c','core.hooksPath=/dev/null','-c','user.name=Roundtable','-c','user.email=roundtable@localhost',...args],{cwd:path,env:{PATH:process.env.PATH,GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1'}})
+   const git=(...args)=>execFileSync('git',['-c','core.hooksPath=/dev/null','-c','user.name=Roundtable','-c','user.email=roundtable@localhost',...args],{cwd:path,windowsHide:true,env:{...systemEnv(),PATH:process.env.PATH,GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1'}})
    git('init','--template=','-q','-b','main')
    git('commit','--allow-empty','-qm','Initial project')
  }

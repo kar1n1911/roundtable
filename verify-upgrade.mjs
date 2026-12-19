@@ -7,7 +7,7 @@ import {DatabaseSync} from 'node:sqlite'
 import {act} from './src/core.mjs'
 import {LEGACY_USER,USER} from './src/identity.mjs'
 const dir=mkdtempSync(join(tmpdir(),'rt-upgrade-'))
-process.env.HOME=dir
+process.env.HOME=dir;process.env.USERPROFILE=dir
 const {bus}=await import('./src/bus.mjs')
 const b=bus()
 const worker=await import('./src/worker.mjs')

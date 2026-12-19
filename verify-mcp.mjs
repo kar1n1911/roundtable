@@ -10,21 +10,22 @@ import {fileURLToPath} from 'node:url'
 const here=fileURLToPath(new URL('.',import.meta.url))
 const portable=JSON.parse(readFileSync(join(here,'src/mcp-portable.json'),'utf8'))
 const manifest=JSON.parse(readFileSync(join(here,'orca-plugin.json'),'utf8'))
-assert.equal(portable.command,'/bin/sh')
+// Orca hands the same entry to agents on macOS, Linux and Windows; Node is the common runtime.
+assert.equal(portable.command,'node')
 for(const arg of portable.args){
  assert.ok(arg.length<=4096&&!/[\0\r\n]/.test(arg))
  // Claude Code expands ${VAR} in MCP configs. Keep expansion to the shell.
  assert.ok(!arg.includes('${'))
 }
 const declared=manifest.contributes.mcpServers
-if(declared?.[0]?.command==='/bin/sh')assert.deepEqual(declared,[portable])
+if(declared?.[0]?.command==='node')assert.deepEqual(declared,[portable])
 else assert.deepEqual(declared?.[0]?.args,[join(here,'mcp.mjs')],'Run node configure.mjs or check the clean filter')
 
 const tmp=mkdtempSync(join(tmpdir(),'roundtable-mcp-'))
 function install(data,hash='a'.repeat(64)){
  const dir=join(data,'plugins','kar1n1911.roundtable')
  mkdirSync(dir,{recursive:true})
- symlinkSync(here,join(dir,hash))
+ symlinkSync(here,join(dir,hash),process.platform==='win32'?'junction':'dir')
  writeFileSync(join(dir,'current'),hash)
 }
 function launch(env,requests=[]){
@@ -61,20 +62,26 @@ try{
  const data=join(tmp,'orca-data'),home=join(tmp,'home')
  mkdirSync(home)
  install(data)
- check(await launch({HOME:home,ORCA_USER_DATA_PATH:data},calls))
+ check(await launch({HOME:home,USERPROFILE:home,ORCA_USER_DATA_PATH:data,SystemRoot:process.env.SystemRoot},calls))
 
- // Clients that pass a minimal environment still have HOME.
+ // Clients that pass a minimal environment still reach Orca's default data folder.
  const fallback=join(tmp,'fallback')
- install(join(fallback,'Library','Application Support','orca'),'b'.repeat(64))
- check(await launch({HOME:fallback},calls))
+ const defaults={darwin:[{HOME:fallback},join(fallback,'Library','Application Support','orca')],win32:[{USERPROFILE:fallback,APPDATA:join(fallback,'AppData','Roaming'),SystemRoot:process.env.SystemRoot},join(fallback,'AppData','Roaming','orca')]}
+ const [fallbackEnv,fallbackData]=defaults[process.platform]??[{HOME:fallback},join(fallback,'.config','orca')]
+ install(fallbackData,'b'.repeat(64))
+ check(await launch(fallbackEnv,calls))
+ if(process.platform==='linux'){
+   install(join(tmp,'xdg','orca'),'d'.repeat(64))
+   check(await launch({HOME:join(tmp,'nowhere'),XDG_CONFIG_HOME:join(tmp,'xdg')},calls))
+ }
 
  // Missing install, or a pointer to a removed version, fails with a clear message.
- const empty=await launch({HOME:join(tmp,'nowhere')})
+ const empty=await launch({HOME:join(tmp,'nowhere'),USERPROFILE:join(tmp,'nowhere'),APPDATA:join(tmp,'nowhere'),SystemRoot:process.env.SystemRoot})
  assert.equal(empty.code,1)
  assert.match(empty.err,/Roundtable MCP: no installed plugin/)
  writeFileSync(join(data,'plugins','kar1n1911.roundtable','current'),'c'.repeat(64))
- const stale=await launch({HOME:home,ORCA_USER_DATA_PATH:data})
+ const stale=await launch({HOME:home,USERPROFILE:home,ORCA_USER_DATA_PATH:data,SystemRoot:process.env.SystemRoot})
  assert.equal(stale.code,1)
  assert.match(stale.err,/no installed plugin/)
- console.log('PASS portable manifest entry, Orca data path, HOME fallback, initialize, tools, offline list, missing and stale installs')
+ console.log('PASS portable manifest entry, Orca data path, platform default folder, initialize, tools, offline list, missing and stale installs')
 }finally{rmSync(tmp,{recursive:true,force:true})}

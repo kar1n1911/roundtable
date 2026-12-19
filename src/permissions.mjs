@@ -2,19 +2,20 @@ import {randomUUID} from 'node:crypto'
 import {join,dirname,basename,isAbsolute} from 'node:path'
 import {realpathSync,lstatSync,readFileSync,writeFileSync,renameSync,unlinkSync} from 'node:fs'
 import {locate,valid} from './project-read.mjs'
+import {isRoot,splitRoot} from './platform.mjs'
 
 export function permissions(){
  const modes=new Map(),pending=new Map()
  const mode=room=>modes.get(room)?.mode??'read'
  function change(room,root,value){
-   if(!root||root==='/'||!['read','workspace','full'].includes(value))throw Error('请选择项目和有效权限')
+   if(!root||isRoot(root)||!['read','workspace','full'].includes(value))throw Error('请选择项目和有效权限')
    const previous=modes.get(room)
    if(previous)previous.revoked=true
    pending.delete(room)
    modes.set(room,{mode:value,root})
  }
  function access(room,root){
-   if(!root||root==='/')return null
+   if(!root||isRoot(root))return null
    if(modes.get(room)?.root!==root)change(room,root,'read')
    return modes.get(room)
  }
@@ -23,10 +24,12 @@ export function permissions(){
    if(!grant||grant.revoked||grant.mode==='read'||typeof path!=='string'||typeof before!=='string'||typeof after!=='string'||before===after||before.length+after.length>24000)throw Error('权限或编辑格式无效')
    const absolute=isAbsolute(path)
    if(absolute&&grant.mode!=='full')throw Error('只允许工作区相对路径')
-   const rel=absolute?path.slice(1):path
-   if(!rel.split('/').every(valid))throw Error('路径无效')
-   const parent=locate(absolute?'/':grant.root,dirname(rel))
-   const file=join(parent,basename(rel))
+   // Absolute paths start from their own root: '/' or a Windows drive. Models write '/'.
+   const {root,rest}=absolute?splitRoot(path):{root:grant.root,rest:path}
+   const parts=rest.split(absolute?/[\\/]/:'/')
+   if(!parts.every(valid))throw Error('路径无效')
+   const parent=locate(root,parts.length>1?parts.slice(0,-1).join('/'):'.')
+   const file=join(parent,parts.at(-1))
    if(!before){
      try{lstatSync(file);throw Error('目标已存在')}catch(e){if(e.code!=='ENOENT')throw e}
      return {file}
