@@ -23,7 +23,7 @@ export function inWorkspace(p,access,system,data,invoke,maxBytes){
 }
 export function command({runtime,model,effort},system,input,workspace,permission){
  const mode=effectiveMode(workspace,permission)
- const controls=cliPermissions(runtime,workspace,mode)
+ const controls=cliPermissions(runtime,workspace,permission)
  if(runtime==='agy')system+='\n'+(mode==='read'?agyTools:'优先使用原生文件读取、目录列表和检索工具。按需在终端沙箱内运行命令，不能越过权限限制。')
  if(workspace){
    const scope=mode==='read'?'只读。仅查阅当前工作区，不修改文件。':mode==='workspace'?'工作区读写。只能在当前项目内读写。':'完全访问。仅当用户明确指定时才读写项目外路径。'
