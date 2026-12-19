@@ -1,6 +1,7 @@
 import temml from './vendor/temml.js'
 import type {Room,Material,Workflow,SavedWorkflow,Source} from './protocol'
 import type {} from 'orca/frame'
+import {USER} from './identity.mjs'
 const bridge=window.orca.plugin
 const styles=document.createElement('style')
 styles.textContent=`
@@ -21,10 +22,10 @@ aside>*{flex-shrink:0}
 #state{white-space:nowrap;flex:none}
 #service{justify-content:flex-end;margin-left:auto}
 header{border-bottom:1px solid var(--line);padding:15px 26px}h1,h2,h3,p{margin:0}h1{font-size:19px;letter-spacing:-.4px}h2{font-size:20px;line-height:1.45;font-weight:600}h3{font-size:14px}.scroll{overflow:auto;min-height:0;scrollbar-gutter:stable}#content,footer{max-width:1000px;width:100%;margin:auto;padding:24px 30px}section{margin:0 0 22px}.box{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:16px 19px}.copy{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.85}.report .equation{display:block;overflow-x:auto;padding:.45em 0;text-align:center}.report math{color:inherit;font-size:1.08em}.report{font-size:15px;padding:12px 0}.stages{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:20px 0}.stage{border-top:3px solid var(--line);padding-top:8px;font-size:13px}.stage.good{border-color:var(--accent)}.stage small{display:block}.divider{padding:15px 0;border-bottom:1px solid var(--line)}.divider:last-child{border-bottom:0}details summary{cursor:pointer}details[open] summary{margin-bottom:10px}.tabs{border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px}
-.wf-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:9px 0}.wf-grid label{color:var(--muted);font-size:12px;min-width:0}.wf-grid .wide{grid-column:1/-1}.wf-grid input,.wf-grid select{display:block;color:var(--ink);width:100%;padding:6px 9px;border-radius:7px;border:1px solid var(--line);background:var(--card);margin-top:3px}.wf-grid input:focus{outline:1px solid var(--accent)}#wf-editor[open]+#wf-description.muted{display:none}@media(max-width:560px){.wf-grid{grid-template-columns:1fr}}#flow{max-width:min(42vw,240px)}#wf-editor,#wf-description{margin-top:5px;font-size:13px}#origin{background:var(--tint);padding:6px 9px;border-radius:7px;margin-bottom:8px}#origin strong{color:var(--accent)}#setup{margin-bottom:6px}#setup summary{cursor:pointer;color:var(--accent)}#setup pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 monospace}#materials,#names{max-height:17vh;overflow:auto}#materials .row{align-items:flex-start;margin:5px 0}#materials .grow{min-width:0}#compose.drag{background:var(--tint);border-color:var(--accent)}#drop{color:var(--accent);padding:3px 6px}footer{max-height:62vh;overflow:auto;padding-top:10px;padding-bottom:16px}textarea{width:100%;resize:vertical;min-height:55px;max-height:23vh;background:none;border:0;padding:4px;display:block;margin-bottom:8px}#compose{padding:10px 13px}#compose:focus-within{border-color:var(--accent)}#notice{background:var(--tint);padding:8px 24px;overflow-wrap:anywhere}#notice:empty, [hidden]{display:none!important}.empty{padding:9vh 0 20px;max-width:580px;margin:auto}.empty p{color:var(--muted);margin:10px 0 25px}.empty button{display:block;margin:10px 0;text-align:left;padding:14px;width:100%;white-space:normal}input{accent-color:var(--accent)}.confirm{padding:10px;background:var(--tint);border-radius:8px;margin-bottom:10px}.plan{font-size:13px}#historyItem{width:100%;max-width:100%}#switch{display:flex;gap:6px}#switch input{width:0;flex:1;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 9px}
+.wf-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:9px 0}.wf-grid label{color:var(--muted);font-size:12px;min-width:0}.wf-grid .wide{grid-column:1/-1}.wf-grid input,.wf-grid select{display:block;color:var(--ink);width:100%;padding:6px 9px;border-radius:7px;border:1px solid var(--line);background:var(--card);margin-top:3px}.wf-grid input:focus{outline:1px solid var(--accent)}#wf-editor[open]+#wf-description.muted{display:none}@media(max-width:560px){.wf-grid{grid-template-columns:1fr}}#flow{max-width:min(42vw,240px)}#wf-editor,#wf-description{margin-top:5px;font-size:13px}#origin{background:var(--tint);padding:6px 9px;border-radius:7px;margin-bottom:8px}#origin strong{color:var(--accent)}#setup{margin-bottom:6px}#setup summary{cursor:pointer;color:var(--accent)}#setup pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 monospace}#materials,#names{max-height:17vh;overflow:auto}#materials .row{align-items:flex-start;margin:5px 0}#materials .grow{min-width:0}#compose.drag{background:var(--tint);border-color:var(--accent)}#drop{color:var(--accent);padding:3px 6px}footer{max-height:62vh;overflow:auto;padding-top:10px;padding-bottom:16px}textarea{width:100%;resize:vertical;min-height:55px;max-height:23vh;background:none;border:0;padding:4px;display:block;margin-bottom:8px}#compose{padding:10px 13px}#compose:focus-within{border-color:var(--accent)}#notice{background:var(--tint);padding:8px 24px;overflow-wrap:anywhere}#notice:empty, [hidden]{display:none!important}.empty{padding:9vh 0 20px;max-width:580px;margin:auto}.empty p{color:var(--muted);margin:10px 0 25px}.empty button{display:block;margin:10px 0;text-align:left;padding:14px;width:100%;white-space:normal}input{accent-color:var(--accent)}.confirm{padding:10px;background:var(--tint);border-radius:8px;margin-bottom:10px}.plan{font-size:13px}#historyItem{width:100%;max-width:100%}#switch{display:flex;gap:6px}#access{display:flex;flex-direction:column;gap:5px}#permission{width:100%}.edit pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:30vh;overflow:auto;font:12px/1.6 ui-monospace,monospace;background:var(--rail);padding:8px;border-radius:6px;margin:6px 0}.taskForm textarea{border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px;margin:8px 0}#switch input{width:0;flex:1;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 9px}
 article{overflow-wrap:anywhere;line-height:1.85}article h2,article h3{margin:22px 0 8px}article h3{font-size:16px}article p{margin:0 0 10px}article pre,.matrix{overflow:auto}article pre,article code{font:13px/1.6 ui-monospace,monospace;background:var(--rail);padding:3px 5px;border-radius:4px}article pre{padding:14px}article ul,article ol{padding-left:22px}article li{margin:5px 0}article li::marker{color:var(--accent)}article hr{border:0;border-top:1px solid var(--line);margin:24px 0}article blockquote{margin:10px 0;border-left:3px solid var(--accent);padding-left:12px;color:var(--muted)}article table{width:100%;border-collapse:collapse;font-size:13px}article th,article td{padding:7px 10px;text-align:left;border:1px solid var(--line);min-width:85px}article th{background:var(--rail)}
 @media(max-width:850px){#app{grid-template-columns:180px minmax(0,1fr)}aside{padding:14px 10px}#content,footer,header{padding:13px 15px}.stage{font-size:12px}.stages{gap:5px}.brand{font-size:15px}}
-@media(max-width:620px){#app{display:flex;flex-direction:column}main{flex:1}aside{padding:8px;display:block;border:0;flex:none}nav{display:flex;overflow:auto}nav button{justify-content:center;gap:4px;padding:5px}nav i,.brand,#roster,.sideBottom,nav small{display:none}.stages{margin:8px 0}#project{max-width:100%}#switch{margin-top:5px}}
+@media(max-width:620px){#app{display:flex;flex-direction:column}main{flex:1}aside{padding:8px;display:block;border:0;flex:none}nav{display:flex;overflow:auto}nav button{justify-content:center;gap:4px;padding:5px}nav i,.brand,#roster,.sideBottom,nav small,#permission-note{display:none}#access{flex-direction:row;align-items:center;flex-wrap:wrap;margin-top:5px}#permission{width:auto;flex:1}.stages{margin:8px 0}#project{max-width:100%}#switch{margin-top:5px}}
 `
 document.head.append(styles)
 // Only static UI markup. All project, model and user text enters through textContent.
@@ -32,6 +33,7 @@ document.body.innerHTML=`<div id="app"><aside>
 <div class="brand row"><span class="mark"></span>Roundtable</div>
 <select id="project" aria-label="项目"></select>
 <div id="switch" hidden><input id="path" aria-label="项目目录" placeholder="已有项目绝对路径"><button id="open" class="line">打开</button></div>
+<div id="access" hidden><select id="permission" aria-label="项目权限"><option value="read">只读</option><option value="workspace">工作区读写</option><option value="full">完全访问</option></select><small id="permission-note"></small><button id="edit-alert" class="line warn" hidden></button></div>
 <nav></nav><div id="roster" class="grow" style="flex:1 0 auto"></div>
 <div class="sideBottom"><button id="manage" class="line" style="width:100%">成员设置与计划审批 ↗</button></div></aside>
 <main><header class="row spread wrap"><h1></h1><div class="row wrap" id="service"><span id="state" class="muted"></span><button id="start" class="primary" hidden>启动后台</button><button id="refresh" class="line">刷新</button></div></header>
@@ -59,10 +61,15 @@ const all=$<HTMLInputElement>('#all'),auto=$<HTMLInputElement>('#auto'),budget=$
 const phases:Record<string,string>={answer:'独立作答',review:'交叉审查',verify:'分歧复核',summary:'综合报告',done:'已完成',cancelled:'已取消'}
 const states:Record<string,string>={open:'待领取',working:'进行中',review:'待复核',done:'完成',blocked:'受阻',running:'执行中',draft:'待批准',planning:'规划中',cancelled:'取消'}
 const tabs=['研究','讨论','任务','计划','历史']
+const taskOps:Record<string,string>={claim:'领取',release:'退回',submit:'提交',approve:'通过',reject:'需修改'}
+const access:Record<string,string>={read:'只读。切换为工作区读写后，原生 CLI 可直接修改项目并运行沙箱命令。',workspace:'原生 CLI 可直接修改项目。agy 自动运行沙箱内命令。文本接口仍需应用编辑。',full:'原生 CLI 可直接读写项目外文件。文本接口仍需应用编辑。'}
+const fullAccess='本房间所有成员都能读取并向模型发送项目外文件。原生 CLI 可直接写入项目外文件，Codex 将解除命令沙箱，可能访问网络。仅在可信环境开启。后台重启恢复只读。'
 const short=(v:string,n=90)=>v.length>n?v.slice(0,n)+'…':v
 const time=(v=0)=>Math.floor(v/60)+'分 '+v%60+'秒'
 const drafts=new Map<string,string>()
 let room='',tab=0,board:Room|null=null,loading=false,epoch=0,report='',signature='',historyRound=''
+// Submitting evidence or asking for changes needs a note, typed under the task itself.
+let taskForm:{id:number,op:'submit'|'reject',text:string}|null=null
 let history:{round:string,question:string,source?:Source,phases:string[]}[]=[]
 const cache=new Map<string,{label:string,who:string,body:string}[]>()
 function el(parent:HTMLElement,tag:string,text='',cls=''){
@@ -256,7 +263,7 @@ async function list(preferred?:string){
 }
 async function change(id:string){
  if(loading){picker.value=room;return}
- drafts.set(room+':'+tab,area.value);room=id;epoch++;resetSetup();renderFiles();board=null;history=[];report='';signature='';historyRound='';tab=0;cache.clear()
+ drafts.set(room+':'+tab,area.value);room=id;epoch++;taskForm=null;resetSetup();renderFiles();board=null;history=[];report='';signature='';historyRound='';tab=0;cache.clear()
  area.value=drafts.get(room+':0')??'';all.checked=false;$('.confirm').hidden=true
  content.replaceChildren();$('#roster').replaceChildren();$('footer').hidden=true;note('正在读取圆桌…');showFlows([])
  const token=epoch
@@ -264,13 +271,13 @@ async function change(id:string){
  const result=await bridge.request('workflows',{room:id,action:'list'})
  if(token===epoch&&result.items)showFlows(result.items)
 }
-async function fetchBoard(action='',member='',op='read',body='',round=board?.study?.round,extra={}){
- if(loading||!room)return
+async function fetchBoard(action='',member='',op='read',body='',round=board?.study?.round,extra={}):Promise<boolean>{
+ if(loading||!room)return false
  loading=true
  const id=room,sentTab=tab
  try{
    const next=await bridge.request('room',{room:id,action,member,op,body,...(action.endsWith('-research')?{round}:{}),...extra})
-   if(id!==room)return
+   if(id!==room)return false
    if(body){
      const key=room+':'+sentTab
      if(sentTab===tab&&body===area.value)area.value=''
@@ -281,7 +288,8 @@ async function fetchBoard(action='',member='',op='read',body='',round=board?.stu
    board=next
    if(action||op!=='read'||$('#notice').textContent==='正在读取圆桌…')note()
    paint()
- }catch(e){note(String(e))}finally{loading=false}
+   return true
+ }catch(e){note(String(e));return false}finally{loading=false}
 }
 function post(op:string){
  const body=area.value.trim()
@@ -312,6 +320,96 @@ function post(op:string){
  else return start()
 }
 function rerender(){signature='';paint()}
+// A click must not be dropped because the periodic refresh is still in flight.
+async function command(action:string,op='read',body='',extra:Record<string,unknown>={}){
+ for(let i=0;loading&&i<100;i++)await new Promise(r=>setTimeout(r,50))
+ if(loading)throw Error('圆桌正在同步，请稍后再试')
+ return fetchBoard(action,'',op,body,undefined,extra)
+}
+function setPermission(permission:string){
+ return command('permission','read','',{permission})
+}
+const permissionSelect=$<HTMLSelectElement>('#permission')
+$('#edit-alert').onclick=()=>{$('.scroll').scrollTop=0;content.querySelector<HTMLButtonElement>('.edit button.primary')?.focus()}
+permissionSelect.onchange=guard(()=>{
+ const value=permissionSelect.value,current=board?.permission??'read',pending=board?.edits?.length??0
+ // Show the room's real mode until the change is confirmed and the daemon reports it.
+ permissionSelect.value=current
+ if(value===current)return
+ const cleared=pending?'切换权限将清空 '+pending+' 项待审批编辑。':''
+ if(value==='full')return confirmAction(fullAccess+cleared+'确认开启完全访问？',()=>setPermission('full'))
+ if(cleared)return confirmAction(cleared+'确认切换为'+({read:'只读',workspace:'工作区读写'}[value]??value)+'？',()=>setPermission(value))
+ return setPermission(value)
+})
+// Long messages arrive in pages; fetch them all into the element on request.
+function fullText(parent:HTMLElement,body:HTMLElement,key:string){
+ btn(parent,'展开全文',async()=>{
+   const id=room
+   let text='',pages=1
+   for(let page=0;page<pages;page++){
+     const x=await bridge.request('message-page',{room:id,key,page})
+     if(id!==room)return
+     pages=x.pages;text+=x.text
+   }
+   body.textContent=text
+ },'line')
+}
+function editsView(d:Room,blocked:boolean){
+ const edits=d.edits??[]
+ if(!edits.length)return
+ const section=el(content,'section','','box edit')
+ el(section,'h3','待审批编辑 · '+edits.length)
+ el(section,'small','文本接口成员提出的修改。应用后才写入项目，文件已变化时需放弃并重新生成。')
+ for(const e of edits){
+   const row=box(section,'divider')
+   el(row,'strong',e.who+'  ·  '+e.path,'copy')
+   if(e.before){
+     const before=el(row,'details') as HTMLDetailsElement
+     el(before,'summary','原文 · '+e.before.length+' 字符');el(before,'pre',e.before)
+   }else el(row,'div','新建文件','muted')
+   const after=el(row,'details') as HTMLDetailsElement
+   after.open=e.after.length<=600
+   el(after,'summary','替换为 · '+e.after.length+' 字符');el(after,'pre',e.after)
+   const actions=box(row,'row wrap')
+   btn(actions,'应用编辑',()=>command('apply-edit','read','',{editId:e.id}),'primary').disabled=blocked||!d.online
+   btn(actions,'放弃编辑',()=>command('reject-edit','read','',{editId:e.id}),'line').disabled=blocked||!d.online
+ }
+}
+function tasksView(d:Room,blocked:boolean){
+ if(!d.tasks.length)el(content,'p','没有任务。可在下方发布，也可从讨论开始。','muted')
+ for(const t of d.tasks){
+   const r=box(content,'divider')
+   el(r,'small','#'+t.id+'  ·  '+(states[t.state]||t.state)+'  ·  '+(t.owner||'待分配'))
+   const title=el(r,'h3',t.title,'copy')
+   if(t.titleDetail)fullText(r,title,t.titleDetail)
+   if(t.result){
+     const result=el(r,'div',t.result,'copy')
+     if(t.resultDetail)fullText(r,result,t.resultDetail)
+   }
+   const ops=blocked?[]:t.state==='open'?['claim']:t.state==='working'&&t.owner===USER?['submit','release']:t.state==='review'&&t.owner!==USER?['approve','reject']:[]
+   // A form whose action no longer applies, such as after the task moved on, is not shown.
+   const form=taskForm?.id===t.id&&ops.includes(taskForm.op)?taskForm:null
+   if(form){
+     const box_=box(r,'taskForm')
+     const input=el(box_,'textarea','') as HTMLTextAreaElement
+     input.id='task-note';input.maxLength=4000;input.rows=3;input.value=form.text
+     input.placeholder=form.op==='submit'?'提交证据：完成了什么，如何验证':'需要修改的原因'
+     input.oninput=()=>{form.text=input.value}
+     const row=box(box_,'row wrap')
+     btn(row,form.op==='submit'?'确认提交':'退回修改',async()=>{
+       if(!form.text.trim())throw Error('请填写内容')
+       if(await command('',form.op,form.text.trim(),{id:t.id})){taskForm=null;rerender()}
+     },'primary')
+     btn(row,'取消',()=>{taskForm=null;rerender()},'line')
+   }else if(ops.length){
+     const row=box(r,'row wrap')
+     for(const op of ops)btn(row,taskOps[op],()=>{
+       if(op==='submit'||op==='reject'){taskForm={id:t.id,op,text:''};rerender();$('#task-note').focus();return}
+       return command('',op,'',{id:t.id})
+     },op==='approve'||op==='claim'?'primary':'line')
+   }
+ }
+}
 // Render a small, deliberately non-interactive Markdown subset. Never turn
 // model HTML, images or links into executable or network-capable elements.
 function reportBody(parent:HTMLElement,body:string){
@@ -483,13 +581,22 @@ function paint(){
  missing=rosterLock?[...rosterLock].filter(name=>!members.some(p=>p.who===name)):[]
  const active=!!d.study&&!['done','cancelled'].includes(d.study.phase)
  const blocked=active||['running','planning'].includes(d.plan?.status??'')
- const sig=JSON.stringify([tab,d.cursor,d.online,d.permission,d.study,d.plan?.status,d.plan?.version,d.tasks,members.map(p=>[p.who,p.model,p.state,p.credit,p.paused]),all.checked])
+ const sig=JSON.stringify([tab,d.cursor,d.online,d.permission,d.edits?.map(e=>e.id),d.project?.path,d.projectRead,d.study,d.plan?.status,d.plan?.version,d.tasks,members.map(p=>[p.who,p.model,p.state,p.credit,p.paused]),all.checked])
  if(sig===signature)return
  signature=sig
  picker.title=d.project?.path??room
  $('h1').textContent=tabs[tab]
  const state=$('#state')
  state.textContent=(d.online?'● 在线':'○ 离线')+'   /   '+({full:'完全访问',workspace:'工作区读写',read:'只读'}[d.permission??'read']??'只读')
+ const rootPath=/^(?:[A-Za-z]:)?[\\/]$/.test(d.project?.path??''),stale=!!d.online&&!d.projectRead
+ $('#access').hidden=!d.project
+ permissionSelect.value=d.permission??'read'
+ permissionSelect.disabled=blocked||rootPath||stale
+ $('#permission-note').textContent=rootPath?'不支持系统根目录':stale?'请停止所有房间并重启新版后台。':access[d.permission??'read']
+ $('#permission-note').className=rootPath||stale?'warn':''
+ const alert=$('#edit-alert')
+ alert.hidden=!d.edits?.length
+ alert.textContent=(d.edits?.length??0)+' 项编辑待审批 ↓'
  const nav=$('nav');nav.replaceChildren()
  tabs.forEach((v,i)=>{
    const b=btn(nav,'',()=>navigate(i),i===tab?'sel':'')
@@ -540,7 +647,10 @@ function paint(){
  const estimate=mode.value==='quick'?String(n+1):mode.value==='full'?String(3*n+1):(2*n+1)+'–'+(3*n+1)
  $('#hint').textContent=blocked?'当前工作进行中，切换页面不会中止调度。':tab===0?n<2?'独立研究至少需要两位成员。':'预计 '+estimate+' 次席位调度，重试另计。材料可能发送给供应商。':tab<3?'⌘ / Ctrl + Enter 发送':''
  const opened=Array.from(content.querySelectorAll('details')).filter(e=>e.open).map(e=>e.querySelector('summary')?.textContent)
+ const typing=document.activeElement?.id==='task-note'?document.activeElement as HTMLTextAreaElement:null
+ const caret=typing?[typing.selectionStart,typing.selectionEnd]:null
  content.replaceChildren()
+ editsView(d,blocked)
  if(tab===0)studyView(d)
  if(tab===1){
    if(!d.events.length)el(content,'p','还没有讨论。','muted')
@@ -549,28 +659,10 @@ function paint(){
      el(h,'strong',e.who+'  ·  '+(phases[e.op]||({say:'发言',task:'任务',question:'题目'} as Record<string,string>)[e.op]||e.op))
      el(h,'small',e.at+' UTC')
      const body=el(row,'div',e.body,'copy')
-     if(e.detail)btn(row,'展开全文',async()=>{
-       const id=room,key=e.detail!
-       let text='',pages=1
-       for(let page=0;page<pages;page++){
-         const x=await bridge.request('message-page',{room:id,key,page})
-         if(id!==room)return
-         pages=x.pages;text+=x.text
-       }
-       body.textContent=text
-     },'line')
+     if(e.detail)fullText(row,body,e.detail)
    }
  }
- if(tab===2){
-   if(!d.tasks.length)el(content,'p','没有任务。可在下方发布，也可从讨论开始。','muted')
-   for(const t of d.tasks){
-     const r=box(content,'divider')
-     el(r,'small','#'+t.id+'  ·  '+(states[t.state]||t.state)+'  ·  '+(t.owner||'待分配'))
-     el(r,'h3',t.title,'copy')
-     if(t.result)el(r,'div',t.result,'copy')
-   }
-   btn(content,'打开任务操作侧栏 ↗',manage,'line')
- }
+ if(tab===2)tasksView(d,blocked)
  if(tab===3){
    el(content,'h2',d.plan?'计划 v'+d.plan.version+'  ·  '+(states[d.plan.status]||d.plan.status):'尚未创建计划')
    el(content,'p',d.plan?.spec?.plan.goal||'在项目房间创建计划，并由你决定是否批准执行。','copy')
@@ -598,6 +690,8 @@ function paint(){
    }
  }
  for(const item of Array.from(content.querySelectorAll('details')))if(opened.includes(item.querySelector('summary')?.textContent))item.open=true
+ const note_=document.getElementById('task-note') as HTMLTextAreaElement|null
+ if(note_&&caret){note_.focus();note_.setSelectionRange(caret[0],caret[1])}
 }
 const manage=()=>bridge.request('studio',{room,show:'panel'})
 $('#manage').onclick=guard(manage)
