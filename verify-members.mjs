@@ -1,6 +1,7 @@
 import {manager} from './src/team.mjs'
 import {act} from './src/core.mjs'
 import {catalog,localReply} from './src/catalog.mjs'
+import {forStage,validateEffort} from './src/effort.mjs'
 import {command,researchCall,selectModel} from './src/runtime.mjs'
 import {mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -38,6 +39,23 @@ try{
  await assert.rejects(localReply({...local,port:'80/path'},'',''),/端口/)
  assert.deepEqual((await catalog({provider:'codex'},{cache:{models:[{slug:'one',visibility:'list'},{slug:'two',visibility:'hidden'}]}})).ids,['one'])
  assert.deepEqual((await catalog({provider:'gemini'},{agy:'- gemini-3-pro (default)'})).ids,['gemini-3-pro'])
+ const agySample=[
+   '\x1b[2mFetching available models...\x1b[0m',
+   '* gemini-4-neon-high\tGemini Neon (High)',
+   '  gemini-helium-high\tGemini Helium (High)',
+   '• gemini-pro-orchestrator\tGemini Pro Orchestrator',
+   '  gemini-pro-orchestrator-neon\tOrchestrator (Neon)',
+   '\x1b[32mclaude-opus-5-5-high\x1b[0m\tClaude Opus 5.5 (High)'
+ ].join('\n')
+ assert.deepEqual((await catalog({provider:'gemini'},{agy:agySample})).ids,[
+   'gemini-4-neon-high',
+   'gemini-helium-high',
+   'gemini-pro-orchestrator',
+   'gemini-pro-orchestrator-neon',
+   'claude-opus-5-5-high'
+ ])
+ assert.doesNotThrow(()=>validateEffort('agy','gemini-pro-orchestrator','auto'))
+ assert.equal(forStage({runtime:'agy',model:'gemini-pro-orchestrator',effort:'auto'},'review').effort,'high')
  assert.deepEqual((await catalog({provider:'chatgpt'},{oauth:{models:async()=>[{slug:'test-model'}]}})).ids,['test-model'])
  await add('架构师','claude','opus')
  await add('工程师','claude','sonnet')

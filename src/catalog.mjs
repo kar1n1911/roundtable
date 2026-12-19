@@ -39,7 +39,9 @@ export async function catalog({provider,port},opts={}){
  }else if(provider==='gemini'){
    const path=searchPath(),[file,args]=opts.agy?[]:resolveCommand('agy',['models'],path)
    const out=opts.agy??(await promisify(execFile)(file,args,{timeout:12000,windowsHide:true,env:withEnv(process.env,{PATH:path})})).stdout
-   raw=out.replace(/\x1b\[[\d;]*m/g,'').split(/\s+/).map(x=>x.replace(/^[*(\["']+|[\])"',:]+$/g,'')).filter(x=>/^(gemini|claude|gpt|models\/)[-\w./]*\d/i.test(x))
+   raw=out.replace(/\x1b\[[\d;?]*[A-Za-z]/g,'').split(/[\r\n]+/)
+     .map(line=>line.replace(/^[\s*\-•‣⁃∙⋅·●○◦◉◎▪▫■□▸▹►▻▶▷◆◇❯›»>+–—✓✔→]+/,'').split(/\s+/)[0])
+     .filter(x=>/^(gemini|claude|gpt|models\/)[-\w./]*$/i.test(x))
    source='agy models'
  }else if(provider==='local'){
    raw=(await localAPI(port,null,null,opts.http)).data.map(x=>x.id)
