@@ -1,4 +1,4 @@
-import {mkdtempSync,rmSync} from 'node:fs'
+import {mkdtempSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import assert from 'node:assert/strict'
@@ -6,6 +6,7 @@ import {presets} from './src/templates.mjs'
 import {DatabaseSync} from 'node:sqlite'
 import {act} from './src/core.mjs'
 import {LEGACY_USER,USER} from './src/identity.mjs'
+import {removeTree} from './tests/fixtures.mjs'
 const dir=mkdtempSync(join(tmpdir(),'rt-upgrade-'))
 process.env.HOME=dir;process.env.USERPROFILE=dir
 const {bus}=await import('./src/bus.mjs')
@@ -63,5 +64,5 @@ try{
 }finally{
  clearInterval(timer)
  if(b.online())await request({...read,action:'service-stop'})
- await worker.deactivate();b.db.close();rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:200})
+ await worker.deactivate();b.db.close();await removeTree(dir)
 }
