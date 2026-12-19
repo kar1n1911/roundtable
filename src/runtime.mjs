@@ -39,6 +39,15 @@ export function command({runtime,model,effort},system,input,workspace,permission
  if(runtime==='agy')return ['agy',[...controls,'--disable-slash-commands','--output-format','text',...opts,'-p',system+'\n完成一次独立的圆桌评议，数据如下：\n'+input],null]
  throw Error('未知运行环境')
 }
+// Read-only calls keep 150 s. Write-capable modes get 600 s. ROUNDTABLE_CLI_TIMEOUT_MS (positive integer ms, capped at 30 min) overrides both; invalid values are ignored.
+export function cliTimeout(workspace,permission,env=process.env){
+ const raw=env?.ROUNDTABLE_CLI_TIMEOUT_MS
+ if(typeof raw==='string'&&/^[1-9]\d*$/.test(raw.trim())){
+  const ms=Number(raw.trim())
+  if(Number.isSafeInteger(ms))return Math.min(ms,1800000)
+ }
+ return effectiveMode(workspace,permission)==='read'?150000:600000
+}
 async function runCLI(p,system,input,signal,workspace,permission){
  if(workspace!==undefined&&(!isAbsolute(workspace)||isRoot(workspace)||realpathSync(workspace)!==workspace||!statSync(workspace).isDirectory()))throw Error('原生工作区无效或已移动，请重新选择项目')
  const scratch=workspace?null:mkdtempSync(join(tmpdir(),'roundtable-'))
@@ -57,7 +66,7 @@ async function runCLI(p,system,input,signal,workspace,permission){
      const [file,argv]=resolveCommand(bin,args,path)
      checkCommandLine(file,argv)
      return await new Promise((resolve,reject)=>{
-       const child=execFile(file,argv,{cwd,env,signal,timeout:150000,maxBuffer:1024*1024,windowsHide:true},(err,out,stderr)=>{
+       const child=execFile(file,argv,{cwd,env,signal,timeout:cliTimeout(workspace,permission),maxBuffer:1024*1024,windowsHide:true},(err,out,stderr)=>{
          try{
            if(log)return resolve(agyResult({out,stderr,err,log}))
            if(err?.killed)throw Error(bin+' 超时')
