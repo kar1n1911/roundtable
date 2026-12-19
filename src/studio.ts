@@ -25,7 +25,7 @@ aside>*{flex-shrink:0}
 #state{white-space:nowrap;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}#state i{font-style:normal}#state i.on{color:var(--accent)}#state i.off{color:var(--muted)}
 #service{justify-content:flex-end;margin-left:auto;flex:0 1 auto;flex-wrap:nowrap;min-width:0}#service button{flex:none;white-space:nowrap}
 header{border-bottom:1px solid var(--line);padding:15px 26px}h1,h2,h3,p{margin:0}h1{font-size:19px;letter-spacing:-.4px;flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}h2{font-size:20px;line-height:1.45;font-weight:600}h3{font-size:14px}.scroll{overflow:auto;min-height:0;scrollbar-gutter:stable}#content,footer{max-width:1000px;width:100%;margin:auto;padding:24px 30px}section{margin:0 0 22px}.box{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:16px 19px}.copy{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.85}.report .equation{display:block;overflow-x:auto;padding:.45em 0;text-align:center}.report math{color:inherit;font-size:1.08em}.report{font-size:15px;padding:12px 0}.stages{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:20px 0}.stage{border-top:3px solid var(--line);padding-top:8px;font-size:13px}.stage.good{border-color:var(--accent)}.stage small{display:block}.divider{padding:15px 0;border-bottom:1px solid var(--line)}.divider:last-child{border-bottom:0}details summary{cursor:pointer}details[open] summary{margin-bottom:10px}.tabs{border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px}
-.wf-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:9px 0}.wf-grid label{color:var(--muted);font-size:12px;min-width:0}.wf-grid .wide{grid-column:1/-1}.wf-grid input,.wf-grid select{display:block;color:var(--ink);width:100%;padding:6px 9px;border-radius:7px;border:1px solid var(--line);background:var(--card);margin-top:3px}.wf-grid input:focus{outline:1px solid var(--accent)}#wf-editor[open]+#wf-description.muted{display:none}@media(max-width:560px){.wf-grid{grid-template-columns:1fr}}#flow{max-width:min(42vw,240px)}#wf-editor,#wf-description{margin-top:5px;font-size:13px}#origin{background:var(--tint);padding:6px 9px;border-radius:7px;margin-bottom:8px}#origin strong{color:var(--accent)}#setup{margin-bottom:6px}#setup summary{cursor:pointer;color:var(--accent)}#setup pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 monospace}#materials,#names{max-height:17vh;overflow:auto}#materials .row{align-items:flex-start;margin:5px 0}#materials .grow{min-width:0}#compose.drag{background:var(--tint);border-color:var(--accent)}#drop{color:var(--accent);padding:3px 6px}footer{max-height:62vh;overflow:auto;padding-top:10px;padding-bottom:16px}textarea{width:100%;resize:vertical;min-height:55px;max-height:23vh;background:none;border:0;padding:4px;display:block;margin-bottom:8px}#compose{padding:10px 13px}#compose:focus-within{border-color:var(--accent)}#notice{background:var(--tint);padding:8px 24px;overflow-wrap:anywhere}#notice:empty, [hidden]{display:none!important}.empty{padding:9vh 0 20px;max-width:580px;margin:auto}.empty p{color:var(--muted);margin:10px 0 25px}.empty button{display:block;margin:10px 0;text-align:left;padding:14px;width:100%;white-space:normal}input{accent-color:var(--accent)}.confirm{padding:10px;background:var(--tint);border-radius:8px;margin-bottom:10px}.plan{font-size:13px}#historyItem{width:100%;max-width:100%}#switch{display:flex;flex-direction:column;gap:6px}#switch .row{gap:6px}#switch button{padding:5px 8px}#access{display:flex;flex-direction:column;gap:5px;border:1px solid var(--line);border-radius:9px;padding:7px}#access.perm-workspace{border-color:var(--accent);background:var(--tint)}#access.perm-full{border-color:var(--warn);background:var(--warn-tint)}#access.perm-workspace #permission-note:not(.warn),#access.perm-full #permission-note:not(.warn){color:var(--ink)}#permission-note{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#permission{width:100%}.edit pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:30vh;overflow:auto;font:12px/1.6 ui-monospace,monospace;background:var(--rail);padding:8px;border-radius:6px;margin:6px 0}.members-link{width:100%}textarea.json{font:12px/1.6 ui-monospace,monospace;min-height:200px;max-height:50vh;border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px}.seat{cursor:pointer;border-radius:8px}.seat:hover{background:var(--tint)}.plan-form textarea,.plan-form input{width:100%;border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px;margin:6px 0}.plan-form textarea.json{font:12px/1.6 ui-monospace,monospace;min-height:200px;max-height:50vh}.plan-task{padding:12px 0;border-bottom:1px solid var(--line)}.plan-task:last-child{border-bottom:0}.taskForm textarea{border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px;margin:8px 0}#switch input{width:0;flex:1;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 9px}
+.wf-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:9px 0}.wf-grid label{color:var(--muted);font-size:12px;min-width:0}.wf-grid .wide{grid-column:1/-1}.wf-grid input,.wf-grid select{display:block;color:var(--ink);width:100%;padding:6px 9px;border-radius:7px;border:1px solid var(--line);background:var(--card);margin-top:3px}.wf-grid input:focus{outline:1px solid var(--accent)}#wf-editor[open]+#wf-description.muted{display:none}@media(max-width:560px){.wf-grid{grid-template-columns:1fr}}#flow{max-width:min(42vw,240px)}#wf-editor,#wf-description{margin-top:5px;font-size:13px}#origin{background:var(--tint);padding:6px 9px;border-radius:7px;margin-bottom:8px}#origin strong{color:var(--accent)}#setup{margin-bottom:6px}#setup summary{cursor:pointer;color:var(--accent)}#setup pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 monospace}#materials,#names{max-height:17vh;overflow:auto}#materials .row{align-items:flex-start;margin:5px 0}#materials .grow{min-width:0}#compose.drag{background:var(--tint);border-color:var(--accent)}#drop{color:var(--accent);padding:3px 6px}footer{max-height:62vh;overflow:auto;padding-top:10px;padding-bottom:16px}textarea{width:100%;resize:vertical;min-height:55px;max-height:23vh;background:none;border:0;padding:4px;display:block;margin-bottom:8px}#compose{padding:10px 13px}#compose:focus-within{border-color:var(--accent)}#notice{background:var(--tint);padding:8px 24px;overflow-wrap:anywhere}#notice:empty, [hidden]{display:none!important}.empty{padding:9vh 0 20px;max-width:580px;margin:auto}.empty p{color:var(--muted);margin:10px 0 25px}.empty button{display:block;margin:10px 0;text-align:left;padding:14px;width:100%;white-space:normal}input{accent-color:var(--accent)}.confirm{padding:10px;background:var(--tint);border-radius:8px;margin-bottom:10px}.plan{font-size:13px}#historyItem{width:100%;max-width:100%}#switch{display:flex;flex-direction:column;gap:6px}#switch .row{gap:6px}#switch button{padding:5px 8px}#access{display:flex;flex-direction:column;gap:5px;border:1px solid var(--line);border-radius:9px;padding:7px}#access.perm-workspace{border-color:var(--accent);background:var(--tint)}#access.perm-full{border-color:var(--warn);background:var(--warn-tint)}#access.perm-workspace #permission-note:not(.warn),#access.perm-full #permission-note:not(.warn){color:var(--ink)}#permission-note{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#permission{width:100%}.edit pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:30vh;overflow:auto;font:12px/1.6 ui-monospace,monospace;background:var(--rail);padding:8px;border-radius:6px;margin:6px 0}.members-link{width:100%}textarea.json{font:12px/1.6 ui-monospace,monospace;min-height:200px;max-height:50vh;border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px}.seat{cursor:pointer;border-radius:8px}.seat:hover{background:var(--tint)}.plan-form textarea,.plan-form input{width:100%;border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px;margin:6px 0}.plan-form textarea.json{font:12px/1.6 ui-monospace,monospace;min-height:200px;max-height:50vh}.plan-task{padding:12px 0;border-bottom:1px solid var(--line)}.plan-task:last-child{border-bottom:0}.taskForm textarea{border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px;margin:8px 0}.task-confirm{padding:10px;background:var(--tint);border-radius:8px;margin-top:8px}#switch input{width:0;flex:1;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 9px}
 article{overflow-wrap:anywhere;line-height:1.85}article h2,article h3{margin:22px 0 8px}article h3{font-size:16px}article p{margin:0 0 10px}article pre,.matrix{overflow:auto}article pre,article code{font:13px/1.6 ui-monospace,monospace;background:var(--rail);padding:3px 5px;border-radius:4px}article pre{padding:14px}article ul,article ol{padding-left:22px}article li{margin:5px 0}article li::marker{color:var(--accent)}article hr{border:0;border-top:1px solid var(--line);margin:24px 0}article blockquote{margin:10px 0;border-left:3px solid var(--accent);padding-left:12px;color:var(--muted)}article table{width:100%;border-collapse:collapse;font-size:13px}article th,article td{padding:7px 10px;text-align:left;border:1px solid var(--line);min-width:85px}article th{background:var(--rail)}
 @media(max-width:850px){#app{grid-template-columns:180px minmax(0,1fr)}aside{padding:14px 10px}#content,footer,header{padding:13px 15px}.stage{font-size:12px}.stages{gap:5px}.brand{font-size:15px}}
 @media(max-width:620px){#app{display:flex;flex-direction:column}main{flex:1}aside{padding:8px;display:block;border:0;flex:none}nav{display:flex;overflow:auto}nav button{justify-content:center;gap:4px;padding:5px}nav i,.brand,#roster,.sideBottom,nav small,#permission-note{display:none}#access{flex-direction:row;align-items:center;flex-wrap:wrap;margin-top:5px}#permission{width:auto;flex:1}.stages{margin:8px 0}#project{max-width:100%}#switch{margin-top:5px}}@media(max-width:620px){footer{max-height:55vh}footer:not(.open){padding-top:6px;padding-bottom:8px}footer:not(.open) #compose{display:flex;align-items:center;gap:8px;padding:6px 8px}footer:not(.open) #setup,footer:not(.open) #settings,footer:not(.open) #hint{display:none}footer:not(.open) textarea{flex:1 1 0;min-width:0;min-height:0;height:34px;max-height:34px;margin:0;resize:none;overflow:hidden}footer:not(.open) #compose>.row{flex:none;flex-wrap:nowrap}footer:not(.open) #actions{flex-wrap:nowrap;white-space:nowrap}}
@@ -64,7 +64,7 @@ const all=$<HTMLInputElement>('#all'),auto=$<HTMLInputElement>('#auto'),budget=$
 const phases:Record<string,string>={answer:'独立作答',review:'交叉审查',verify:'分歧复核',summary:'综合报告',done:'已完成',cancelled:'已取消'}
 const states:Record<string,string>={open:'待领取',working:'进行中',review:'待复核',done:'完成',blocked:'受阻',running:'执行中',draft:'待批准',planning:'规划中',cancelled:'取消'}
 const tabs=['研究','讨论','任务','计划','历史','成员']
-const taskOps:Record<string,string>={claim:'领取',release:'退回',submit:'提交',approve:'通过',reject:'需修改'}
+const taskOps:Record<string,string>={claim:'领取',release:'退回',submit:'提交',approve:'通过',reject:'需修改',reclaim:'收回',close:'关闭'}
 const access:Record<string,string>={read:'只读。切换为工作区读写后，原生 CLI 可直接修改项目并运行沙箱命令。',workspace:'原生 CLI 可直接修改项目。agy 自动运行沙箱内命令。文本接口仍需应用编辑。',full:'原生 CLI 可直接读写项目外文件。文本接口仍需应用编辑。'}
 const planStates:Record<string,string>={consulting:'咨询中',waiting:'上游受阻',draft:'待批准',planning:'拆分中',running:'执行中',blocked:'受阻',cancelled:'已停止',done:'已交付',pending:'待依赖',claimed:'已领取',working:'实现中',testing:'测试中',review:'审查中',approved:'已通过',integrated:'已集成'}
 const runners=['node','python','npm']
@@ -76,16 +76,18 @@ const drafts=new Map<string,string>()
 let room='',tab=0,board:Room|null=null,loading=false,epoch=0,report='',signature='',historyRound=''
 // Submitting evidence or asking for changes needs a note, typed under the task itself.
 let taskForm:{id:number,op:'submit'|'reject',text:string}|null=null
+let taskConfirm:{id:number,op:'reclaim'|'close'}|null=null
 // The plan form: the goal for a generated draft, a pasted or revised JSON plan, and the test runner.
-let planForm={goal:'',json:'',test:'node',editing:false}
+let planForm={goal:'',json:'',test:'node',editing:false,rawVersion:null as number|null,jsonEdited:false}
 let history:{round:string,question:string,source?:Source,phases:string[]}[]=[]
 const cache=new Map<string,{label:string,who:string,body:string}[]>()
 function el(parent:HTMLElement,tag:string,text='',cls=''){
  const e=document.createElement(tag);e.className=cls;e.textContent=text;parent.append(e);return e
 }
 const box=(p:HTMLElement,cls='')=>el(p,'div','',cls)
+const errorText=(e:unknown)=>e instanceof Error?e.message:String(e)
 function note(t=''){$('#notice').textContent=t}
-function guard(fn:()=>unknown){return ()=>Promise.resolve().then(fn).catch(e=>note(String(e)))}
+function guard(fn:()=>unknown){return ()=>Promise.resolve().then(fn).catch(e=>note(errorText(e)))}
 function btn(p:HTMLElement,title:string,fn:()=>unknown,cls=''){
  const b=el(p,'button',title,cls) as HTMLButtonElement;b.onclick=guard(fn);return b
 }
@@ -194,9 +196,9 @@ function resetSetup(){
  $<HTMLDetailsElement>('#choices').open=false
  $('#materials').replaceChildren()
 }
-// At 620px and below the composer folds to one line until it has focus, a draft or materials.
+// At 620px and below the composer folds to one line until it has focus, a draft, materials, a continuation or a workflow.
 const foot=$('footer')
-function fit(){foot.classList.toggle('open',foot.contains(document.activeElement)||!!area.value||materials.length>0)}
+function fit(){foot.classList.toggle('open',foot.contains(document.activeElement)||!!area.value||materials.length>0||tab===0&&(!!continuation||!!flow.value))}
 function renderFiles(){fit()
  const list=$('#materials')
  list.replaceChildren()
@@ -235,7 +237,7 @@ async function addFiles(files:File[]){
            materials=next
          }
        }
-     }catch(e){errors.push(file.name+' · '+String(e))}
+     }catch(e){errors.push(file.name+' · '+errorText(e))}
    }
  }finally{
    if(token===epoch){reading=false;renderFiles();rerender();note(errors.join(' / '))}
@@ -275,7 +277,7 @@ async function list(preferred?:string){
 }
 async function change(id:string){
  if(loading){picker.value=room;return}
- drafts.set(room+':'+tab,area.value);room=id;epoch++;taskForm=null;resetMembers();planForm={goal:'',json:'',test:'node',editing:false};resetSetup();renderFiles();board=null;history=[];report='';signature='';historyRound='';tab=0;cache.clear()
+ drafts.set(room+':'+tab,area.value);room=id;epoch++;taskForm=null;taskConfirm=null;resetMembers();planForm={goal:'',json:'',test:'node',editing:false,rawVersion:null,jsonEdited:false};resetSetup();renderFiles();board=null;history=[];report='';signature='';historyRound='';tab=0;cache.clear()
  area.value=drafts.get(room+':0')??'';all.checked=false;$('.confirm').hidden=true
  content.replaceChildren();$('#roster').replaceChildren();$('footer').hidden=true;note('正在读取圆桌…');showFlows([])
  const token=epoch
@@ -303,7 +305,7 @@ async function fetchBoard(action='',member='',op='read',body='',round=board?.stu
    if(action||op!=='read'||$('#notice').textContent==='正在读取圆桌…')note()
    paint()
    return true
- }catch(e){note(String(e));return false}finally{loading=false}
+ }catch(e){note(errorText(e));return false}finally{loading=false}
 }
 function post(op:string){
  const body=area.value.trim()
@@ -405,12 +407,19 @@ function planView(d:Room,study:boolean){
  }
  if(study&&!busy){el(content,'p','独立研究结束后可生成或修订计划。','muted');return}
  if(x?.error)el(content,'p',x.error,'warn copy')
+ if(x?.status==='blocked'&&x.raw)el(content,'p','架构师草案未通过校验，可修订后提交','muted copy')
  if(busy){
    el(content,'p',x?.status==='planning'?'架构师正在拆分任务，完成后生成待批准的草案。':'计划执行中，可随时停止。已完成的任务保留在运行目录。','muted')
    btn(content,'停止执行',()=>confirmAction('停止当前计划？已发出的请求可能继续运行。',()=>planCommand(d,'plan-stop')),'warn').disabled=!d.online
  }
  const people=(d.peers??[]).filter(p=>!p.paused).length
  if(!busy&&(planForm.editing||!s)){
+   const rawVer=x?.version??-1
+   const prefill=x?.status==='blocked'&&!!x.raw&&planForm.rawVersion!==rawVer
+   if(prefill){
+     planForm.rawVersion=rawVer
+     if(!planForm.jsonEdited)planForm.json=x.raw!
+   }
    const form=el(content,'section','','box plan-form')
    const repo=d.project?.path||s?.repo||''
    el(form,'div',repo+' · 执行需要干净的 Git 仓库和可运行的测试','muted copy')
@@ -423,17 +432,17 @@ function planView(d:Room,study:boolean){
    goal.placeholder='计划目标。留空则使用最近一轮研究的题目，草案会参考已完成研究的综合报告。'
    goal.oninput=()=>{planForm.goal=goal.value}
    const actions=box(form,'row wrap')
-   btn(actions,'生成草案',()=>planCommand(d,'plan-generate').then(ok=>{if(ok){planForm.editing=false;rerender()}}),'primary').disabled=!d.online||people<2||!repo
+   btn(actions,'生成草案',()=>planCommand(d,'plan-generate').then(ok=>{if(ok){planForm={...planForm,editing:false,json:'',jsonEdited:false};rerender()}}),'primary').disabled=!d.online||people<2||!repo
    if(planForm.editing&&s)btn(actions,'取消修订',()=>{planForm.editing=false;rerender()},'line')
    const paste=el(form,'details') as HTMLDetailsElement
-   paste.open=!!planForm.json
+   paste.open=!!planForm.json||prefill
    el(paste,'summary','粘贴或修订计划 JSON')
    const json=el(paste,'textarea','','json') as HTMLTextAreaElement
    json.id='plan-json';json.spellcheck=false;json.value=planForm.json
-   json.oninput=()=>{planForm.json=json.value}
+   json.oninput=()=>{planForm.json=json.value;planForm.jsonEdited=true}
    btn(paste,'校验并保存为新版本',()=>{
      if(!planForm.json.trim())throw Error('请先粘贴计划 JSON')
-     return planCommand(d,'plan-draft').then(ok=>{if(ok){planForm={...planForm,json:'',editing:false};rerender()}})
+     return planCommand(d,'plan-draft').then(ok=>{if(ok){planForm={...planForm,json:'',editing:false,jsonEdited:false};rerender()}})
    },'primary').disabled=!d.online||people<2||!repo
  }
  if(!s||planForm.editing&&!busy)return
@@ -479,7 +488,7 @@ function planView(d:Room,study:boolean){
  if(!busy)btn(content,'修订计划',()=>revise(s),'line')
 }
 function revise(spec:NonNullable<NonNullable<Room['plan']>['spec']>,proposal?:unknown){
- planForm={...planForm,editing:true,json:JSON.stringify(proposal??spec.plan,null,2),test:spec.command[0]==='python3'?'python':spec.command[0]==='npm'?'npm':'node'}
+ planForm={...planForm,editing:true,json:JSON.stringify(proposal??spec.plan,null,2),test:spec.command[0]==='python3'?'python':spec.command[0]==='npm'?'npm':'node',jsonEdited:false}
  rerender()
 }
 const kit={el,box,btn,confirm:confirmAction,rerender:()=>rerender(),note,command:(action:string,member='',extra:Record<string,unknown>={})=>command(action,'read','',extra,member)}
@@ -494,9 +503,14 @@ function tasksView(d:Room,blocked:boolean){
      const result=el(r,'div',t.result,'copy')
      if(t.resultDetail)fullText(r,result,t.resultDetail)
    }
-   const ops=blocked?[]:t.state==='open'?['claim']:t.state==='working'&&t.owner===USER?['submit','release']:t.state==='review'&&t.owner!==USER?['approve','reject']:[]
-   // A form whose action no longer applies, such as after the task moved on, is not shown.
+   const ops=blocked?[]:[
+     ...(t.state==='open'?['claim']:t.state==='working'&&t.owner===USER?['submit','release']:t.state==='review'&&t.owner!==USER?['approve','reject']:[]),
+     ...((t.state==='working'&&t.owner!==USER)||t.state==='review'?['reclaim']:[]),
+     ...(t.state!=='done'?['close']:[])
+   ]
+   // A form or confirmation whose action no longer applies, such as after the task moved on, is not shown.
    const form=taskForm?.id===t.id&&ops.includes(taskForm.op)?taskForm:null
+   const confirm=!form&&taskConfirm?.id===t.id&&ops.includes(taskConfirm.op)?taskConfirm:null
    if(form){
      const box_=box(r,'taskForm')
      const input=el(box_,'textarea','') as HTMLTextAreaElement
@@ -509,10 +523,19 @@ function tasksView(d:Room,blocked:boolean){
        if(await command('',form.op,form.text.trim(),{id:t.id})){taskForm=null;rerender()}
      },'primary')
      btn(row,'取消',()=>{taskForm=null;rerender()},'line')
+   }else if(confirm){
+     const box_=box(r,'task-confirm')
+     el(box_,'div',confirm.op==='reclaim'?'确认收回任务 #'+t.id+'？任务将恢复为待领取，原负责人不再拥有此任务。':'确认关闭任务 #'+t.id+'？关闭后任务标记为已完成。','copy')
+     const row=box(box_,'row wrap')
+     btn(row,'确认',async()=>{
+       if(await command('',confirm.op,'',{id:t.id})){taskConfirm=null;rerender()}
+     },'primary')
+     btn(row,'取消',()=>{taskConfirm=null;rerender()},'line')
    }else if(ops.length){
      const row=box(r,'row wrap')
      for(const op of ops)btn(row,taskOps[op],()=>{
-       if(op==='submit'||op==='reject'){taskForm={id:t.id,op,text:''};rerender();$('#task-note').focus();return}
+       if(op==='submit'||op==='reject'){taskConfirm=null;taskForm={id:t.id,op,text:''};rerender();$('#task-note').focus();return}
+       if(op==='reclaim'||op==='close'){taskForm=null;taskConfirm={id:t.id,op};rerender();return}
        return command('',op,'',{id:t.id})
      },op==='approve'||op==='claim'?'primary':'line')
    }
@@ -768,7 +791,7 @@ function paint(){
    if(!d.events.length)el(content,'p','还没有讨论。','muted')
    for(const e of [...d.events].reverse()){
      const row=box(content,'divider'),h=box(row,'row spread')
-     el(h,'strong',e.who+'  ·  '+(phases[e.op]||({say:'发言',task:'任务',question:'题目'} as Record<string,string>)[e.op]||e.op))
+     el(h,'strong',e.who+'  ·  '+(phases[e.op]||({say:'发言',task:'任务',question:'题目',close:'关闭'} as Record<string,string>)[e.op]||e.op))
      el(h,'small',e.at+' UTC')
      const body=el(row,'div',e.body,'copy')
      if(e.detail)fullText(row,body,e.detail)

@@ -18,7 +18,7 @@ function migrateTemplates(){
 }
 const phases:Record<string,string>={answer:'独立作答',review:'交叉审查',verify:'分歧复核',summary:'综合结论',done:'已完成',cancelled:'已取消'}
 const plans:Record<string,string>={draft:'待批准',planning:'拆分中',running:'执行中',blocked:'受阻',cancelled:'已停止',done:'已交付'}
-const ops:Record<string,string>={say:'发言',task:'新任务',claim:'领取',release:'退回',submit:'提交',approve:'通过',reject:'需修改',question:'研究题目',answer:'独立作答',review:'交叉审查',verify:'分歧复核',summary:'综合结论'}
+const ops:Record<string,string>={say:'发言',task:'新任务',claim:'领取',release:'退回',submit:'提交',approve:'通过',reject:'需修改',close:'关闭',question:'研究题目',answer:'独立作答',review:'交叉审查',verify:'分歧复核',summary:'综合结论'}
 const access:Record<string,string>={read:'只读',workspace:'工作区读写',full:'完全访问'}
 const short=(v:string,n:number)=>v.length>n?v.slice(0,n)+'…':v
 
