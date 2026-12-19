@@ -109,6 +109,23 @@ async function check(){
        }
      }
    }
+    // At 620px and below the composer folds to one line; focus, a draft or materials open it.
+    await page.setViewportSize({width:375,height:620})
+    await page.evaluate(()=>{document.querySelector('#notice').textContent='';document.activeElement?.blur?.()})
+    await page.waitForFunction(()=>!document.querySelector('footer').classList.contains('open'))
+    assert.equal(await page.locator('#budget').isVisible(),false)
+    assert.ok(await page.evaluate(()=>document.querySelector('.scroll').clientHeight>=innerHeight*0.5))
+    await page.locator('textarea').focus()
+    await page.locator('#budget').waitFor({state:'visible'})
+    assert.ok(await page.evaluate(()=>document.querySelector('footer').getBoundingClientRect().height<=innerHeight*0.55+1))
+    assert.ok(await page.evaluate(()=>document.querySelector('.scroll').clientHeight>0))
+    await page.locator('textarea').fill('一份草稿')
+    await page.evaluate(()=>document.querySelector('textarea').blur())
+    await page.waitForTimeout(100)
+    assert.equal(await page.locator('#budget').isVisible(),true)
+    await page.locator('textarea').fill('')
+    await page.evaluate(()=>document.querySelector('textarea').blur())
+    await page.locator('#budget').waitFor({state:'hidden'})
    // Approvals and task actions live on the main page, not only in the sidebar.
    await page.setViewportSize({width:1280,height:800})
    const last=()=>page.evaluate(()=>window.calls.at(-1))
