@@ -2,10 +2,48 @@ import {inWorkspace} from './runtime.mjs'
 import {forStage} from './effort.mjs'
 import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
+import {execFile} from 'node:child_process'
 import {mkdirSync,writeFileSync,renameSync} from 'node:fs'
 import {build,normalize,commandFor,digest,snapshot,dispatch} from './build.mjs'
 import {root} from './bus.mjs'
 const key=room=>'plan/'+room
+const inHead=(repo,path,signal)=>new Promise((ok,fail)=>execFile('git',['cat-file','-e','HEAD:'+path.replaceAll('\\','/')],{cwd:repo,windowsHide:true,...(signal?{signal}:{})},err=>{
+ if(!err)ok(true)
+ else if(!signal?.aborted&&typeof err.code==='number')ok(false)
+ else fail(err)
+}))
+async function checkInputs(repo,tasks,signal){
+ const byId=new Map(tasks.map(t=>[t.id,t])),need=new Set(),perTask=[]
+ for(const t of tasks){
+   const seen=new Set(),made=new Set(),stack=[...t.deps]
+   while(stack.length){
+     const id=stack.pop()
+     if(seen.has(id))continue
+     seen.add(id)
+     const dep=byId.get(id)
+     if(!dep)continue
+     for(const f of dep.files)made.add(f)
+     stack.push(...dep.deps)
+   }
+   const check=[...new Set(t.inputs)].filter(p=>!made.has(p))
+   for(const p of check)need.add(p)
+   if(check.length)perTask.push([t.id,check])
+ }
+ if(!need.size)return
+ const list=[...need],exists=new Map()
+ let idx=0
+ await Promise.all(Array.from({length:Math.min(8,list.length)},async()=>{
+   while(idx<list.length){
+     const p=list[idx++]
+     exists.set(p,await inHead(repo,p,signal))
+   }
+ }))
+ const missing=perTask.flatMap(([id,check])=>{
+   const bad=check.filter(p=>!exists.get(p))
+   return bad.length?[`${id} 的输入文件不存在：${bad.join('、')}`]:[]
+ })
+ if(missing.length)throw Error(missing.join('；'))
+}
 const clipBytes=(text,max=64*1024)=>{
  if(Buffer.byteLength(text)<=max)return text
  let lo=0,hi=text.length
@@ -72,11 +110,14 @@ export function planner(storage,options={}){
    const source=await snapshot(input.repo)
    const command=commandFor(input.test)
    const x={room,version:version+1,status:'planning'}
-   const finish=raw=>{
-     x.spec={...source,command,people,plan:normalize(raw,people)}
+   const finish=async(raw,signal)=>{
+     const plan=normalize(raw,people)
+     await checkInputs(source.repo,plan.tasks,signal)
+     signal?.throwIfAborted()
+     x.spec={...source,command,people,plan}
      x.hash=digest(x.spec);x.status='draft';save(x)
    }
-   if(action==='plan-draft')finish(JSON.parse(input.json))
+   if(action==='plan-draft')await finish(JSON.parse(input.json))
    else{
      const summary=study?.phase==='done'?Object.values(study.public.summary)[0]:''
      const goal=input.goal?.trim()||study?.question
@@ -85,7 +126,8 @@ export function planner(storage,options={}){
        const lead=people.find(p=>p.role==='architect')??people[0]
        const raw=await inWorkspace(lead,access?.root===input.repo?access:null,'把执行所需的只读文件逐个列入 inputs。根据 roster 的角色专长分工，优先把实现交给工程师，实验设计与测试交给实验分析员。把目标拆分为可独立测试的小任务。返回 {"goal":"目标","constraints":"约束","coordinator":"","tasks":[{"id":"T1","title":"描述","acceptance":"验收标准","deps":[],"inputs":[],"files":["可写的具体文件路径"],"owner":""}]}。coordinator 和 owner 留空表示自主认领，或填成员名。共享读写必须串行。',{op:'plan',goal,summary,command,roster:people.map(({who,role})=>({who,role})),people:people.map(p=>p.who)},(rules,data,workspace,permission)=>ask(forStage(lead,'plan'),rules,data,signal,workspace,permission))
        signal.throwIfAborted()
-       try{finish(raw)}catch(e){
+       try{await finish(raw,signal)}catch(e){
+         if(signal.aborted)return
          x.status='blocked'
          x.error=(e?.message??String(e)).slice(-1500)
          const text=JSON.stringify(raw,null,2)
