@@ -1,6 +1,6 @@
 import {realpathSync,lstatSync,openSync,closeSync,constants,fstatSync,readSync,readdirSync} from 'node:fs'
 import {join,isAbsolute} from 'node:path'
-import {reservedName,splitRoot} from './platform.mjs'
+import {reservedName,sameFile,splitRoot} from './platform.mjs'
 
 const denied=/^(?:node_modules|vendor|__pycache__|venv|target|dist|build|coverage|id_(rsa|ed25519|ecdsa|dsa).*|.*\.(pem|key|p12|pfx|keystore|env|sqlite3?|db)|(?:credentials?|secrets?|passwords?|tokens?|private[-_]?key)(?:\..*)?)$/i
 export function valid(s){
@@ -29,7 +29,7 @@ function page(root,{path,line=1},query){
  const fd=openSync(file,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK)
  try{
    const now=fstatSync(fd)
-   if(now.ino!==stat.ino||now.dev!==stat.dev||now.size!==stat.size||now.nlink!==1||locate(root,path)!==file)throw Error()
+   if(!sameFile(now,stat)||now.size!==stat.size||now.nlink!==1||locate(root,path)!==file)throw Error()
    const buf=Buffer.alloc(stat.size)
    if(readSync(fd,buf)!==buf.length)throw Error()
    let text

@@ -63,5 +63,5 @@ try{
 }finally{
  clearInterval(timer)
  if(b.online())await request({...read,action:'service-stop'})
- await worker.deactivate();b.db.close();rmSync(dir,{recursive:true,force:true})
+ await worker.deactivate();b.db.close();rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:200})
 }

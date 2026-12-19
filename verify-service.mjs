@@ -12,7 +12,9 @@ const {bus}=await import('./src/bus.mjs')
 const b=bus()
 const wait=async fn=>{for(let i=0;i<110;i++){if(await fn())return;await delay(100)}throw Error('timeout')}
 const request=(room,action='',op='read',body='')=>b.send({room,member:'claude',action,op,body})
-fakeCli(dir,'claude',`let data=''
+fakeCli(dir,'claude',`// Pipes are asynchronous on macOS: exit only after the reply is flushed.
+const out=s=>new Promise(()=>process.stdout.write(s+'\\n',()=>process.exit(0)))
+let data=''
 for await (const chunk of process.stdin)data+=chunk
 const x=JSON.parse(data)
 const {readFileSync,existsSync}=await import('node:fs')
@@ -25,7 +27,7 @@ if(x.op==='implement'||x.op==='review'){
  if(process.argv[process.argv.indexOf('--permission-mode')+1]!== (x.op==='implement'?'acceptEdits':'plan'))process.exit(8)
  if(existsSync('marker.txt')||readFileSync('reference.bin')[1]!==255)process.exit(7)
 }
-if(x.room==='two'){console.log(JSON.stringify({op:'say',body:readFileSync('marker.txt','utf8').repeat(900),note:'read'}));process.exit(0)}
+if(x.room==='two'){return out(JSON.stringify({op:'say',body:readFileSync('marker.txt','utf8').repeat(900),note:'read'}))}
 if(process.argv.includes('--effort')){
  const actual=process.argv[process.argv.indexOf('--effort')+1]
  const expected=x.op==='implement'||x.review?'medium':x.op||x.question?'high':'low'
@@ -33,11 +35,11 @@ if(process.argv.includes('--effort')){
 }
 if(x.op==='plan'){
  if(x.summary!=='synthesis')process.exit(2)
- console.log(JSON.stringify({goal:'double',tasks:[{id:'T1',owner:'claude',inputs:['reference.bin'],files:['double.mjs'],acceptance:'double 3',title:'double a number'}]}));process.exit(0)
+ return out(JSON.stringify({goal:'double',tasks:[{id:'T1',owner:'claude',inputs:['reference.bin'],files:['double.mjs'],acceptance:'double 3',title:'double a number'}]}))
 }
-if(x.op==='review'){console.log(JSON.stringify({approved:true,reason:process.argv.slice(-4).join(' ')}));process.exit(0)}
-if(x.op==='implement'){console.log(JSON.stringify({files:[{path:'double.mjs',content:'export default n=>2*n'}]}));process.exit(0)}
-if(x.question){console.log('preamble <roundtable-final>'+(x.review?'synthesis':x.answer?'peer review [OK]':'independent draft')+'</roundtable-final>');process.exit(0)}
+if(x.op==='review'){return out(JSON.stringify({approved:true,reason:process.argv.slice(-4).join(' ')}))}
+if(x.op==='implement'){return out(JSON.stringify({files:[{path:'double.mjs',content:'export default n=>2*n'}]}))}
+if(x.question){return out('preamble <roundtable-final>'+(x.review?'synthesis':x.answer?'peer review [OK]':'independent draft')+'</roundtable-final>')}
 console.log(JSON.stringify({op:'say',body:'memory-'+x.notes.length,note:x.room+'-saved'}))
 `)
 fakeCli(dir,'codex',`let input=''

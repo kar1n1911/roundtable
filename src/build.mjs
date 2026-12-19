@@ -9,7 +9,7 @@ import {join,dirname,isAbsolute} from 'node:path'
 import {randomUUID,createHash} from 'node:crypto'
 import {nativeCLI,researchCall,parseReply} from './runtime.mjs'
 import {chat} from './orca-chat.mjs'
-import {isWindows,reservedName,resolveCommand,searchPath,systemEnv} from './platform.mjs'
+import {isWindows,reservedName,resolveCommand,samePath,searchPath,systemEnv} from './platform.mjs'
 const exec=promisify(execFile)
 const check=(x,msg)=>{if(!x)throw Error(msg)}
 const env={...systemEnv(),HOME:process.env.HOME??homedir(),PATH:searchPath(),LANG:'en_US.UTF-8',CI:'true',GIT_TERMINAL_PROMPT:'0',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null'}
@@ -55,7 +55,7 @@ export function normalize(raw,people){
 export async function snapshot(repo){
  check(typeof repo==='string'&&isAbsolute(repo),'填写本机 Git 仓库绝对路径')
  repo=realpathSync(repo)
- check(realpathSync(await git(repo,'rev-parse','--show-toplevel'))===repo,'请填写 Git 根目录')
+ check(samePath(await git(repo,'rev-parse','--show-toplevel'),repo),'请填写 Git 根目录')
  check(!(await git(repo,'status','--porcelain','--untracked-files=normal')),'仓库有未提交内容，请先提交或选用干净的仓库')
  return {repo,base:await git(repo,'rev-parse','HEAD')}
 }
