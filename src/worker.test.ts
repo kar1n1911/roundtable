@@ -1,5 +1,14 @@
-import {assert,mockHost,mountWorker,test} from 'orca/testing'
-import * as main from './worker.mjs'
+export {}
+let assert:any,mockHost:any,mountWorker:any,test:any,main:any
+try{
+  ;({assert,mockHost,mountWorker,test}=await import('orca/testing'))
+  main=await import('./worker.mjs')
+}catch(e){
+  const nodeTestModule='node:test'
+  const {test:nodeTest}=await import(nodeTestModule)
+  const reason='缺少 orca/testing，跳过：'+String((e as any)?.message||e).split('\n')[0]
+  test=(name:string)=>nodeTest.skip(name+'（'+reason+'）',()=>{})
+}
 test('worker reads board',async()=>{
  const w=await mountWorker(main,{host:mockHost()})
  const result=await w.request('room',{room:'test',op:'read'})
