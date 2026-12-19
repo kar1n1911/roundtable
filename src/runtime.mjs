@@ -88,17 +88,29 @@ async function runCLI(p,system,input,signal,workspace,permission){
    }
  }finally{if(scratch)rmSync(scratch,{recursive:true,force:true})}
 }
+// Protocol errors are formatting mistakes by the member. The scheduler retries them once in the same turn.
+function protocolError(message){return Object.assign(Error(message),{protocol:true})}
+export function correctionHint(reason){
+ return ' 上一条回复不合规（'+String(reason||'').slice(0,140)+'）。这次只返回一个 JSON 对象，不要附加其他文字或 Markdown 围栏，例如 {"op":"say","body":"新增观点"}。任务操作的编号字段必须写 "id"，例如 {"op":"claim","id":7}，不要写 "task"。say、task、submit、reject 必须带非空文本 body。上一次调用中已完成的文件改动或命令不要重复执行，先核对工作区现状，只重新给出最终 JSON。'
+}
 export function parseReply(raw){
  const text=raw?.trim().replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\s*\x60{3}$/,'').trim()
- if(!text)throw Error('成员没有返回有效内容，请点击继续重试')
- try{return JSON.parse(text)}catch{throw Error('成员回复不完整或未遵守 JSON 协议，请点击继续重试')}
+ if(!text)throw protocolError('成员没有返回有效内容，请点击继续重试')
+ try{return JSON.parse(text)}catch{throw protocolError('成员回复不完整或未遵守 JSON 协议，请点击继续重试')}
 }
 export function parseAction(raw,grant){
  const a=parseReply(raw)
- if(a?.op==='edit'&&grant&&grant.mode!=='read')return {...a,grant}
- if(!['pass','say','task','claim','release','submit','approve','reject'].includes(a?.op))throw Error('不支持的动作')
- if(!['pass','say','task'].includes(a.op)&&!Number.isSafeInteger(a.id))throw Error('缺少任务编号')
- return {op:a.op,body:a.body??'',id:a.id??0,note:typeof a.note==='string'?a.note.trim().slice(0,480):''}
+ if(a?.op==='edit'&&grant&&grant.mode!=='read'){
+    if(typeof a.path!=='string'||!a.path.trim()||typeof a.before!=='string'||typeof a.after!=='string')throw protocolError('edit 缺少字段，path 必须是非空文本，before 和 after 必须是文本')
+    return {...a,grant}
+  }
+ if(!['pass','say','task','claim','release','submit','approve','reject'].includes(a?.op))throw protocolError('不支持的动作')
+ // Members copy the board event's "task" field. Accept it when "id" is absent.
+ const id=!['pass','say','task'].includes(a.op)&&a.id==null&&Number.isSafeInteger(a.task)?a.task:a.id
+ if(!['pass','say','task'].includes(a.op)&&!Number.isSafeInteger(id))throw protocolError('缺少任务编号')
+ if(a.body!=null&&typeof a.body!=='string')throw protocolError('body 必须是文本')
+ if(['say','task','submit','reject'].includes(a.op)&&!a.body?.trim())throw protocolError('缺少内容，body 必须是非空文本')
+ return {op:a.op,body:a.body??'',id:id??0,note:typeof a.note==='string'?a.note.trim().slice(0,480):''}
 }
 export function researchCall(p,system,input,signal,workspace,permission){
  if(p.runtime==='local')return localReply(p,system,input,signal)
@@ -134,7 +146,7 @@ export function discussionData(p,board){
 }
 export async function execute(p,board,signal){
  const editable=board.access&&board.access.mode!=='read'
- const system=instructions(p,!!board.access&&nativeCLI(p))+(editable&&nativeCLI(p)?' 如用户明确要求直接改文件，使用原生工具并以 say 报告实际结果，不返回 edit 提案。':editable?' 用户明确要求修改时，可将最终动作改为 {"op":"edit","path":"相对路径","before":"唯一原文","after":"替换文本"}。新建文件 before 为空。每次一处，等待用户应用，禁止声称已写入。'+(board.access.mode==='full'?'允许使用工作区外绝对路径。':''):'')
+ const system=instructions(p,!!board.access&&nativeCLI(p))+(board.correction?correctionHint(board.correction):'')+(editable&&nativeCLI(p)?' 如用户明确要求直接改文件，使用原生工具并以 say 报告实际结果，不返回 edit 提案。':editable?' 用户明确要求修改时，可将最终动作改为 {"op":"edit","path":"相对路径","before":"唯一原文","after":"替换文本"}。新建文件 before 为空。每次一处，等待用户应用，禁止声称已写入。'+(board.access.mode==='full'?'允许使用工作区外绝对路径。':''):'')
  const data=discussionData(p,board)
  const raw=await inWorkspace(p,board.access,system,data,(rules,payload,workspace,permission)=>{
    const input=JSON.stringify(payload)
