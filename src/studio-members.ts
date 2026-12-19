@@ -106,7 +106,7 @@ function select(parent:HTMLElement,label:string,id:string,value:string,options:{
  s.id=id;s.disabled=disabled
  for(const o of options)s.add(new Option(o.label,o.value))
  s.value=value
- s.onchange=()=>Promise.resolve().then(()=>change(s.value)).catch(e=>kit.note(String(e)))
+ s.onchange=()=>Promise.resolve().then(()=>change(s.value)).catch(e=>kit.note(e instanceof Error?e.message:String(e)))
  field(parent,label,cls).append(s)
  return s
 }
@@ -228,7 +228,7 @@ async function teamFile(action:'open'|'save'){
    const result=await bridge.request('team-file',{action,json:action==='save'?stringify(parseTeam(team.text)):''},{timeoutMs:115000})
    if(result.json)fill(result.json)
    if(result.path)team.notice='已保存到 '+result.path
- }catch(e){team.notice=String(e)}
+ }catch(e){team.notice=e instanceof Error?e.message:String(e)}
  finally{team.pending=false;kit.rerender()}
 }
 async function storeTemplates(next:Saved[]){
