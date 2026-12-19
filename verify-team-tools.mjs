@@ -1,25 +1,26 @@
 import assert from 'node:assert/strict'
 import {mkdtempSync,writeFileSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {basename,delimiter,join} from 'node:path'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {setTimeout as delay} from 'node:timers/promises'
+import {fakeCli} from './tests/fixtures.mjs'
 
 const dir=mkdtempSync(join(tmpdir(),'rt-mcp-'))
-process.env.HOME=dir
-process.env.PATH=dir+':'+process.env.PATH
+process.env.HOME=dir;process.env.USERPROFILE=dir
+process.env.PATH=dir+delimiter+process.env.PATH
 const {bus}=await import('./src/bus.mjs')
 const b=bus(),room='test'
-writeFileSync(join(dir,'claude'),`#!/usr/bin/env node
-let data=''
+fakeCli(dir,'claude',`let data=''
 for await(const chunk of process.stdin)data+=chunk
 const x=JSON.parse(data)
 if(x.question){
- await new Promise(resolve=>setTimeout(resolve,300))
+ // The 'second' study is cancelled mid-flight, so it must outlast slow CI machines.
+ await new Promise(resolve=>setTimeout(resolve,JSON.stringify(x.question).includes('second')?20000:300))
  console.log('preamble <roundtable-final>'+(x.review?'complete summary':x.answer?'correct [OK]':'hidden draft')+'</roundtable-final>')
 }else console.log(JSON.stringify(x.events.at(-1)?.who==='Tester'?{op:'say',body:'reply'}:{op:'pass'}))
-`,{mode:0o700})
+`)
 async function rpc(name,args={},fail=false){
  const request={id:1,jsonrpc:'2.0',method:name?'tools/call':'tools/list',params:{name,arguments:args}}
  const child=promisify(execFile)(process.execPath,['mcp.mjs'],{timeout:10000})
@@ -61,7 +62,7 @@ try{
  assert.equal(result.summary,'complete summary')
  await b.send({room,op:'read',action:'pause',member:'two'})
  b.set('project/'+room,{path:dir})
- const project=dir.split('/').at(-1)
+ const project=basename(dir)
  await rpc('run_team',{project,body:'test',budget:1},true)
  const fresh=await rpc('run_team',{project,body:'second',all:true,budget:32})
  assert.equal(fresh.members.length,2)

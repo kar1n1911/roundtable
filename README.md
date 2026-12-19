@@ -1,4 +1,4 @@
-# Roundtable 1.1.0 · macOS / Orca
+# Roundtable 1.2.0 · Orca · macOS / Linux / Windows
 
 **让多个模型独立作答、匿名互审，汇总证据与分歧。从任一公开阶段继续追问、设计实验或修订报告。**
 
@@ -52,7 +52,7 @@
 
 在研究输入区点「添加或拖入材料」，或将文件拖到输入框。展开文件名可以预览将参与研究的文字，也可单独移除。点「本轮成员」选择至少两席，未勾选的席位不参加本轮，普通讨论的启用状态不变。选择暂停成员需先勾选「包含暂停席位」，确认后所选暂停成员会持续启用。切换房间、重载页面或成功发起时清空材料草稿。复用题目不会自动附带材料。
 
-- 支持 UTF-8 源码、Markdown、CSV、JSON 等文本，Word 使用 macOS textutil，PDF 使用 Homebrew Poppler 的 pdftotext。仅提取文字，不做 OCR，不保留图片或版式。PDF 无法读取时可先安装 `brew install poppler`。
+- 支持 UTF-8 源码、Markdown、CSV、JSON 等文本。.docx 由插件内置解析，各系统通用；旧版 .doc 只在 macOS 上通过 textutil 读取。PDF 使用 Poppler 的 pdftotext，需在 PATH 中（macOS `brew install poppler`，Debian/Ubuntu `apt install poppler-utils`，Windows 可用 Scoop 或 Chocolatey 安装 poppler）。仅提取文字，不做 OCR，不保留图片或版式。
 - 最多 6 份，每份原文件不超过 6 MiB，超过 16000 个 Unicode 字符时取前 9600 和后 6400 个字符。导入列表 JSON 合计不超过 192 KiB。各阶段还会按预算再次节选。
 - 提取在本机进行。确认发起后，所选席位的模型提供商可能收到材料文字。为支持断点恢复，调度器在本地保存本轮材料，结束或取消时从研究状态移除正文。文件名、房间公开报告及讨论可能保留相关信息。不要添加密钥或未经授权的材料。选席不改变项目访问权限或房间报告的可见范围。
 
@@ -131,7 +131,14 @@
 
 ## 本机安装
 
-**从 Orca 市场安装**　使用 macOS、Orca 1.4.276 及以上版本和 Node.js 22.13 及以上版本。插件会在 Homebrew、/usr/local/bin 和 PATH 中寻找 Node。安装后在「圆桌」侧栏配置并登录模型，打开主页面，启动后台。市场版包含圆桌界面和 Orca 会话内的 MCP 团队工具。MCP 通过 `/bin/sh` 启动器读取 Orca 数据目录中 `plugins/kar1n1911.roundtable/current` 指向的已安装版本，再按同样顺序寻找 Node，因此清单不含本机路径。Orca 审批时会显示这条启动命令，更新后需重新批准。批准后新建 Orca 会话才能看到工具。不要与开发版同时启用。
+**从 Orca 市场安装**　使用 macOS、Linux 或 Windows 上的 Orca 1.4.276 及以上版本，以及 Node.js 22.13 及以上版本。插件先在各系统的常见安装位置寻找 Node（macOS 为 Homebrew 和 /usr/local/bin，Linux 为 /usr/local/bin 和 /usr/bin，Windows 为 Program Files\nodejs），再查 PATH。安装后在「圆桌」侧栏配置并登录模型，打开主页面，启动后台。市场版包含圆桌界面和 Orca 会话内的 MCP 团队工具。MCP 由 PATH 上的 `node` 运行一段内联启动脚本，读取 Orca 数据目录（`ORCA_USER_DATA_PATH`，缺省为各系统的 Orca 用户数据目录）中 `plugins/kar1n1911.roundtable/current` 指向的已安装版本。PATH 上的 Node 低于 22.13 时，macOS 和 Linux 会改用常见安装位置的新版本。清单因此不含本机路径。Orca 审批时会显示这条启动命令，更新后需重新批准。批准后新建 Orca 会话才能看到工具。不要与开发版同时启用。
+
+**系统支持**　macOS 是主要平台，已用真实模型实测。Linux 和 Windows 使用同一套代码，系统差异集中在 `src/platform.mjs`。
+
+- 各家 CLI 通过 PATH 查找，不经过 shell。Windows 上，如果 claude、codex 或 agy 是 npm 生成的 `.cmd` 包装，插件直接用 Node 运行它转发的脚本，模型文本不会经过 cmd.exe；无法识别的批处理脚本会被拒绝。Orca 的 `orca.cmd` 也按同样方式改为直接启动。
+- Windows 命令行最多约 32000 字符。agy 的完整提示词经命令行传入，输入过大时会提示降低预算。成员提交的路径在 Windows 上不能使用 CON、NUL、COM1 等设备名，也不能以点或空格结尾。
+- 选择目录及导入、另存团队 JSON：macOS 用系统对话框，Windows 用 PowerShell 对话框，Linux 需要 zenity 或 kdialog。没有对话框时可直接输入路径或粘贴 JSON。ChatGPT 授权分别用 open、rundll32 和 xdg-open 打开浏览器。
+- 自动验证覆盖三种系统：25 个模拟脚本在 macOS 和 Linux（Docker，Node 22.13.0 与 22.24）上通过，`.github/workflows/verify.yml` 在 Ubuntu、Windows 和 macOS 上运行同一套脚本。Windows 上的 Orca 实机、各家 CLI 登录、系统对话框和 Claude 完全访问路径规则仍待实测。
 
 **从源码安装**
 

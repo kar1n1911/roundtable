@@ -1,0 +1,30 @@
+name: verify
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: ['22.13', '22']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      # Each script gets its own home folder so none can see another's data.
+      - name: Verify scripts with simulated members
+        shell: bash
+        run: |
+          fail=0
+          for f in verify*.mjs; do
+            home=$(node -p "require('fs').mkdtempSync(require('path').join(require('os').tmpdir(),'rt-home-'))")
+            if HOME="$home" USERPROFILE="$home" node "$f"; then echo "ok $f"; else echo "::error::$f failed"; fail=1; fi
+          done
+          exit $fail

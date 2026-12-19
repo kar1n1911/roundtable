@@ -1,9 +1,10 @@
 import {realpathSync,lstatSync,openSync,closeSync,constants,fstatSync,readSync,readdirSync} from 'node:fs'
 import {join,isAbsolute} from 'node:path'
+import {reservedName,splitRoot} from './platform.mjs'
 
 const denied=/^(?:node_modules|vendor|__pycache__|venv|target|dist|build|coverage|id_(rsa|ed25519|ecdsa|dsa).*|.*\.(pem|key|p12|pfx|keystore|env|sqlite3?|db)|(?:credentials?|secrets?|passwords?|tokens?|private[-_]?key)(?:\..*)?)$/i
 export function valid(s){
- return s && s.length<=255 && !/^[.]|[\\/\x00-\x1f\x7f:]/.test(s) && !denied.test(s)
+ return s && s.length<=255 && !/^[.]|[\\/\x00-\x1f\x7f:]/.test(s) && !denied.test(s) && !reservedName(s)
 }
 export function locate(root,path){
  if(typeof path!=='string'||path.length>512||isAbsolute(path))throw Error()
@@ -84,11 +85,12 @@ export async function withProject(access,system,data,invoke,maxBytes){
      try{
        const absolute=typeof req.path==='string'&&isAbsolute(req.path)
        if(absolute&&access.mode!=='full')throw Error()
-       const base=absolute?'/':root,params=absolute?{...req,path:req.path.slice(1)}:req
+       const split=absolute&&splitRoot(req.path)
+       const base=absolute?split.root:root,params=absolute?{...req,path:split.rest.replace(/\\/g,'/')}:req
        const item=req.query!==undefined?search(base,params):page(base,params)
        if(absolute){
          item.path=req.path
-         for(const hit of item.hits??[])hit.path='/'+hit.path
+         for(const hit of item.hits??[])hit.path=join(split.root,hit.path)
        }
        if(Buffer.byteLength(JSON.stringify(item))>budget)throw Error()
        resources.push(item)

@@ -1,11 +1,9 @@
-import {execFile} from 'node:child_process'
-import {promisify} from 'node:util'
 import {readFile,writeFile,stat} from 'node:fs/promises'
 import {parseTeam} from './templates.mjs'
+import {choosePath} from './platform.mjs'
 async function choose(save){
- const script=save?'POSIX path of (choose file name with prompt "另存团队配置" default name "roundtable-team.json")':'POSIX path of (choose file of type {"public.json"} with prompt "导入圆桌团队配置")'
- try{return (await promisify(execFile)('/usr/bin/osascript',['-e',script],{timeout:100000})).stdout.trimEnd()}
- catch(e){if(e.stderr?.includes('(-128)'))return '';throw Error('无法打开系统文件选择器，请使用 JSON 文本')}
+ try{return await choosePath(save?{kind:'save',title:'另存团队配置',name:'roundtable-team.json'}:{kind:'open',title:'导入圆桌团队配置'})}
+ catch{throw Error('无法打开系统文件选择器，请使用 JSON 文本')}
 }
 export async function teamFile({action,json},pick=choose){
  if(!['save','open'].includes(action))throw Error('无效文件操作')

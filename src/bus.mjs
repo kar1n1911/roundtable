@@ -36,7 +36,7 @@ export function bus(){
    if(online())return
    if(!node||!file)throw Error('请运行 node configure.mjs')
    let failed=false
-   const child=spawn(node,[file,'serve'],{detached:true,stdio:'ignore',cwd:root})
+   const child=spawn(node,[file,'serve'],{detached:true,stdio:'ignore',cwd:root,windowsHide:true})
    child.on('error',()=>{failed=true})
    child.unref()
    for(let i=0;i<80&&!failed;i++){

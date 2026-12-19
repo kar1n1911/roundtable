@@ -1,4 +1,11 @@
-# Roundtable 1.1.0 · 市场版 MCP
+# Roundtable 1.2.0 · Linux 与 Windows 兼容
+
+- 系统差异集中到 `src/platform.mjs`：PATH 按系统分隔符拼接并补充常见安装位置，Node、各家 CLI 与 Orca CLI 按系统查找。所有子进程都不经过 shell。Windows 上的 npm `.cmd` 包装和 `orca.cmd` 直接改为启动其脚本，模型文本不会经过 cmd.exe。
+- MCP 启动器改为 `node -e`，按各系统的 Orca 用户数据目录定位已安装版本，在旧版 Node 上给出版本提示。
+- .docx 改为插件内置解析，各系统通用。目录与团队文件对话框在 Windows 使用 PowerShell，在 Linux 使用 zenity 或 kdialog；浏览器授权使用 rundll32 或 xdg-open。Windows 上拒绝设备名和以点、空格结尾的路径，超长命令行会提示降低预算。
+- 测试辅助 `tests/fixtures.mjs` 让模拟 CLI 和 Word 样例跨平台可用，并修复了模拟 CLI 在 Node 22.13.0 上因顶层 await 失败的问题。新增 `verify-platform.mjs` 和 GitHub Actions `verify` 工作流，覆盖 Ubuntu、Windows、macOS 以及 Node 22.13 与最新 22.x。
+
+## Roundtable 1.1.0 · 市场版 MCP
 
 - 市场版和 GitHub 安装版的清单加入可移植的 MCP 启动器。它在 Orca 数据目录中按 `plugins/kar1n1911.roundtable/current` 找到已安装版本，再依次在 Homebrew、/usr/local/bin 和 PATH 中寻找 Node。清单仍不含本机路径。更新后 Orca 会要求重新批准，新建会话后可用团队工具。
 - 用户身份改为「用户」，不再使用写死的英文名。`rooms.db` 首次打开时把旧记录中的用户发言和任务归属改为新身份，只迁移一次。「用户」仍是保留名，成员不能使用。

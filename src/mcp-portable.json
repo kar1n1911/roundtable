@@ -1,8 +1,8 @@
 {
   "name": "roundtable",
-  "command": "/bin/sh",
+  "command": "node",
   "args": [
-    "-c",
-    "d=$ORCA_USER_DATA_PATH; [ -n \"$d\" ] || d=\"$HOME/Library/Application Support/orca\"; d=\"$d/plugins/kar1n1911.roundtable\"; f=\"$d/$(cat \"$d/current\" 2>/dev/null)/mcp.mjs\"; [ -f \"$f\" ] || { echo \"Roundtable MCP: no installed plugin under $d\" >&2; exit 1; }; for n in /opt/homebrew/bin/node /usr/local/bin/node \"$(command -v node)\"; do [ -x \"$n\" ] && exec \"$n\" \"$f\"; done; echo 'Roundtable MCP: Node.js 22.13+ not found' >&2; exit 127"
+    "-e",
+    "const p=require('path'),f=require('fs'),c=require('child_process'),e=process.env,h=require('os').homedir(),s=process.platform;const d=e.ORCA_USER_DATA_PATH||(s==='win32'?p.join(e.APPDATA||p.join(h,'AppData','Roaming'),'orca'):s==='darwin'?p.join(h,'Library','Application Support','orca'):p.join(e.XDG_CONFIG_HOME||p.join(h,'.config'),'orca'));const r=p.join(d,'plugins','kar1n1911.roundtable');let m='';try{m=p.join(r,f.readFileSync(p.join(r,'current'),'utf8').trim(),'mcp.mjs')}catch{}if(!m||!f.existsSync(m)){console.error('Roundtable MCP: no installed plugin under '+r);process.exit(1)}const ok=v=>{const[a,b]=v.split('.').map(Number);return a>22||a===22&&b>=13};if(ok(process.versions.node))import(require('url').pathToFileURL(m).href);else{for(const n of s==='win32'?[]:['/opt/homebrew/bin/node','/usr/local/bin/node','/usr/bin/node'])if(f.existsSync(n)&&ok(String(c.spawnSync(n,['-p','process.versions.node']).stdout).trim()))process.exit(c.spawnSync(n,[m],{stdio:'inherit'}).status??1);console.error('Roundtable MCP: Node.js 22.13+ required, found '+process.version);process.exit(127)}"
   ]
 }

@@ -1,9 +1,7 @@
-import {execFile} from 'node:child_process'
 import {connection} from './oauth.mjs'
+import {openUrl} from './platform.mjs'
 
-export function openBrowser(url){
- return new Promise((resolve,reject)=>execFile('/usr/bin/open',[url],{timeout:10000},err=>err?reject(Error('无法打开浏览器')):resolve()))
-}
+export const openBrowser=openUrl
 
 // Only this fixed set of messages crosses the worker boundary.
 function message(error){

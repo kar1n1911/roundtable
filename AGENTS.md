@@ -1,12 +1,12 @@
 # Roundtable 开发交接
 
-当前基线为 macOS Orca 插件 v1.1.0。本目录是源码根目录。用中文与用户沟通。安装、角色和运行边界见 [README.md](README.md)，首版验收范围见 [RELEASE.md](RELEASE.md)。
+当前基线为 Orca 插件 v1.2.0，macOS 为主要平台，兼容 Linux 与 Windows。本目录是源码根目录。用中文与用户沟通。安装、角色和运行边界见 [README.md](README.md)，首版验收范围见 [RELEASE.md](RELEASE.md)。
 
 ## 先确认正在运行的版本
 
 - 在 Orca 会话中运行 `"$ORCA_CLI_COMMAND" plugin list --json`，核对插件标识、版本、状态和来源。下文用 `orca` 代指本次会话的 CLI。
 - 市场或 GitHub 安装版为 `kar1n1911.roundtable`。它使用安装目录中的代码，修改本仓库不会自动生效。已授权更新时用 `orca plugin update kar1n1911.roundtable --json`，核对返回的版本与提交。
-- 开发版为 `local.roundtable`。从源码根目录运行 `node configure.mjs` 配置本机 Node、后台及 MCP 路径，再运行 `orca plugin types . --json` 生成类型。开发版用 `orca plugin dev load . --json` 加载。移动目录或更换 Node 后重新配置。公开版清单使用 `src/mcp-portable.json` 中的 `/bin/sh` 启动器，按 `ORCA_USER_DATA_PATH`（缺省为 `~/Library/Application Support/orca`）下 `plugins/kar1n1911.roundtable/current` 找到已安装的 `mcp.mjs`。开发版由 configure 写入绝对路径，本机 clean 过滤器提交时换回可移植启动器。修改插件标识或启动器后运行 `node verify-mcp.mjs`。
+- 开发版为 `local.roundtable`。从源码根目录运行 `node configure.mjs` 配置本机 Node、后台及 MCP 路径，再运行 `orca plugin types . --json` 生成类型。开发版用 `orca plugin dev load . --json` 加载。移动目录或更换 Node 后重新配置。公开版清单使用 `src/mcp-portable.json` 中的 `node -e` 启动器，按 `ORCA_USER_DATA_PATH`（缺省为各系统的 Orca 用户数据目录）下 `plugins/kar1n1911.roundtable/current` 找到已安装的 `mcp.mjs`。启动脚本不能含 `${`，Claude Code 会展开它。开发版由 configure 写入绝对路径，本机 clean 过滤器提交时换回可移植启动器。修改插件标识或启动器后运行 `node verify-mcp.mjs`。
 - 两个版本共用 `~/.orca-roundtable` 中的调度器、房间、研究记录和登录信息。避免同时启用两份插件。切换前检查所有房间的席位、研究、计划、队列及待审批编辑，确认没有在途工作后再停止旧后台。切换后核对插件状态、后台连接与只读权限。原先在线的后台应恢复在线，避免触发额外模型调用。
 
 ## 产品与运行边界
@@ -28,13 +28,16 @@
 | 运行时与权限 | `src/runtime.mjs`、`src/cli-permissions.mjs`、`src/permissions.mjs`、`src/agy.mjs` |
 | 研究、续研、工作流、材料与预算 | `src/research.mjs`、`src/continuation.mjs`、`src/workflows.mjs`、`src/materials.mjs`、`src/research-budget.mjs` |
 | 计划、执行与协作 | `src/plans.mjs`、`src/build.mjs`、`src/collaboration.mjs` |
-| MCP 团队工具 | `mcp.mjs`、`src/team-tools.mjs` |
+| MCP 团队工具 | `mcp.mjs`、`src/team-tools.mjs`、`src/mcp-portable.json` |
+| 系统差异与 Word 解析 | `src/platform.mjs`、`src/docx.mjs`、`tests/fixtures.mjs` |
 
 ## 验证
 
+- v1.2.0 起兼容 Linux 与 Windows。PATH、可执行文件查找、Orca CLI、浏览器、文件对话框和根目录判断都经 `src/platform.mjs`，不要再直接写 `/opt/homebrew`、用 `:` 拼接 PATH、调用 `/usr/bin/open` 或 osascript。子进程一律用 execFile 并设置 `windowsHide`，不要用 shell 或 cmd.exe 传递模型文本。测试中的模拟 CLI 用 `tests/fixtures.mjs` 的 `fakeCli`，Windows 会生成 npm 风格的 `.cmd` 包装。
 - v1.1.0 让市场版自带 MCP 团队工具，并把写死的英文用户名改为 `src/identity.mjs` 中的「用户」。`rooms.db` 首次打开时迁移旧记录（`PRAGMA user_version=1`），新代码不要再写入旧名。
 - v1.0.1 修复了长报告滚动导致左栏底部露白、离线文字与启动按钮挤在一起的问题。保持报告区独立滚动。隐藏提示条时，报告区和输入区仍应留在各自的网格行。状态文字、启动和刷新按钮应为独立控件，窄窗口允许换行。
 - 主页面布局改动后，用可加载 Playwright 的 Node.js 环境和 Chrome 运行 `node tests/studio-layout.cjs`。覆盖 6 种宽度、在线与离线、提示条显示与隐藏，共 24 种组合。测试使用模拟宿主，实际安装版还需核对版本与页面。
+- 跨平台改动运行 `node verify-platform.mjs`，并用 Docker 在 Linux 上跑全部脚本，例如 `docker run --rm -u node -v <干净副本>:/src:ro node:22.13.0-bookworm`，每个脚本使用独立的 HOME。Windows 依赖 GitHub Actions 的 `verify` 工作流，结果以 Actions 页面为准。
 - 快速回归运行 `node verify-mcp.mjs`、`node verify-long.mjs`、`node verify-agy.mjs`、`node verify-native.mjs`、`node verify-service.mjs`、`orca plugin check . --json` 和 `orca plugin test . --json`。
 - 研究相关改动按范围运行 `node verify-research.mjs`、`node verify-continuation.mjs`、`node verify-workflows.mjs`、`node verify-materials.mjs` 和 `node verify-recovery.mjs`。
 - 常规验证主要使用模拟成员。仅在获准消耗模型额度时运行 `node verify-continuation.mjs --live`，它调用真实 Codex 和 Claude 两席。真实 agy 在用户工作区的权限和长回复仍待实际使用验证。

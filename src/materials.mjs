@@ -1,5 +1,6 @@
 import {execFile} from 'node:child_process'
-import {existsSync} from 'node:fs'
+import {docxText} from './docx.mjs'
+import {findExecutable,platform} from './platform.mjs'
 
 const maxFile=6*1024*1024
 export function validateMaterials(items=[]){
@@ -14,12 +15,14 @@ export function validateMaterials(items=[]){
  return files
 }
 function convert(data,format){
+ if(format==='docx')return docxText(data)
  const pdf=format==='pdf'
- const cmd=pdf?['/opt/homebrew/bin/pdftotext','/usr/local/bin/pdftotext'].find(x=>existsSync(x)):'/usr/bin/textutil'
- if(!cmd)throw Error('读取 PDF 需要本机安装 Poppler')
+ // Legacy .doc needs macOS textutil. PDF needs Poppler's pdftotext on any platform.
+ const cmd=pdf?findExecutable('pdftotext'):platform==='darwin'?'/usr/bin/textutil':null
+ if(!cmd)throw Error(pdf?'读取 PDF 需要本机安装 Poppler（pdftotext）':'当前系统无法读取 .doc，请另存为 .docx 或 PDF')
  const args=pdf?['-enc','UTF-8','-','-']:['-convert','txt','-format',format,'-stdin','-stdout','-encoding','UTF-8','-noload']
  return new Promise((resolve,reject)=>{
-   const child=execFile(cmd,args,{timeout:15000,maxBuffer:4*1024*1024},(err,out)=>{
+   const child=execFile(cmd,args,{timeout:15000,maxBuffer:4*1024*1024,windowsHide:true},(err,out)=>{
      if(err)reject(Error('无法提取文字，请检查格式、文档大小或密码保护'))
      else resolve(out)
    })

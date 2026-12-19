@@ -12,6 +12,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {connection} from './oauth.mjs'
 import {instructions} from './profiles.mjs'
+import {checkCommandLine,isRoot,resolveCommand,searchPath,withEnv} from './platform.mjs'
 const client=connection()
 export const nativeCLI=p=>['codex','claude','agy'].includes(p.runtime)
 export function inWorkspace(p,access,system,data,invoke,maxBytes){
@@ -39,11 +40,12 @@ export function command({runtime,model,effort},system,input,workspace,permission
  throw Error('未知运行环境')
 }
 async function runCLI(p,system,input,signal,workspace,permission){
- if(workspace!==undefined&&(!isAbsolute(workspace)||workspace==='/'||realpathSync(workspace)!==workspace||!statSync(workspace).isDirectory()))throw Error('原生工作区无效或已移动，请重新选择项目')
+ if(workspace!==undefined&&(!isAbsolute(workspace)||isRoot(workspace)||realpathSync(workspace)!==workspace||!statSync(workspace).isDirectory()))throw Error('原生工作区无效或已移动，请重新选择项目')
  const scratch=workspace?null:mkdtempSync(join(tmpdir(),'roundtable-'))
  const cwd=workspace??scratch
- const env={...process.env,PATH:[process.env.PATH,'/opt/homebrew/bin','/usr/local/bin'].join(':').split(':').filter(isAbsolute).join(':'),PWD:cwd}
- for(const key of ['ANTHROPIC_API_KEY','ANTHROPIC_AUTH_TOKEN','ANTHROPIC_BASE_URL','GEMINI_API_KEY','GOOGLE_API_KEY','OPENAI_API_KEY','CLAUDE_CODE_USE_BEDROCK','CLAUDE_CODE_USE_VERTEX','CLAUDE_CODE_USE_FOUNDRY'])delete env[key]
+ const path=searchPath()
+ // Members use their own CLI sign-in, never API keys or cloud routing from Orca's environment.
+ const env=withEnv(process.env,{PATH:path,PWD:cwd,...Object.fromEntries(['ANTHROPIC_API_KEY','ANTHROPIC_AUTH_TOKEN','ANTHROPIC_BASE_URL','GEMINI_API_KEY','GOOGLE_API_KEY','OPENAI_API_KEY','CLAUDE_CODE_USE_BEDROCK','CLAUDE_CODE_USE_VERTEX','CLAUDE_CODE_USE_FOUNDRY'].map(k=>[k,undefined]))})
  async function attempt(retry){
    signal?.throwIfAborted()
    const [bin,args,stdin]=command(p,retry===true?system+'\n'+retryTools:system,input,workspace,permission)
@@ -52,8 +54,10 @@ async function runCLI(p,system,input,signal,workspace,permission){
    const log=logs&&join(logs,'call.log')
    if(log)args.unshift('--log-file',log)
    try{
+     const [file,argv]=resolveCommand(bin,args,path)
+     checkCommandLine(file,argv)
      return await new Promise((resolve,reject)=>{
-       const child=execFile(bin,args,{cwd,env,signal,timeout:150000,maxBuffer:1024*1024},(err,out,stderr)=>{
+       const child=execFile(file,argv,{cwd,env,signal,timeout:150000,maxBuffer:1024*1024,windowsHide:true},(err,out,stderr)=>{
          try{
            if(log)return resolve(agyResult({out,stderr,err,log}))
            if(err?.killed)throw Error(bin+' 超时')

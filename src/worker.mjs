@@ -1,7 +1,6 @@
 import {workflowStore} from './workflows.mjs'
 import {materialReader} from './materials.mjs'
 import {execFile} from 'node:child_process'
-import {existsSync} from 'node:fs'
 import {promisify} from 'node:util'
 import {fileURLToPath} from 'node:url'
 import {setTimeout as delay} from 'node:timers/promises'
@@ -15,6 +14,7 @@ import {bus} from './bus.mjs'
 import {nodePath,servicePath} from './paths.mjs'
 import {projects,projectFor} from './projects.mjs'
 import {USER} from './identity.mjs'
+import {nodeCandidates,orcaCommand} from './platform.mjs'
 let client,auth
 export default async function activate(orca){
  client=bus()
@@ -24,10 +24,10 @@ export default async function activate(orca){
  orca.panels.handle('studio',async ({room,show})=>{
    const args=show==='panel'?['--panel','roundtable']:['--editor',fileURLToPath(new URL('../Roundtable.roundtable',import.meta.url))]
    if(show!=='panel')client.set('studio-room',room)
-   const cli=process.env.ORCA_CLI_COMMAND||'/Applications/Orca.app/Contents/Resources/bin/orca'
    // GitHub installs use the repository owner. A configured dev checkout is local.
    const key=servicePath?'local.roundtable':'kar1n1911.roundtable'
-   await promisify(execFile)(cli,['plugin','open',key,...args,'--json'],{timeout:15000})
+   const [cli,argv,env]=orcaCommand(['plugin','open',key,...args,'--json'])
+   await promisify(execFile)(cli,argv,{env,timeout:15000,windowsHide:true})
    if(show!=='panel')orca.panels.post('studio.open',{room})
    else orca.panels.post('studio.panel',{room})
    return {}
@@ -89,7 +89,7 @@ export default async function activate(orca){
    }else if(permissionAction||input.action==='team-import'||input.action==='service-start'||input.action==='start'||input.action==='resume'){
      // The distributed manifest has no machine-specific paths. Let the bus
      // locate background.mjs relative to itself and use the user's Node runtime.
-     const node=nodePath||['/opt/homebrew/bin/node','/usr/local/bin/node'].find(x=>existsSync(x))||'node'
+     const node=nodePath||nodeCandidates()[0]||'node'
      await client.start(node,servicePath||undefined)
    }
    if(input.action?.startsWith('service-'))input={room:input.room,op:'read'}
