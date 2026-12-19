@@ -23,7 +23,7 @@
 
 ## 圆桌主页面
 
-从圆桌侧栏点「打开圆桌主页面」，或在插件根目录运行 `orca plugin open local.roundtable --editor ./main.roundtable --json`。主页面固定使用插件自带的 `main.roundtable`，不在项目中新建文件。使用隔离编辑器，.roundtable 文件只作入口，不载入其中的指令，也不写入讨论。以前创建的 .roundtable 文件仍可打开同一主页面。主页面从本地调度器读取房间。主页面左侧可选择已有团队、输入已有项目路径，工作区包含研究、讨论、任务、计划和历史。成员配置、权限变更、任务审批和计划批准保留在侧栏。历史可复用题目、查看各阶段公开原文及导出 Markdown。
+从圆桌侧栏点「打开圆桌主页面」，或在插件根目录运行 `orca plugin open local.roundtable --editor ./main.roundtable --json`。主页面固定使用插件自带的 `main.roundtable`，不在项目中新建文件。使用隔离编辑器，.roundtable 文件只作入口，不载入其中的指令，也不写入讨论。以前创建的 .roundtable 文件仍可打开同一主页面。主页面从本地调度器读取房间。主页面左侧可选择已有团队、输入已有项目路径，工作区包含研究、讨论、任务、计划和历史。主页面左侧可切换项目权限，开启完全访问前需单独确认。文本接口成员提出的编辑在主页面顶部逐项应用或放弃。任务页可直接领取、退回、提交证据，以及复核通过或要求修改。成员配置和计划批准暂留侧栏，后续版本移入主页面，侧栏将只保留状态观测。历史可复用题目、查看各阶段公开原文及导出 Markdown。
 
 ### 连续研究 · v0.20.0 开发里程碑，纳入 v1.0.0
 
@@ -253,7 +253,7 @@ ChatGPT OAuth 使用 Responses 的 reasoning.effort，Codex 传 model_reasoning_
 
 ## 验证范围
 
-`node verify-mcp.mjs` 用临时 Orca 数据目录检查公开版 MCP 启动器、HOME 回退、工具列表，以及缺失或过期安装时的报错。可选布局回归需 Playwright 和 Chrome。运行 `node tests/studio-layout.cjs` 检查长报告滚动、侧栏高度及离线按钮间距。
+`node verify-mcp.mjs` 用临时 Orca 数据目录检查公开版 MCP 启动器、HOME 回退、工具列表，以及缺失或过期安装时的报错。可选布局回归需 Playwright 和 Chrome。运行 `node tests/studio-layout.cjs` 检查长报告滚动、侧栏高度及离线按钮间距，以及主页面上的编辑审批、任务操作和权限切换。
 
 `node verify-continuation.mjs` 使用临时 SQLite 与模拟席位验证续研，`node verify-service.mjs` 覆盖 Worker、独立调度进程、历史及导出。显式传入 `node verify-continuation.mjs --live` 会通过已登录的 Codex 和 Claude CLI 发送合成记录并消耗模型额度。无关联项目，不读取用户的研究记录。详见 [首版验收](RELEASE.md)。
 

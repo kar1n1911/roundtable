@@ -11,19 +11,30 @@ async function check(){
    page.setDefaultTimeout(4000)
    await page.setContent('<!doctype html><html><body></body></html>')
    await page.evaluate(()=>{
-     let online=false
+     let online=false,permission='read'
      const peers=Array.from({length:7},(_,i)=>({who:'成员'+i,model:'demo',state:'空闲'}))
      const study={round:'demo',question:'长报告',phase:'done',revealed:['summary']}
+     const project={name:'demo',path:'/tmp/demo'}
+     const tasks=[
+       {id:1,title:'待领取的任务',state:'open',owner:null,result:null},
+       {id:2,title:'我在做的任务',state:'working',owner:'用户',result:null},
+       {id:3,title:'等我复核的任务',state:'review',owner:'成员1',result:'已完成，测试通过'}
+     ]
+     let edits=[{id:'e1',who:'成员2',path:'src/a.txt',before:'旧内容\n'.repeat(40),after:'新内容'}]
+     window.calls=[]
      window.orca={document:{get:async()=>({})},plugin:{on:()=>{},request:async(name,input)=>{
-       if(name==='studio-list')return {current:'test',rooms:[{room:'test'}]}
+       if(name==='studio-list')return {current:'test',rooms:[{room:'test',project}]}
        if(name==='workflows')return {items:[]}
        if(name==='report')return {documents:[{label:'A',who:'成员0',body:'正文\n'.repeat(200)}]}
+       if(name==='room'&&(input.action||input.op!=='read'))window.calls.push(input)
        if(input.action==='service-start')online=true
-       return {room:'test',peers,study,online,tasks:[],events:[]}
+       if(input.action==='permission'){permission=input.permission;edits=[]}
+       if(input.action==='apply-edit')edits=edits.filter(e=>e.id!==input.editId)
+       return {room:'test',project,permission,edits,projectRead:true,peers,study,online,tasks,events:[]}
      }}}
    })
    const vendor=readFileSync('src/vendor/temml.js','utf8').replace('export default temml','')
-   const studio=readFileSync('src/studio.ts','utf8').replace(/^import temml from .*$/m,'')
+   const studio=readFileSync('src/studio.ts','utf8').replace(/^import temml from .*$/m,'').replace(/^import \{USER\} from .*$/m,"const USER='用户'")
    await page.addScriptTag({content:vendor+'\n'+stripTypeScriptTypes(studio)})
    await page.locator('article').waitFor()
    for(const online of [false,true]){
@@ -56,7 +67,42 @@ async function check(){
        }
      }
    }
-   console.log('PASS 24 studio layouts: scroll containment, rail, footer and offline controls')
+   // Approvals and task actions live on the main page, not only in the sidebar.
+   await page.setViewportSize({width:1280,height:800})
+   const last=()=>page.evaluate(()=>window.calls.at(-1))
+   const shot=async name=>{if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+'/'+name+'.png'})}
+   await page.getByRole('button',{name:'1 项编辑待审批 ↓'}).click()
+   assert.equal(await page.evaluate(()=>document.querySelector('.scroll').scrollTop),0)
+   await shot('edits')
+   await page.setViewportSize({width:375,height:620})
+   await page.getByRole('button',{name:'1 项编辑待审批 ↓'}).waitFor()
+   await shot('edits-375')
+   await page.setViewportSize({width:1280,height:800})
+   await page.getByText('应用编辑',{exact:true}).click()
+   assert.deepEqual(await last(),{room:'test',action:'apply-edit',member:'',op:'read',body:'',editId:'e1'})
+   await page.locator('.edit').waitFor({state:'detached'})
+   await page.locator('nav button',{hasText:'任务'}).click()
+   for(const label of ['领取','提交','退回','通过','需修改'])await page.getByRole('button',{name:label,exact:true}).waitFor()
+   await page.getByRole('button',{name:'领取',exact:true}).click()
+   assert.equal((await last()).op,'claim');assert.equal((await last()).id,1)
+   await page.getByRole('button',{name:'提交',exact:true}).click()
+   await page.locator('#task-note').fill('证据：测试通过')
+   await shot('task-form')
+   await page.getByRole('button',{name:'确认提交',exact:true}).click()
+   assert.deepEqual(await last(),{room:'test',action:'',member:'',op:'submit',body:'证据：测试通过',id:2})
+   await page.getByRole('button',{name:'需修改',exact:true}).click()
+   await page.getByRole('button',{name:'退回修改',exact:true}).click()
+   await page.locator('#notice').filter({hasText:'请填写内容'}).waitFor()
+   await page.getByRole('button',{name:'取消',exact:true}).click()
+   await page.locator('#task-note').waitFor({state:'detached'})
+   // Full access always asks first, and the select shows the real mode until the daemon agrees.
+   await page.selectOption('#permission','full')
+   assert.equal(await page.inputValue('#permission'),'read')
+   await page.locator('.confirm').filter({hasText:'项目外文件'}).waitFor()
+   await page.locator('.confirm').getByRole('button',{name:'确认',exact:true}).click()
+   assert.equal((await last()).permission,'full')
+   await page.waitForFunction(()=>document.querySelector('#permission').value==='full')
+   console.log('PASS 24 studio layouts: scroll containment, rail, footer and offline controls; edits, task actions and permission on the main page')
  }finally{await browser.close()}
 }
 check().catch(e=>{console.error(e);process.exitCode=1})
