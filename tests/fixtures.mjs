@@ -17,6 +17,31 @@ export function fakeCli(dir,name,source){
 }
 
 /**
+ * Waits for a stopped background service to exit. On Windows a live process keeps its
+ * working directory, the data directory, from being removed. Reports slow exits and ends
+ * a process that never exits, so a test fails on its own assertions rather than cleanup.
+ */
+export async function waitExit(pid,ms=30000){
+ if(!pid)return
+ const start=Date.now()
+ for(;;){
+   try{process.kill(pid,0)}catch(e){
+     if(e.code!=='ESRCH')throw e
+     const elapsed=Date.now()-start
+     if(elapsed>2000)console.log('background '+pid+' exited after '+elapsed+' ms')
+     return
+   }
+   if(Date.now()-start>ms){
+     console.log('background '+pid+' still running '+ms+' ms after stop; ending it')
+     try{process.kill(pid)}catch{}
+     await delay(1000)
+     return
+   }
+   await delay(100)
+ }
+}
+
+/**
  * Removes a test directory after a detached background service has been stopped.
  * The service stops answering before its process exits, and Windows refuses to remove
  * a directory that a live process still uses as its working directory. rmSync's own
