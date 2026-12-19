@@ -1,6 +1,7 @@
 // Test helpers shared by the verify scripts on macOS, Linux and Windows.
-import {writeFileSync} from 'node:fs'
+import {rmSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
+import {setTimeout as delay} from 'node:timers/promises'
 import {crc32,deflateRawSync} from 'node:zlib'
 
 /**
@@ -13,6 +14,20 @@ export function fakeCli(dir,name,source){
  if(process.platform!=='win32')return writeFileSync(join(dir,name),'#!/usr/bin/env node\n'+source,{mode:0o700})
  writeFileSync(join(dir,name+'.cjs'),source)
  writeFileSync(join(dir,name+'.cmd'),'@ECHO off\r\n"%~dp0\\node.exe" "%~dp0\\'+name+'.cjs" %*\r\n')
+}
+
+/**
+ * Removes a test directory after a detached background service has been stopped.
+ * The service stops answering before its process exits, and Windows refuses to remove
+ * a directory that a live process still uses as its working directory. rmSync's own
+ * maxRetries does not cover the EBUSY that the first rmdir reports, so retry here.
+ */
+export async function removeTree(dir,ms=20000){
+ for(const end=Date.now()+ms;;){
+   try{return rmSync(dir,{recursive:true,force:true})}
+   catch(e){if(!['EBUSY','EPERM','ENOTEMPTY'].includes(e.code)||Date.now()>end)throw e}
+   await delay(250)
+ }
 }
 
 /** A minimal .docx: one paragraph per line, compressed like Word does. */

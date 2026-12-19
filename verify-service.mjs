@@ -1,10 +1,10 @@
-import {realpathSync,mkdirSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs'
+import {realpathSync,mkdirSync,mkdtempSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {delimiter,join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {execFileSync} from 'node:child_process'
 import assert from 'node:assert/strict'
-import {fakeCli} from './tests/fixtures.mjs'
+import {fakeCli,removeTree} from './tests/fixtures.mjs'
 const dir=mkdtempSync(join(tmpdir(),'rt-daemon-'))
 process.env.HOME=dir;process.env.USERPROFILE=dir
 process.env.PATH=dir+delimiter+process.env.PATH
@@ -141,4 +141,4 @@ try{
  console.log('PASS research -> plan -> approval -> test -> cross-review -> patch')
  console.log('PASS research via service and publication export')
  console.log('PASS detached service, exclusive lock, idle CLI wake, restart, scoped memory, forget')
-}finally{await stop();b.db.close();rmSync(dir,{recursive:true,force:true})}
+}finally{await stop();b.db.close();await removeTree(dir)}
