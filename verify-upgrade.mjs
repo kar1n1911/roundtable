@@ -6,7 +6,7 @@ import {presets} from './src/templates.mjs'
 import {DatabaseSync} from 'node:sqlite'
 import {act} from './src/core.mjs'
 import {LEGACY_USER,USER} from './src/identity.mjs'
-import {removeTree} from './tests/fixtures.mjs'
+import {removeTree,waitExit} from './tests/fixtures.mjs'
 const dir=mkdtempSync(join(tmpdir(),'rt-upgrade-'))
 process.env.HOME=dir;process.env.USERPROFILE=dir
 const {bus,root}=await import('./src/bus.mjs')
@@ -65,6 +65,8 @@ try{
  console.log('PASS legacy daemon detected, guarded import, restart, seven paused cloud members, idempotency, one-time user identity migration')
 }finally{
  clearInterval(timer)
- if(b.online())await request({...read,action:'service-stop'})
+ const pid=b.online()?b.get('pid'):0
+ if(pid)await request({...read,action:'service-stop'})
+ await waitExit(pid)
  await worker.deactivate();b.db.close();await removeTree(dir)
 }

@@ -4,7 +4,7 @@ import {delimiter,join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {execFileSync} from 'node:child_process'
 import assert from 'node:assert/strict'
-import {fakeCli,removeTree} from './tests/fixtures.mjs'
+import {fakeCli,removeTree,waitExit} from './tests/fixtures.mjs'
 const dir=mkdtempSync(join(tmpdir(),'rt-daemon-'))
 process.env.HOME=dir;process.env.USERPROFILE=dir
 process.env.PATH=dir+delimiter+process.env.PATH
@@ -47,7 +47,11 @@ for await(const chunk of process.stdin)input+=chunk
 const x=JSON.parse(input.trim().split('\\n').at(-1))
 console.log(x.op==='review'?JSON.stringify({approved:true,reason:'good'}):x.review?'synthesis':x.answer?'peer review [OK]':'codex draft')
 `)
-const stop=async()=>{if(b.online())await b.send({stop:true});await wait(()=>!b.online())}
+const stop=async()=>{
+ if(!b.online())return
+ const pid=b.get('pid')
+ await b.send({stop:true});await wait(()=>!b.online());await waitExit(pid)
+}
 try{
  await Promise.all([b.start(),b.start()])
  assert.throws(()=>execFileSync(process.execPath,['background.mjs','serve'],{timeout:2000,stdio:'pipe'}),e=>e.stderr?.toString().includes('已有调度进程'))

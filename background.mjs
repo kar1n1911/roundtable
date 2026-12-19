@@ -15,6 +15,8 @@ async function serve(){
  process.once('SIGINT',quit);process.once('SIGTERM',quit)
  const team=manager({storage:b},(room,after=0,input={})=>act({who:USER,...input,room,after}))
  let last=0
+ // Lets tests and diagnostics wait for the process itself, which outlives its last heartbeat.
+ b.set('pid',process.pid)
  const heartbeat=setInterval(()=>b.set('beat',Date.now()),1000)
  b.set('beat',Date.now())
  try{
