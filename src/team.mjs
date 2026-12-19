@@ -165,7 +165,13 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
      })
      Promise.resolve().then(async()=>{
        const access=await accessFor(room)
-       return run(p,{...board,access,project:access&&basename(access.root),notes:await memory(p)},token.signal)
+       const input={...board,access,project:access&&basename(access.root),notes:await memory(p)}
+        try{return await run(p,input,token.signal)}
+        catch(e){
+          // A malformed reply gets one corrective retry in the same turn. No extra credit is spent.
+          if(!e?.protocol||token.signal.aborted)throw e
+          return await run(p,{...input,correction:String(e.message)},token.signal)
+        }
      }).then(a=>finish(a),e=>finish(null,e)).catch(()=>console.warn('Roundtable 保存失败'))
    }
    return Promise.all(list.map(async p=>({...p,notes:await memory(p)})))
