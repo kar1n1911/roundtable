@@ -1,6 +1,6 @@
 # Roundtable 开发交接
 
-当前基线为 Orca 插件 v1.2.0，macOS 为主要平台，兼容 Linux 与 Windows。本目录是源码根目录。用中文与用户沟通。安装、角色和运行边界见 [README.md](README.md)，首版验收范围见 [RELEASE.md](RELEASE.md)。
+当前基线为 Orca 插件 v1.3.0，macOS 为主要平台，兼容 Linux 与 Windows。本目录是源码根目录。用中文与用户沟通。安装、角色和运行边界见 [README.md](README.md)，首版验收范围见 [RELEASE.md](RELEASE.md)。
 
 ## 先确认正在运行的版本
 
@@ -23,7 +23,8 @@
 | 范围 | 主要文件 |
 |---|---|
 | 主页面、报告与公式渲染 | `main.roundtable`、`src/studio.ts`、`src/vendor/temml.js` |
-| 侧栏、权限审批与请求 | `src/panel.tsx`、`src/protocol.ts`、`src/worker.mjs` |
+| 主页面成员页 | `src/studio-members.ts`、`src/templates.mjs` |
+| 观测侧栏与请求 | `src/panel.tsx`、`src/protocol.ts`、`src/worker.mjs` |
 | 本机后台、调度与数据 | `background.mjs`、`src/bus.mjs`、`src/team.mjs`、`src/core.mjs` |
 | 运行时与权限 | `src/runtime.mjs`、`src/cli-permissions.mjs`、`src/permissions.mjs`、`src/agy.mjs` |
 | 研究、续研、工作流、材料与预算 | `src/research.mjs`、`src/continuation.mjs`、`src/workflows.mjs`、`src/materials.mjs`、`src/research-budget.mjs` |
@@ -36,8 +37,8 @@
 - v1.2.0 起兼容 Linux 与 Windows。PATH、可执行文件查找、Orca CLI、浏览器、文件对话框和根目录判断都经 `src/platform.mjs`，不要再直接写 `/opt/homebrew`、用 `:` 拼接 PATH、调用 `/usr/bin/open` 或 osascript。子进程一律用 execFile 并设置 `windowsHide`，不要用 shell 或 cmd.exe 传递模型文本。测试中的模拟 CLI 用 `tests/fixtures.mjs` 的 `fakeCli`，Windows 会生成 npm 风格的 `.cmd` 包装。
 - v1.1.0 让市场版自带 MCP 团队工具，并把写死的英文用户名改为 `src/identity.mjs` 中的「用户」。`rooms.db` 首次打开时迁移旧记录（`PRAGMA user_version=1`），新代码不要再写入旧名。
 - v1.0.1 修复了长报告滚动导致左栏底部露白、离线文字与启动按钮挤在一起的问题。保持报告区独立滚动。隐藏提示条时，报告区和输入区仍应留在各自的网格行。状态文字、启动和刷新按钮应为独立控件，窄窗口允许换行。
-- 侧栏正逐步改为只读观测，操作移到主页面。权限切换、待审批编辑、任务操作和计划已在主页面，成员配置仍在侧栏，迁完后删除侧栏中的重复操作。主页面所有界面文字都用 textContent 写入。
-- 主页面布局改动后，用可加载 Playwright 的 Node.js 环境和 Chrome 运行 `node tests/studio-layout.cjs`。覆盖 6 种宽度、在线与离线、提示条显示与隐藏，共 24 种组合，并检查编辑审批、任务操作、权限确认和计划流程。测试使用模拟宿主，实际安装版还需核对版本与页面。
+- 侧栏（`src/panel.tsx`）只观测主页面当前房间，不提供操作。讨论、研究、任务、计划、成员和权限都在主页面，成员页在 `src/studio-members.ts`。主页面切换房间时调用 `studio-focus`，侧栏据此跟随。团队模板存在插件共享存储的 `team-templates`，侧栏首次打开时迁移 1.3 之前的面板私有模板。主页面所有界面文字都用 textContent 写入。
+- 主页面布局改动后，用可加载 Playwright 的 Node.js 环境和 Chrome 运行 `node tests/studio-layout.cjs`。覆盖 6 种宽度、在线与离线、提示条显示与隐藏，共 24 种组合，并检查编辑审批、任务操作、权限确认、计划流程和成员管理。CI 的 studio 任务在 Ubuntu 上运行同一测试。机器繁忙时用 `TIMEOUT=<毫秒>` 放宽等待。测试使用模拟宿主，实际安装版还需核对版本与页面。
 - 跨平台改动运行 `node verify-platform.mjs`，并用 Docker 在 Linux 上跑全部脚本，例如 `docker run --rm -u node -v <干净副本>:/src:ro node:22.13.0-bookworm`，每个脚本使用独立的 HOME。Windows 依赖 GitHub Actions 的 `verify` 工作流，结果以 Actions 页面为准。
 - 快速回归运行 `node verify-mcp.mjs`、`node verify-long.mjs`、`node verify-agy.mjs`、`node verify-native.mjs`、`node verify-service.mjs`、`orca plugin check . --json` 和 `orca plugin test . --json`。
 - 研究相关改动按范围运行 `node verify-research.mjs`、`node verify-continuation.mjs`、`node verify-workflows.mjs`、`node verify-materials.mjs` 和 `node verify-recovery.mjs`。

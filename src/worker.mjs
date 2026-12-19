@@ -40,6 +40,13 @@ export default async function activate(orca){
    else orca.panels.post('studio.panel',{room})
    return {}
  })
+ // The main page reports the room it shows, so the sidebar can follow it.
+ orca.panels.handle('studio-focus',({room})=>{
+   if(typeof room!=='string'||!/^[\p{L}\p{N}_-]{1,48}$/u.test(room))throw Error('房间名无效')
+   client.set('studio-room',room)
+   orca.panels.post('studio.panel',{room})
+   return {}
+ })
  orca.panels.handle('studio-list',()=>{
    const ids=new Set((client.get('members-v3')??[]).map(p=>p.room))
    ids.add('main')

@@ -1,14 +1,37 @@
 // Run from the repository root with Node 22.13+, Playwright and Chrome.
 const {chromium}=require('playwright')
 const {stripTypeScriptTypes}=require('node:module')
-const {readFileSync}=require('node:fs')
+const {readFileSync,existsSync}=require('node:fs')
+const {dirname,join}=require('node:path')
 const assert=require('node:assert/strict')
+
+// Orca bundles the studio and its relative imports into the editor frame. Do the same here:
+// each module becomes a function returning its exports, in dependency order.
+function bundle(entry){
+ const code=[],seen=new Set()
+ const source=f=>{const text=readFileSync(f,'utf8');return /\.tsx?$/.test(f)?stripTypeScriptTypes(text):text}
+ const resolve=(from,spec)=>{const f=join(dirname(from),spec);return existsSync(f)?f:f+'.ts'}
+ const imports=(f,text)=>text.replace(/^import (\w+) from '(\.[^']+)'$/gm,(_,name,spec)=>'const '+name+'=__m['+JSON.stringify(visit(resolve(f,spec)))+'].default')
+   .replace(/^import \{([^}]+)\} from '(\.[^']+)'$/gm,(_,names,spec)=>'const {'+names.replace(/\s+as\s+/g,':')+'}=__m['+JSON.stringify(visit(resolve(f,spec)))+']')
+ function visit(f){
+   if(seen.has(f))return f
+   seen.add(f)
+   let text=imports(f,source(f))
+   const names=[...text.matchAll(/^export (?:async )?(?:const|let|function|class) (\w+)/gm)].map(m=>m[1])
+   text=text.replace(/^export default /gm,'__e.default=').replace(/^export /gm,'')
+   code.push('__m['+JSON.stringify(f)+']=(()=>{const __e={};\n'+text+'\nreturn Object.assign(__e,{'+names.join(',')+'})})()')
+   return f
+ }
+ const main=imports(entry,source(entry))
+ return 'const __m={};\n'+code.join('\n')+'\n'+main
+}
 
 async function check(){
  const browser=await chromium.launch({channel:'chrome'})
  try{
    const page=await browser.newPage()
-   page.setDefaultTimeout(4000)
+   // A busy machine can raise this with TIMEOUT=<ms>.
+   page.setDefaultTimeout(Number(process.env.TIMEOUT)||4000)
    await page.setContent('<!doctype html><html><body></body></html>')
    await page.evaluate(()=>{
      let online=false,permission='read'
@@ -24,7 +47,19 @@ async function check(){
      const spec={repo:'/tmp/demo',base:'abc1234567890',command:['node','--test'],people:[{who:'成员0',runtime:'claude',model:'opus',role:'architect',effort:'auto'},{who:'成员1',runtime:'codex',model:'',role:'engineer',effort:'auto'}],plan:{goal:'实现登录',constraints:'',coordinator:'',tasks:[{id:'T1',title:'写接口',owner:'成员1',inputs:[],files:['src/a.js'],deps:[],acceptance:'测试通过'}]}}
      window.plan={version:1,status:'draft',hash:'h1',spec}
      window.calls=[]
-     window.orca={document:{get:async()=>({})},plugin:{on:()=>{},request:async(name,input)=>{
+     const store={}
+     window.stored=store
+     let auth={authorized:true,pending:false,notice:''}
+     window.orca={document:{get:async()=>({})},storage:{get:async k=>store[k]??null,set:async(k,v)=>{store[k]=v},onDidChange:()=>({dispose(){}})},plugin:{on:()=>{},request:async(name,input)=>{
+       if(name==='oauth')return auth
+       if(name==='project'){
+         (window.projects=window.projects||[]).push(input)
+         if(input.mode==='list')return {current:'/tmp/demo',paths:['/tmp/old','/tmp/demo']}
+         if(input.mode==='browse')return {path:'/tmp/picked'}
+         return {room:'test'}
+       }
+       if(name==='studio-focus')return {}
+       if(name==='models')return {ids:['gpt-x','gpt-y'],source:'ChatGPT 账号可见模型'}
        if(name==='studio-list')return {current:'test',rooms:[{room:'test',project}]}
        if(name==='workflows')return {items:[]}
        if(name==='report')return {documents:[{label:'A',who:'成员0',body:'正文\n'.repeat(200)}]}
@@ -32,18 +67,17 @@ async function check(){
        if(input.action==='service-start')online=true
        if(input.action==='permission'){permission=input.permission;edits=[]}
        if(input.action==='apply-edit')edits=edits.filter(e=>e.id!==input.editId)
+       if(input.action==='start')peers.push({who:input.member,role:input.role,runtime:'oauth',provider:input.provider,model:input.model,effort:input.effort,state:'空闲',paused:false,credit:2})
+       if(input.action==='pause'||input.action==='resume'){const p=peers.find(p=>p.who===input.member);p.paused=input.action==='pause'}
+       if(input.action==='detach')peers.splice(peers.findIndex(p=>p.who===input.member),1)
+       if(input.action==='service-stop')online=false
        if(input.action==='plan-approve')window.plan={...window.plan,status:'running',tasks:[{...spec.plan.tasks[0],state:'working',worker:'成员1'}]}
        if(input.action==='plan-stop')window.plan={...window.plan,status:'cancelled'}
        if(input.action==='plan-draft'||input.action==='plan-generate')window.plan={version:window.plan.version+1,status:'draft',hash:'h2',spec}
        return {room:'test',project,permission,edits,projectRead:true,peers,study,online,tasks,events:[],plan:window.plan}
      }}}
    })
-   const vendor=readFileSync('src/vendor/temml.js','utf8').replace('export default temml','')
-   // Inline the studio's small relative modules, which Orca bundles into the editor frame.
-   const studio=readFileSync('src/studio.ts','utf8').replace(/^import temml from .*$/m,'')
-     .replace(/^import \{([^}]+)\} from '\.\/([\w-]+\.mjs)'$/gm,(_,names,file)=>
-       'const {'+names+'}=(()=>{'+readFileSync('src/'+file,'utf8').replace(/^export /gm,'')+'\nreturn {'+names+'}})()')
-   await page.addScriptTag({content:vendor+'\n'+stripTypeScriptTypes(studio)})
+   await page.addScriptTag({content:bundle('src/studio.ts')})
    await page.locator('article').waitFor()
    for(const online of [false,true]){
      if(online){
@@ -139,7 +173,52 @@ async function check(){
    await page.getByRole('button',{name:'生成草案'}).click()
    assert.equal((await last()).action,'plan-generate');assert.equal((await last()).goal,'补充注册流程')
    await shot('plan')
-   console.log('PASS 24 studio layouts: scroll containment, rail, footer and offline controls; edits, task actions, permission and plans on the main page')
+   // Seats, adding a model and team presets live on the main page's 成员 tab.
+   await page.locator('nav button',{hasText:'成员'}).click()
+   await page.getByRole('heading',{name:'成员 · 7'}).waitFor()
+   await page.getByText('已连接 · 2 个模型').waitFor()
+   await page.selectOption('#m-list','gpt-y')
+   await page.locator('#m-alias').pressSequentially('研究员甲')
+   assert.equal(await page.inputValue('#m-alias'),'研究员甲')
+   assert.equal(await page.evaluate(()=>document.activeElement.id),'m-alias')
+   await page.getByRole('button',{name:'添加并启动 · 研究员甲'}).click()
+   const started=await last()
+   assert.deepEqual([started.action,started.member,started.provider,started.model,started.effort,started.role],['start','研究员甲','chatgpt','gpt-y','auto','researcher'])
+   await page.getByRole('heading',{name:'成员 · 8'}).waitFor()
+   await page.getByRole('button',{name:'暂停'}).first().click()
+   assert.deepEqual([(await last()).action,(await last()).member],['pause','成员0'])
+   await page.getByRole('button',{name:'解绑'}).last().click()
+   await page.locator('.confirm').getByRole('button',{name:'确认',exact:true}).click()
+   assert.deepEqual([(await last()).action,(await last()).member],['detach','研究员甲'])
+   await page.getByText('团队预设与导入').click()
+   await page.getByRole('heading',{name:'团队预览 · 3 人'}).waitFor()
+   await page.getByRole('button',{name:'保存为我的模板'}).click()
+   await page.getByText('已保存，可跨项目选用').waitFor()
+   assert.equal((await page.evaluate(()=>window.stored['team-templates']))[0].name,'ChatGPT 单入口')
+   await page.getByRole('button',{name:'导入并保持暂停'}).click()
+   const imported=await last()
+   assert.equal(imported.action,'team-import');assert.equal(imported.teamMode,'paused');assert.match(imported.json,/ChatGPT 单入口/)
+   await shot('members')
+   await page.getByRole('button',{name:'停止所有房间'}).click()
+   await page.locator('.confirm').getByRole('button',{name:'确认',exact:true}).click()
+   assert.equal((await last()).action,'service-stop')
+   await page.getByRole('button',{name:'启动后台'}).first().waitFor()
+   // Opening, creating and entering projects moved from the sidebar to the rail.
+   await page.selectOption('#project','+')
+   await page.waitForFunction(()=>document.querySelectorAll('#recent option').length===2)
+   await page.getByRole('button',{name:'浏览…'}).click()
+   assert.equal(await page.inputValue('#path'),'/tmp/picked')
+   await page.getByRole('button',{name:'新建 Git 项目'}).click()
+   await page.locator('#switch').waitFor({state:'hidden'})
+   assert.deepEqual((await page.evaluate(()=>window.projects)).map(x=>x.mode+':'+(x.path||x.room||'')),['list:','browse:','create:/tmp/picked'])
+   await page.selectOption('#project','+')
+   await page.getByRole('button',{name:'进入',exact:true}).click()
+   assert.equal((await page.evaluate(()=>window.projects.at(-1))).room,'test')
+   await page.selectOption('#project','+')
+   await page.getByRole('button',{name:'新建空目录'}).click()
+   await page.locator('#notice').filter({hasText:'请填写项目目录'}).waitFor()
+   await page.getByRole('button',{name:'收起'}).click()
+   console.log('PASS 24 studio layouts: scroll containment, rail, footer and offline controls; edits, task actions, permission, plans, members and projects on the main page')
  }finally{await browser.close()}
 }
 check().catch(e=>{console.error(e);process.exitCode=1})

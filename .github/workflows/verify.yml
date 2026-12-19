@@ -28,3 +28,19 @@ jobs:
             if HOME="$home" USERPROFILE="$home" node "$f"; then echo "ok $f"; else echo "::error::$f failed"; fail=1; fi
           done
           exit $fail
+  # The main page's layout and actions, against a mock host in the runner's Chrome.
+  studio:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Playwright without a browser download
+        run: npm install --no-save --no-package-lock playwright@1
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - name: Studio layouts and actions
+        run: node tests/studio-layout.cjs
+        env:
+          TIMEOUT: '15000'
