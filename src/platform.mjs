@@ -86,10 +86,11 @@ export function checkCommandLine(file,args){
 }
 
 const orcaNames={darwin:['orca'],linux:['orca-ide','orca'],win32:['orca']}
+const orcaApps=()=>platform==='darwin'?['/Applications',join(homedir(),'Applications')].map(d=>join(d,'Orca.app','Contents','Resources','bin','orca')):[]
 /** [file,args,env] for the Orca CLI. Orca exports ORCA_CLI_COMMAND to the processes it starts. */
 export function orcaCommand(args,env=process.env){
  const named=envValue(env,'ORCA_CLI_COMMAND')
- const cli=named||(platform==='darwin'&&existsSync('/Applications/Orca.app/Contents/Resources/bin/orca')?'/Applications/Orca.app/Contents/Resources/bin/orca':orcaNames[platform]?.map(n=>findExecutable(n)).find(Boolean))||'orca'
+ const cli=named||orcaApps().find(f=>existsSync(f))||orcaNames[platform]?.map(n=>findExecutable(n)).find(Boolean)||'orca'
  if(!isWindows||!/\.(cmd|bat)$/i.test(cli))return [cli,args,env]
  // orca.cmd starts Orca's Electron binary as Node with the bundled CLI script.
  const resources=dirname(dirname(cli))

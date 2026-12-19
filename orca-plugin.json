@@ -46,13 +46,6 @@
         "entry": "src/studio.ts",
         "frame": "isolated"
       }
-    ],
-    "newFiles": [
-      {
-        "id": "studio",
-        "title": "Roundtable · 圆桌主页面",
-        "extension": ".roundtable"
-      }
     ]
   },
   "capabilities": [

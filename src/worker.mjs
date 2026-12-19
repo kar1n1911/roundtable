@@ -3,6 +3,7 @@ import {materialReader} from './materials.mjs'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {fileURLToPath} from 'node:url'
+import {basename,dirname} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {teamFile} from './team-files.mjs'
 import {parseTeam} from './templates.mjs'
@@ -16,17 +17,24 @@ import {projects,projectFor} from './projects.mjs'
 import {USER} from './identity.mjs'
 import {nodeCandidates,orcaCommand} from './platform.mjs'
 let client,auth
+/**
+ * Orca installs each plugin under plugins/<key>/<version hash>/, with a key such as
+ * kar1n1911.roundtable that follows the repository owner, so forks get their own key.
+ * Anything else is a checkout loaded with `orca plugin dev load`, which is local.roundtable.
+ */
+export function pluginKey(url=import.meta.url){
+ const version=dirname(dirname(fileURLToPath(url))),key=dirname(version)
+ return basename(dirname(key))==='plugins'?basename(key):'local.roundtable'
+}
 export default async function activate(orca){
  client=bus()
  auth=signin(undefined,undefined,state=>orca.panels.post('oauth.changed',state))
  orca.panels.handle('workflows',workflowStore(client))
  orca.panels.handle('material',materialReader())
  orca.panels.handle('studio',async ({room,show})=>{
-   const args=show==='panel'?['--panel','roundtable']:['--editor',fileURLToPath(new URL('../Roundtable.roundtable',import.meta.url))]
+   const args=show==='panel'?['--panel','roundtable']:['--editor',fileURLToPath(new URL('../main.roundtable',import.meta.url))]
    if(show!=='panel')client.set('studio-room',room)
-   // GitHub installs use the repository owner. A configured dev checkout is local.
-   const key=servicePath?'local.roundtable':'kar1n1911.roundtable'
-   const [cli,argv,env]=orcaCommand(['plugin','open',key,...args,'--json'])
+   const [cli,argv,env]=orcaCommand(['plugin','open',pluginKey(),...args,'--json'])
    await promisify(execFile)(cli,argv,{env,timeout:15000,windowsHide:true})
    if(show!=='panel')orca.panels.post('studio.open',{room})
    else orca.panels.post('studio.panel',{room})
