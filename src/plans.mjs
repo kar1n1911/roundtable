@@ -6,6 +6,16 @@ import {mkdirSync,writeFileSync,renameSync} from 'node:fs'
 import {build,normalize,commandFor,digest,snapshot,dispatch} from './build.mjs'
 import {root} from './bus.mjs'
 const key=room=>'plan/'+room
+const clipBytes=(text,max=64*1024)=>{
+ if(Buffer.byteLength(text)<=max)return text
+ let lo=0,hi=text.length
+ while(lo<hi){
+   const mid=(lo+hi+1)>>1
+   if(Buffer.byteLength(text.slice(0,mid))<=max)lo=mid
+   else hi=mid-1
+ }
+ return text.slice(0,lo).replace(/[\uD800-\uDBFF]$/,'')
+}
 export function planner(storage,options={}){
  const jobs=new Map(),ask=options.ask??dispatch
  const save=x=>{
@@ -74,7 +84,14 @@ export function planner(storage,options={}){
      launch(x,async signal=>{
        const lead=people.find(p=>p.role==='architect')??people[0]
        const raw=await inWorkspace(lead,access?.root===input.repo?access:null,'把执行所需的只读文件逐个列入 inputs。根据 roster 的角色专长分工，优先把实现交给工程师，实验设计与测试交给实验分析员。把目标拆分为可独立测试的小任务。返回 {"goal":"目标","constraints":"约束","coordinator":"","tasks":[{"id":"T1","title":"描述","acceptance":"验收标准","deps":[],"inputs":[],"files":["可写的具体文件路径"],"owner":""}]}。coordinator 和 owner 留空表示自主认领，或填成员名。共享读写必须串行。',{op:'plan',goal,summary,command,roster:people.map(({who,role})=>({who,role})),people:people.map(p=>p.who)},(rules,data,workspace,permission)=>ask(forStage(lead,'plan'),rules,data,signal,workspace,permission))
-       signal.throwIfAborted();finish(raw)
+       signal.throwIfAborted()
+       try{finish(raw)}catch(e){
+         x.status='blocked'
+         x.error=(e?.message??String(e)).slice(-1500)
+         const text=JSON.stringify(raw,null,2)
+         if(text!==undefined)x.raw=clipBytes(text)
+         save(x)
+       }
      })
    }
    return x
