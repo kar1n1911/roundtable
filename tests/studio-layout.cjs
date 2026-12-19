@@ -112,6 +112,10 @@ async function check(){
    // Approvals and task actions live on the main page, not only in the sidebar.
    await page.setViewportSize({width:1280,height:800})
    const last=()=>page.evaluate(()=>window.calls.at(-1))
+    // Default read-only state and the header text "page · project".
+    assert.ok(await page.evaluate(()=>document.querySelector('#access').classList.contains('perm-read')))
+    const heading=await page.evaluate(()=>document.querySelector('h1').textContent)
+    assert.ok(heading.includes('研究')&&heading.includes(' · '))
    const shot=async name=>{if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+'/'+name+'.png'})}
    await page.getByRole('button',{name:'1 项编辑待审批 ↓'}).click()
    assert.equal(await page.evaluate(()=>document.querySelector('.scroll').scrollTop),0)
@@ -144,6 +148,7 @@ async function check(){
    await page.locator('.confirm').getByRole('button',{name:'确认',exact:true}).click()
    assert.equal((await last()).permission,'full')
    await page.waitForFunction(()=>document.querySelector('#permission').value==='full')
+    assert.ok(await page.evaluate(()=>document.querySelector('#access').classList.contains('perm-full')))
    // Plans are generated, revised, approved and stopped on the main page.
    await page.locator('nav button',{hasText:'计划'}).click()
    await page.getByRole('heading',{name:'计划 v1  ·  待批准'}).waitFor()
