@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs'
+import {closeSync,fstatSync,lstatSync,mkdirSync,mkdtempSync,openSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {delimiter,join} from 'node:path'
-import {checkCommandLine,envValue,findExecutable,isRoot,isWindows,orcaCommand,reservedName,resolveCommand,searchPath,shimTarget,splitRoot,withEnv} from './src/platform.mjs'
+import {checkCommandLine,envValue,findExecutable,isRoot,isWindows,orcaCommand,reservedName,resolveCommand,sameFile,samePath,searchPath,shimTarget,splitRoot,withEnv} from './src/platform.mjs'
 import {docxText} from './src/docx.mjs'
 import {fakeCli,writeDocx} from './tests/fixtures.mjs'
 
@@ -54,6 +54,17 @@ try{
 
  for(const name of ['NUL','con.txt','COM1','a.','b '])assert.equal(reservedName(name),isWindows,name)
  assert.ok(!reservedName('console.js')&&!reservedName('nullable.ts'))
+
+ // Paths and files compare by identity, not spelling.
+ assert.ok(samePath(dir,join(dir,'bin','..')))
+ assert.ok(!samePath(dir,bin))
+ const sample=join(dir,'sample.txt')
+ writeFileSync(sample,'x')
+ const fd=openSync(sample,'r'),linked=lstatSync(sample),opened=fstatSync(fd)
+ closeSync(fd)
+ if(isWindows)console.log('lstat/fstat',JSON.stringify(Object.fromEntries(['ino','dev','nlink','size','mtimeMs','birthtimeMs'].map(k=>[k,[linked[k],opened[k]]]))))
+ assert.ok(sameFile(linked,opened))
+ assert.ok(!sameFile(linked,lstatSync(join(bin,'codex.cmd'))))
 
  const named=join(dir,'orca-cli')
  assert.deepEqual(orcaCommand(['status'],{ORCA_CLI_COMMAND:named}).slice(0,2),[named,['status']])

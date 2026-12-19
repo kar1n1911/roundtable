@@ -1,7 +1,7 @@
 // Operating system differences live here: PATH handling, finding and starting
 // executables, the Orca CLI, the browser and system file dialogs.
 import {execFile} from 'node:child_process'
-import {existsSync,readFileSync,readdirSync,statSync} from 'node:fs'
+import {existsSync,readFileSync,readdirSync,realpathSync,statSync} from 'node:fs'
 import {homedir} from 'node:os'
 import {basename,delimiter,dirname,extname,isAbsolute,join,parse} from 'node:path'
 
@@ -110,6 +110,24 @@ export function reservedName(name){
 export function isRoot(path){
  return typeof path==='string'&&isAbsolute(path)&&parse(path).root===path
 }
+/**
+ * Whether two existing paths name the same place. The native resolver expands Windows
+ * 8.3 short names such as RUNNER~1, which Git and other tools print in long form.
+ */
+export function samePath(a,b){
+ const real=p=>{const r=realpathSync.native(p);return isWindows?r.toLowerCase():r}
+ return real(a)===real(b)
+}
+
+/**
+ * Whether two stats of one path describe the same file. Some Windows Node releases report
+ * different inode numbers from lstat and fstat, so there size and timestamps must agree instead.
+ */
+export function sameFile(a,b){
+ if(a.ino===b.ino&&a.dev===b.dev)return true
+ return isWindows&&a.size===b.size&&a.mtimeMs===b.mtimeMs&&a.birthtimeMs===b.birthtimeMs
+}
+
 /** Splits an absolute path into its root and the rest. */
 export function splitRoot(path){
  const {root}=parse(path)
