@@ -1,4 +1,5 @@
 // Test helpers shared by the verify scripts on macOS, Linux and Windows.
+import {execFileSync} from 'node:child_process'
 import {rmSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
@@ -50,7 +51,16 @@ export async function waitExit(pid,ms=30000){
 export async function removeTree(dir,ms=20000){
  for(const end=Date.now()+ms;;){
    try{return rmSync(dir,{recursive:true,force:true})}
-   catch(e){if(!['EBUSY','EPERM','ENOTEMPTY'].includes(e.code)||Date.now()>end)throw e}
+   catch(e){
+     if(!['EBUSY','EPERM','ENOTEMPTY'].includes(e.code))throw e
+     if(Date.now()>end){
+       if(process.platform==='win32')try{
+         const script="Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*node*' } | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)\" }"
+         console.log('Node processes while removing '+dir+':\n'+execFileSync('powershell',['-NoProfile','-Command',script],{encoding:'utf8',windowsHide:true}))
+       }catch{}
+       throw e
+     }
+   }
    await delay(250)
  }
 }

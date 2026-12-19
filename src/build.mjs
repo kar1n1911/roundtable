@@ -13,8 +13,17 @@ import {isWindows,reservedName,resolveCommand,samePath,searchPath,systemEnv} fro
 const exec=promisify(execFile)
 const check=(x,msg)=>{if(!x)throw Error(msg)}
 const env={...systemEnv(),HOME:process.env.HOME??homedir(),PATH:searchPath(),LANG:'en_US.UTF-8',CI:'true',GIT_TERMINAL_PROMPT:'0',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null'}
+// Parallel tasks share one repository. Git takes ref and worktree locks without waiting, and
+// a concurrent `worktree add` can read another one's half-written metadata, so git runs one
+// command at a time. Model calls dominate a run, so this costs little.
+let gitQueue=Promise.resolve()
+function serial(fn){
+ const run=gitQueue.then(fn)
+ gitQueue=run.catch(()=>{})
+ return run
+}
 async function git(cwd,...args){
- const {stdout}=await exec('git',['-c','core.hooksPath=/dev/null','-c','user.name=Roundtable','-c','user.email=roundtable@localhost',...args],{cwd,env,timeout:60000,maxBuffer:8*1024*1024,windowsHide:true})
+ const {stdout}=await serial(()=>exec('git',['-c','core.hooksPath=/dev/null','-c','user.name=Roundtable','-c','user.email=roundtable@localhost',...args],{cwd,env,timeout:60000,maxBuffer:8*1024*1024,windowsHide:true}))
  return stdout.trimEnd()
 }
 function pathOK(f){
@@ -266,7 +275,7 @@ export async function build(run,save,signal,ask=dispatch){
    for(const t of passed)t.state='integrated'
    run.head=await git(integrated,'rev-parse','HEAD');update()
  }
- const patch=await exec('git',['diff','--binary',base,run.head],{cwd:integrated,env,maxBuffer:8000000,windowsHide:true})
+ const patch=await serial(()=>exec('git',['diff','--binary',base,run.head],{cwd:integrated,env,maxBuffer:8000000,windowsHide:true}))
  check(patch.stdout.length,'集成结果为空')
  run.patch=join(dir,'delivery.patch')
  writeFileSync(run.patch,patch.stdout)

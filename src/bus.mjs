@@ -1,6 +1,7 @@
 import {DatabaseSync} from 'node:sqlite'
 import {randomUUID} from 'node:crypto'
 import {mkdirSync} from 'node:fs'
+import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {spawn} from 'node:child_process'
 import {setTimeout as delay} from 'node:timers/promises'
@@ -36,7 +37,9 @@ export function bus(){
    if(online())return
    if(!node||!file)throw Error('请运行 node configure.mjs')
    let failed=false
-   const child=spawn(node,[file,'serve'],{detached:true,stdio:'ignore',cwd:root,windowsHide:true})
+   // Every path the service uses is absolute. Running it from the data directory would keep
+   // Windows from removing or renaming that directory while the service, or a child, is alive.
+   const child=spawn(node,[file,'serve'],{detached:true,stdio:'ignore',cwd:tmpdir(),windowsHide:true})
    child.on('error',()=>{failed=true})
    child.unref()
    for(let i=0;i<80&&!failed;i++){
