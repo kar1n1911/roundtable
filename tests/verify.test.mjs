@@ -1,36 +1,54 @@
-// Runs the offline verify scripts under node --test, each with its own throwaway HOME.
+// 计划执行门禁（node --test）的一部分：并行运行源码根目录全部离线 verify-*.mjs 验证脚本，各自使用独立临时 HOME。
+import assert from 'node:assert/strict'
 import {execFile} from 'node:child_process'
+import {readdirSync,rmSync} from 'node:fs'
 import {mkdtemp} from 'node:fs/promises'
-import {tmpdir} from 'node:os'
+import os from 'node:os'
 import {dirname,join,resolve} from 'node:path'
-import {test} from 'node:test'
+import {describe,test} from 'node:test'
 import {fileURLToPath} from 'node:url'
-import {removeTree} from './fixtures.mjs'
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..')
-const scripts=['verify-mcp','verify-platform','verify-effort','verify-templates','verify-long']
-const tail=text=>String(text||'').slice(-2000)
+const scripts=readdirSync(root).filter(f=>/^verify-.*\.mjs$/.test(f)).sort()
+const concurrency=Math.min(4,os.availableParallelism())
+const tail=text=>String(text||'').slice(-4000)
 
 function run(file,home){
   return new Promise(done=>{
     execFile(process.execPath,[join(root,file)],{
       cwd:root,
       windowsHide:true,
-      timeout:25000,
+      timeout:90000,
       killSignal:'SIGKILL',
-      maxBuffer:8*1024*1024,
-      env:{...process.env,HOME:home,USERPROFILE:home,CI:'true'}
+      maxBuffer:16*1024*1024,
+      env:{
+        ...process.env,
+        HOME:home,
+        USERPROFILE:home,
+        CI:'true',
+        GIT_CONFIG_NOSYSTEM:'1',
+        GIT_CONFIG_GLOBAL:os.devNull
+      }
     },(error,stdout,stderr)=>done({error,stdout,stderr}))
   })
 }
 
-for(const name of scripts)test(name,{concurrency:false,timeout:40000},async()=>{
-  const home=await mkdtemp(join(tmpdir(),'roundtable-'+name+'-'))
-  try{
-    const {error,stdout,stderr}=await run(name+'.mjs',home)
-    if(error){
-      const why=error.killed?'超过 25 秒被终止':'退出码 '+error.code
-      throw new Error(name+' 失败（'+why+'）\n--- stdout 末尾 ---\n'+tail(stdout)+'\n--- stderr 末尾 ---\n'+tail(stderr))
+describe('offline verify scripts',{concurrency},()=>{
+  for(const file of scripts)test(file,{timeout:100000},async()=>{
+    const name=file.replace(/\.mjs$/,'')
+    const home=await mkdtemp(join(os.tmpdir(),'roundtable-'+name+'-'))
+    try{
+      const {error,stdout,stderr}=await run(file,home)
+      if(error){
+        const why=error.killed||error.code==='ETIMEDOUT'
+          ?'超时（超过 90 秒被终止）'
+          :typeof error.code==='number'
+            ?'退出码 '+error.code
+            :String(error.signal?'信号 '+error.signal:error.code||error.message)
+        assert.fail(file+' 失败（'+why+'）\n--- stdout 末尾 ---\n'+tail(stdout)+'\n--- stderr 末尾 ---\n'+tail(stderr))
+      }
+    }finally{
+      rmSync(home,{recursive:true,force:true,maxRetries:5,retryDelay:50})
     }
-  }finally{await removeTree(home)}
+  })
 })
