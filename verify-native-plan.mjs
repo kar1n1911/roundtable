@@ -1,6 +1,9 @@
 // Native members edit plan tasks directly in an exported copy of the task head (src/build.mjs).
-// Real dispatch and real git run against fake codex and claude CLIs from tests/fixtures.mjs.
+// Real dispatch and real git run against fake codex, claude and agy CLIs from tests/fixtures.mjs.
 import {planner} from './src/plans.mjs'
+import {build,commandFor,digest,dispatch,normalize,snapshot} from './src/build.mjs'
+import {effectiveMode} from './src/cli-permissions.mjs'
+import {execute,cliTimeout} from './src/runtime.mjs'
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,readdirSync,realpathSync,rmSync} from 'node:fs'
 import {delimiter,join,basename} from 'node:path'
 import {tmpdir} from 'node:os'
@@ -14,21 +17,22 @@ for(const d of [temp,ctl,bin])mkdirSync(d)
 const saved={PATH:process.env.PATH,TMPDIR:process.env.TMPDIR,TEMP:process.env.TEMP,TMP:process.env.TMP,RT_CTL:process.env.RT_CTL}
 process.env.PATH=bin+delimiter+saved.PATH
 Object.assign(process.env,{TMPDIR:temp,TEMP:temp,TMP:temp,RT_CTL:ctl})
-// One fake for both runtimes. It logs how it was called, then edits its working directory as the scenario script says.
+// One fake for all three native runtimes. It logs how it was called, then edits its working directory as the scenario script says.
 const fake=String.raw`
 const fs=require('node:fs'),path=require('node:path')
 const ctl=process.env.RT_CTL
 const name=path.basename(process.argv[1]).replace(/\.cjs$/,'')
 const argv=process.argv.slice(2)
 const flag=k=>argv[argv.indexOf(k)+1]
-const input=fs.readFileSync(0,'utf8')
-const data=JSON.parse(input.trim().split('\n').pop())
+const raw=name==='agy'?flag('-p'):fs.readFileSync(0,'utf8')
+const data=JSON.parse(raw.trim().split('\n').pop())
 const cwd=fs.realpathSync(process.cwd())
-const mode=name==='codex'?flag('--sandbox'):flag('--permission-mode')
-const everything=argv.join(' ')+input
-fs.appendFileSync(path.join(ctl,'calls.jsonl'),JSON.stringify({who:name,op:data.op,task:data.task?.id,cwd,git:fs.existsSync(path.join(cwd,'.git')),mode,
-  feedback:data.feedback||'',editPrompt:everything.includes('不要把文件内容放进回复'),size:input.length,sources:data.sources,listing:fs.readdirSync(cwd,{recursive:true}).sort()})+'\n')
+const mode=name==='codex'?flag('--sandbox'):name==='agy'?flag('--mode'):flag('--permission-mode')
+const everything=name==='agy'?argv.join(' '):argv.join(' ')+raw
+fs.appendFileSync(path.join(ctl,'calls.jsonl'),JSON.stringify({who:name,op:data.op||'discuss',task:data.task?.id,cwd,git:fs.existsSync(path.join(cwd,'.git')),mode,argv,
+  feedback:data.feedback||'',resumeNote:data.resumeNote||'',editPrompt:everything.includes('不要把文件内容放进回复'),size:raw.length,sources:data.sources,listing:fs.readdirSync(cwd,{recursive:true}).sort()})+'\n')
 const out=o=>process.stdout.write(JSON.stringify(o))
+if(!data.op)return out({op:'say',body:'ok'})
 if(data.op==='review')return out({approved:true,reason:'ok'})
 if(data.op==='consult')return out({reply:'use the shared helper'})
 const steps=JSON.parse(fs.readFileSync(path.join(ctl,'script.json'),'utf8'))[data.task.id]
@@ -42,10 +46,11 @@ for(const [p,c] of Object.entries(step.write||{})){
 }
 for(const p of step.remove||[])fs.rmSync(p)
 for(const [p,target] of Object.entries(step.symlink||{}))fs.symlinkSync(target,p)
-out(step.reply||{done:true,summary:'ok',deleted:step.deleted||[]})
+out(step.fail?{__fail:step.fail}:step.reply||{done:true,summary:'ok',deleted:step.deleted||[]})
 `
 fakeCli(bin,'codex',fake)
 fakeCli(bin,'claude',fake)
+fakeCli(bin,'agy',fake)
 const people=['codex','claude'].map(who=>({who,role:who==='codex'?'engineer':'reviewer',model:'',runtime:who}))
 const git=(cwd,...args)=>execFileSync('git',['-c','user.name=Test','-c','user.email=test@localhost','-c','commit.gpgsign=false',...args],{cwd,encoding:'utf8',env:{...process.env,GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1'}}).trim()
 const good='export default 1\n'
@@ -62,13 +67,13 @@ function repository(name){
   return repo
 }
 const calls=()=>existsSync(join(ctl,'calls.jsonl'))?readFileSync(join(ctl,'calls.jsonl'),'utf8').trim().split('\n').filter(Boolean).map(x=>JSON.parse(x)):[]
-async function scenario(name,{tasks,script,access}){
+async function scenario(name,{tasks,script,access,members=people}){
   const repo=repository(name)
   rmSync(ctl,{recursive:true,force:true});mkdirSync(ctl)
   writeFileSync(join(ctl,'script.json'),JSON.stringify(script))
   const store=new Map(),storage={get:k=>structuredClone(store.get(k)),set:(k,v)=>store.set(k,structuredClone(v))}
   const plan=planner(storage,{root:join(base,name,'out')})
-  const room=name,control=(action,params={})=>plan.control({room,action,version:plan.get(room)?.version??0,repo,test:'node',...params},people,undefined,access)
+  const room=name,control=(action,params={})=>plan.control({room,action,version:plan.get(room)?.version??0,repo,test:'node',...params},members,undefined,access)
   try{
     await control('plan-draft',{json:JSON.stringify({goal:name,tasks})})
     await control('plan-approve',{hash:plan.get(room).hash})
@@ -81,6 +86,39 @@ async function scenario(name,{tasks,script,access}){
     assert.equal(git(repo,'rev-list','--count','HEAD'),'1')
     return {run,all,implement:all.filter(c=>c.op==='implement'),review:all.filter(c=>c.op==='review'),integration:join(run.dir,'integration'),repo}
   }finally{await plan.close()}
+}
+async function buildScenario(name,{tasks,script,members=people,options,onSave}){
+  const repo=repository(name)
+  rmSync(ctl,{recursive:true,force:true});mkdirSync(ctl)
+  writeFileSync(join(ctl,'script.json'),JSON.stringify(script))
+  const source=await snapshot(repo)
+  const spec={...source,command:commandFor('node'),people:members,plan:normalize({goal:name,tasks},members)}
+  const dir=join(base,name,'out','runs','run-1')
+  mkdirSync(dir,{recursive:true,mode:0o700})
+  const run={room:name,version:1,status:'running',spec,hash:digest(spec),dir,approvedAt:new Date().toISOString(),calls:0,messages:[],proposals:[],tasks:structuredClone(spec.plan.tasks).map(t=>({...t,state:'pending'}))}
+  const notes=[]
+  const controller=new AbortController()
+  const save=x=>{
+    const note=x.tasks?.[0]?.error
+    if(note)notes.push(note)
+    onSave?.(x,controller)
+  }
+  const ask=async(...a)=>{
+    const r=await dispatch(...a)
+    if(r?.__fail)throw Error(r.__fail)
+    return r
+  }
+  try{
+    await build(run,save,controller.signal,ask,options)
+  }catch(e){
+    if(controller.signal.aborted)run.status='cancelled'
+    else{run.status='blocked';run.error=(e?.message??String(e)).slice(-1500)}
+  }
+  const all=calls()
+  assert.deepEqual(readdirSync(temp).filter(x=>/^roundtable-(edit|inputs)-/.test(x)),[],name+': temporary directories were not cleaned up')
+  assert.equal(git(repo,'status','--porcelain'),'')
+  assert.equal(git(repo,'rev-list','--count','HEAD'),'1')
+  return {run,notes,all,implement:all.filter(c=>c.op==='implement'),review:all.filter(c=>c.op==='review'),integration:join(run.dir,'integration'),repo}
 }
 const commits=r=>Number(git(r.integration,'rev-list','--count','integration'))
 const patch=r=>readFileSync(r.run.patch,'utf8')
@@ -100,6 +138,8 @@ try{
   assert.ok(impl.size<20000,'large files are not embedded in the prompt')
   assert.equal(r.review.length,1)
   assert.equal(r.review[0].who,'claude');assert.equal(r.review[0].mode,'plan','review stays read-only')
+  assert.equal(r.review[0].argv[r.review[0].argv.indexOf('--permission-mode')+1],'plan')
+  assert.ok(!r.review[0].argv.includes('acceptEdits'))
   assert.equal(r.review[0].git,false);assert.ok(basename(r.review[0].cwd).startsWith('roundtable-inputs-'))
   assert.ok(!r.all.some(c=>c.mode==='danger-full-access'))
   assert.equal(commits(r),3)
@@ -182,7 +222,120 @@ try{
   assert.equal(r.implement[0].who,'claude');assert.equal(r.implement[0].mode,'acceptEdits');assert.equal(r.implement[0].git,false)
   assert.ok(basename(r.implement[0].cwd).startsWith('roundtable-edit-')&&r.implement[0].editPrompt)
   assert.equal(r.review[0].who,'codex');assert.equal(r.review[0].mode,'read-only')
+  assert.equal(r.review[0].argv[r.review[0].argv.indexOf('--sandbox')+1],'read-only')
+  assert.ok(!r.review[0].argv.includes('workspace-write')&&!r.review[0].argv.includes('danger-full-access'))
   console.log('PASS claude worker edits in place, codex review is read-only')
+
+  // 10. In a disposable review copy, agy gets proceed-in-sandbox with plan mode (no accept-edits); in a room read-only discussion, agy stays strict.
+  const agyMembers=['codex','agy'].map(who=>({who,role:who==='codex'?'engineer':'reviewer',model:'',runtime:who}))
+  r=await scenario('agy-review',{tasks:[task('T1',['feature.mjs'],'codex')],script:{T1:[{write:{'feature.mjs':good}}]},access:{root:'unused',mode:'full'},members:agyMembers})
+  assert.equal(r.run.status,'done',r.run.error)
+  assert.equal(r.review.length,1)
+  const [agyReview]=r.review
+  assert.equal(agyReview.who,'agy');assert.equal(agyReview.mode,'plan');assert.equal(agyReview.git,false)
+  assert.ok(basename(agyReview.cwd).startsWith('roundtable-inputs-'))
+  const agyFlags=a=>a.slice(0,a.indexOf('-p'))
+  assert.ok(agyFlags(agyReview.argv).includes('--sandbox'))
+  assert.equal(agyReview.argv[agyReview.argv.indexOf('--mode')+1],'plan')
+  assert.ok(agyFlags(agyReview.argv).some(a=>a.includes('proceed-in-sandbox')))
+  assert.ok(!agyFlags(agyReview.argv).some(a=>a.includes('accept-edits')))
+  assert.deepEqual(JSON.parse(agyReview.argv[agyReview.argv.indexOf('--settings')+1]),{toolPermission:'proceed-in-sandbox',allowNonWorkspaceAccess:false})
+  assert.equal(effectiveMode(r.repo,'scratch'),'read')
+  assert.equal(cliTimeout(r.repo,'scratch',{}),150000)
+  const say=await execute({who:'agy',role:'reviewer',model:'',runtime:'agy',room:'discuss'},{events:[],tasks:[],access:{root:r.repo,mode:'read'}},new AbortController().signal)
+  assert.equal(say.op,'say')
+  const discuss=calls().at(-1)
+  assert.equal(discuss.who,'agy');assert.equal(discuss.op,'discuss');assert.equal(discuss.cwd,r.repo)
+  assert.ok(agyFlags(discuss.argv).includes('--sandbox'))
+  assert.equal(discuss.argv[discuss.argv.indexOf('--mode')+1],'plan')
+  assert.ok(agyFlags(discuss.argv).some(a=>a.includes('strict')))
+  assert.ok(!agyFlags(discuss.argv).some(a=>a.includes('proceed-in-sandbox')||a.includes('accept-edits')))
+  assert.deepEqual(JSON.parse(discuss.argv[discuss.argv.indexOf('--settings')+1]),{toolPermission:'strict',allowNonWorkspaceAccess:false})
+  console.log('PASS agy scratch review uses proceed-in-sandbox in plan mode, room read-only discussion stays strict')
+
+  // 11. Transient rate-limit / network errors back off and retry up to twice, preserving in-place native edits; 3 consecutive 429s block; abort ends waiting within 1s.
+  r=await buildScenario('retry-429-ok',{
+    tasks:[task('T1',['feature.mjs','keep.txt'])],
+    script:{T1:[
+      {write:{'feature.mjs':good},fail:'HTTP 429 RESOURCE_EXHAUSTED: rate limit exceeded'},
+      {write:{'keep.txt':'kept\n'},reply:{done:true,summary:'resumed after 429',deleted:[]}}
+    ]},
+    options:{retryDelays:[30,60]}
+  })
+  assert.equal(r.run.status,'done',r.run.error)
+  assert.equal(r.run.tasks[0].state,'integrated')
+  assert.equal(r.run.tasks[0].attempt,1,'transient retry does not consume an implementation attempt')
+  assert.equal(r.run.tasks[0].error,undefined)
+  assert.ok(r.notes.includes('限流或网络中断，1 秒后重试（第 1 次）'),JSON.stringify(r.notes))
+  assert.equal(r.implement.length,2)
+  assert.equal(r.implement[0].cwd,r.implement[1].cwd,'retry reuses the same edit directory')
+  assert.equal(r.implement[0].resumeNote,'')
+  assert.equal(r.implement[1].resumeNote,'上次调用中断，目录保留了已做的改动，请先核对再继续')
+  assert.deepEqual(r.implement[1].listing,['feature.mjs','keep.txt'])
+  assert.ok(patch(r).includes('feature.mjs')&&patch(r).includes('+export default 1')&&patch(r).includes('+kept'))
+
+  r=await buildScenario('retry-429-block',{
+    tasks:[task('T1',['feature.mjs'])],
+    script:{T1:[
+      {fail:'HTTP 429 Too Many Requests: 触发限流'},
+      {fail:'HTTP 429 Too Many Requests: 触发限流'},
+      {fail:'HTTP 429 Too Many Requests: 触发限流'}
+    ]},
+    options:{retryDelays:[20,40]}
+  })
+  assert.equal(r.run.status,'blocked')
+  assert.equal(r.run.tasks[0].state,'blocked')
+  assert.match(r.run.error,/429.*触发限流/)
+  assert.match(r.run.tasks[0].error,/429.*触发限流/)
+  assert.equal(r.implement.length,3)
+  assert.ok(r.implement.every(c=>c.resumeNote===''),'no resumeNote when edit directory has no changes')
+  assert.ok(r.notes.includes('限流或网络中断，1 秒后重试（第 1 次）'))
+  assert.ok(r.notes.includes('限流或网络中断，1 秒后重试（第 2 次）'))
+  assert.equal(commits(r),1)
+  assert.ok(!r.run.patch)
+
+  let waitStartedAt=0,abortedAt=0,safety
+  try{
+    r=await buildScenario('retry-429-abort',{
+      tasks:[task('T1',['feature.mjs'])],
+      script:{T1:[
+        {write:{'feature.mjs':good},fail:'429 RESOURCE_EXHAUSTED'},
+        {write:{'feature.mjs':good}}
+      ]},
+      onSave:(x,controller)=>{
+        if(!safety)safety=setTimeout(()=>controller.abort(),2000)
+        if(!waitStartedAt&&x.tasks?.[0]?.error==='限流或网络中断，60 秒后重试（第 1 次）'){
+          waitStartedAt=Date.now()
+          setTimeout(()=>{abortedAt=Date.now();controller.abort()},20)
+        }
+      }
+    })
+  }finally{clearTimeout(safety)}
+  const abortElapsed=Date.now()-abortedAt
+  assert.ok(abortedAt>0,'entered the default 60s retry wait before aborting')
+  assert.ok(abortElapsed<1000&&Date.now()-waitStartedAt<1000,`abort took ${abortElapsed}ms, expected < 1000ms`)
+  assert.equal(r.run.status,'cancelled')
+  assert.equal(r.implement.length,1,'retry call did not run after abort')
+
+  r=await buildScenario('retry-net-ok',{
+    tasks:[task('T1',['feature.mjs'])],
+    script:{T1:[{fail:'socket hang up'},{write:{'feature.mjs':good}}]},
+    options:{retryDelays:[10,20]}
+  })
+  assert.equal(r.run.status,'done',r.run.error)
+  assert.equal(r.implement.length,2)
+
+  const timeoutStart=Date.now()
+  r=await buildScenario('no-retry-timeout',{
+    tasks:[task('T1',['feature.mjs'])],
+    script:{T1:[{fail:'codex 超时'}]}
+  })
+  assert.equal(r.run.status,'blocked')
+  assert.match(r.run.error,/codex 超时/)
+  assert.equal(r.implement.length,1,'non-transient timeout does not retry')
+  assert.ok(!r.notes.some(n=>n.includes('秒后重试')))
+  assert.ok(Date.now()-timeoutStart<5000,'non-transient error did not enter 60s backoff')
+  console.log('PASS transient 429/network backoff retry preserves edits, 3x 429 blocks, signal aborts wait < 1s')
 }finally{
   for(const [k,v] of Object.entries(saved))v===undefined?delete process.env[k]:process.env[k]=v
   rmSync(base,{recursive:true,force:true})

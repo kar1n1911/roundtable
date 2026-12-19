@@ -2,6 +2,7 @@ import {roles} from './profiles.mjs'
 import {forStage} from './effort.mjs'
 import {collaboration,protocol,specTask} from './collaboration.mjs'
 import {execFile} from 'node:child_process'
+import {setTimeout as sleep} from 'node:timers/promises'
 import {promisify} from 'node:util'
 import {homedir,tmpdir} from 'node:os'
 import {copyFileSync,mkdtempSync,rmSync,mkdirSync,writeFileSync,readFileSync,existsSync,lstatSync,readdirSync,realpathSync} from 'node:fs'
@@ -231,7 +232,33 @@ export async function adopt(tree,edit,t,answer){
   }
   return legacy(tree,t,answer)
 }
-export async function build(run,save,signal,ask=dispatch){
+function hasEdits(edit){
+  const base=baselines.get(edit)
+  if(!base||!existsSync(edit))return false
+  const dirs=new Set()
+  for(const name of base.keys())for(let d=dirname(name);d!=='.'&&d!=='/';d=dirname(d))dirs.add(d)
+  let count=0,dirty=false
+  const walk=rel=>{
+    for(const e of readdirSync(join(edit,rel),{withFileTypes:true})){
+      if(dirty)return
+      const p=rel?rel+'/'+e.name:e.name
+      if(e.isDirectory()){if(dirs.has(p))walk(p);else dirty=true}
+      else if(e.isFile()){count++;if(!base.has(p)||sha(readFileSync(join(edit,p)))!==base.get(p))dirty=true}
+      else dirty=true
+    }
+  }
+  walk('')
+  return dirty||count!==base.size
+}
+const resumeNote='上次调用中断，目录保留了已做的改动，请先核对再继续'
+const transientRe=/\b429\b|RESOURCE_EXHAUSTED|rate[\s_-]*limit|限流|额度|ECONNRESET|ETIMEDOUT|socket hang up|响应流中断/i
+function isTransient(e,signal){
+  if(!e||signal?.aborted||e.protocol||e.name==='AbortError')return false
+  return transientRe.test([e.message??e,e.code,e.cause?.message,e.cause?.code].filter(Boolean).join(' '))
+}
+export async function build(run,save,signal,ask=dispatch,options={}){
+ if(ask&&typeof ask==='object'){options=ask;ask=options.ask??dispatch}
+ const delays=Array.isArray(options?.retryDelays)?options.retryDelays.slice(0,2):[60000,180000]
  const {spec,dir}=run
  const {repo,base,people,plan,command}=spec
  const integrated=join(dir,'integration')
@@ -253,12 +280,30 @@ export async function build(run,save,signal,ask=dispatch){
    if(member.effort)(run.effortLog??=[]).push({call:run.calls,who,op,task:input.task?.id,effort:member.effort})
    update()
    const data=structuredClone({op,goal:plan.goal,constraints:plan.constraints,...input})
-   const result=(queues.get(who)??Promise.resolve()).then(()=>{
-     signal.throwIfAborted()
-     if(!tree||!nativeCLI(member))return ask(member,hint,data,signal)
-      // Writing is fixed at workspace, whatever the room grants. Reviews and other calls stay read-only.
-      if(edit&&op==='implement')return ask(member,hint,data,signal,edit,'workspace')
-     return withInputs(tree,data.task,workspace=>ask(member,hint,data,signal,workspace,op==='implement'?'workspace':'read'))
+   const taskId=typeof input.task==='string'?input.task:input.task?.id
+   const t=taskId&&run.tasks.find(x=>x.id===taskId)
+   const invoke=payload=>{
+     if(!tree||!nativeCLI(member))return ask(member,hint,payload,signal)
+     // Writing is fixed at workspace, whatever the room grants. Reviews and other calls stay read-only.
+     if(edit&&op==='implement')return ask(member,hint,payload,signal,edit,'workspace')
+     return withInputs(tree,payload.task,workspace=>ask(member,hint,payload,signal,workspace,op==='implement'?'workspace':'scratch'))
+   }
+   const result=(queues.get(who)??Promise.resolve()).then(async()=>{
+     for(let k=0;;k++){
+       signal.throwIfAborted()
+       const payload=k>0&&edit&&op==='implement'&&hasEdits(edit)?{...data,resumeNote}:data
+       try{return await invoke(payload)}catch(e){
+         if(!isTransient(e,signal)||k>=delays.length)throw e
+         const waitMs=Math.max(0,Number(delays[k])||0)
+         const note='限流或网络中断，'+Math.ceil(waitMs/1000)+' 秒后重试（第 '+(k+1)+' 次）'
+         if(t)t.error=note;else run.error=note
+         update()
+         await sleep(waitMs,undefined,{signal})
+         signal.throwIfAborted()
+         if(t)delete t.error;else delete run.error
+         update()
+       }
+     }
    })
    queues.set(who,result.catch(()=>{}))
    const reply=await result
