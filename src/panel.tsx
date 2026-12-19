@@ -3,6 +3,7 @@ import {fields,planPanel,resetPlan} from './plan-panel'
 import {atom,Badge,Box,Button,Card,Heading,Input,plugin,read,Row,set,Stack,Text,Textarea,type PanelContext} from 'orca'
 import {members,resetMembers,oauth,pollOAuth,syncOAuth} from './members'
 import type {Room} from './protocol'
+import {USER} from './identity.mjs'
 const confirmFull=atom(false)
 const draft=atom(''), name=atom('project','main',{persist:'plugin'}),data=atom<Room|null>(null),err=atom(''),busy=atom(false)
 const expanded=atom<{room:string,key:string,page:number,pages:number,text:string}|null>(null)
@@ -179,8 +180,8 @@ export default function Panel(){
   </Row>
   <Box maxHeight={330} scroll="y" gap="sm">
     {!feed.length&&<Card title="从一个想法开始" description="在下方发言或发布任务。启用成员后，他们就能参与讨论。"/>}
-    {feed.slice(0,read(more)?60:8).map(m=><Box key={m.key} background={m.who==='Cole'?'accent':'muted'} radius="md" padding="sm" gap="xs">
-      <Row wrap justify="between"><Text weight="semibold">{m.who==='Cole'?'我':m.who}</Text><Text muted size="xs">{m.what} · {m.at.slice(11,16)} UTC</Text></Row>
+    {feed.slice(0,read(more)?60:8).map(m=><Box key={m.key} background={m.who===USER?'accent':'muted'} radius="md" padding="sm" gap="xs">
+      <Row wrap justify="between"><Text weight="semibold">{m.who===USER?'我':m.who}</Text><Text muted size="xs">{m.what} · {m.at.slice(11,16)} UTC</Text></Row>
       {!!m.body&&message(m.body,m.detail)}
     </Box>)}
     {feed.length>8&&<Button variant="ghost" onPress={()=>set(more,!read(more))}>{read(more)?'收起记录':'查看更多讨论'}</Button>}
@@ -211,7 +212,7 @@ export default function Panel(){
  {d.tasks.map(t=><Stack key={String(t.id)} gap="xs">
  <Row wrap><Badge tone="accent">{t.state==='review'?'待复核':labels[t.state]}</Badge><Text>#{t.id} {t.owner||''}</Text></Row>
  {message(t.title,t.titleDetail)}{t.result&&message(t.result,t.resultDetail)}
- <Row wrap>{!active&&(t.state==='open'?['claim']:t.state==='working'&&t.owner==='Cole'?['submit','release']:t.state==='review'&&t.owner!=='Cole'?['approve','reject']:[]).map(op=><Button key={op} disabled={lock||(blank&&['submit','reject'].includes(op))} onPress={()=>send(op,t.id)}>{labels[op]}</Button>)}</Row>
+ <Row wrap>{!active&&(t.state==='open'?['claim']:t.state==='working'&&t.owner===USER?['submit','release']:t.state==='review'&&t.owner!==USER?['approve','reject']:[]).map(op=><Button key={op} disabled={lock||(blank&&['submit','reject'].includes(op))} onPress={()=>send(op,t.id)}>{labels[op]}</Button>)}</Row>
  </Stack>)}
  </Stack>
 </Stack>}

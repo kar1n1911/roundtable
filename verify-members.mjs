@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import {setImmediate as flush} from 'node:timers/promises'
 const dir=mkdtempSync(join(tmpdir(),'rt-multi-'))
 const db=new Map(),storage={get:k=>structuredClone(db.get(k)),set:(k,v)=>db.set(k,structuredClone(v))}
-const room='demo',read=(room,after=0,input={})=>act({who:'Cole',...input,room,after},dir)
+const room='demo',read=(room,after=0,input={})=>act({who:'用户',...input,room,after},dir)
 const pending=[]
 const make=()=>manager({storage},read,p=>new Promise(resolve=>pending.push({p,resolve})),async p=>p.model)
 let team=make()
@@ -46,7 +46,7 @@ try{
  await add('gptB','chatgpt','test-b')
  await add('本地','local',local.model,{port})
  await assert.rejects(add('GPTa','codex','x'),/占用/)
- for(const who of ['__proto__','Cole','constructor','a/b'])await assert.rejects(add(who,'claude','opus'),/成员名/)
+ for(const who of ['__proto__','用户','constructor','a/b'])await assert.rejects(add(who,'claude','opus'),/成员名/)
  await add('G1','gemini','',{session:'123456789'})
  await assert.rejects(add('G2','gemini','',{session:'123456789'}),/已绑定/)
  await change('G1','detach')

@@ -14,6 +14,7 @@ import {view} from './research.mjs'
 import {bus} from './bus.mjs'
 import {nodePath,servicePath} from './paths.mjs'
 import {projects,projectFor} from './projects.mjs'
+import {USER} from './identity.mjs'
 let client,auth
 export default async function activate(orca){
  client=bus()
@@ -109,7 +110,7 @@ export default async function activate(orca){
      return {...result,oldReplyLimit:result.longReplyVersion!==1,projectRead:result.projectReadVersion===3,legacyService:result.teamImportVersion!==1,online:true,project,oauth:auth.request('status'),former:former()}
    }
    if(input.action)throw Error('请先启动后台服务')
-   const board=previewBoard(act({...input,who:'Cole'}))
+   const board=previewBoard(act({...input,who:USER}))
    // Match the daemon's JSON transport. Orca rejects undefined optional fields.
    const study=view(client.get('research/v1/'+input.room))
    return JSON.parse(JSON.stringify({...board,project,oauth:auth.request('status'),former:former(),plan:client.get('plan/'+input.room),study,online:false,peers:(client.get('members-v3')??[]).filter(p=>p.room===input.room)}))

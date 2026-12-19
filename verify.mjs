@@ -8,7 +8,7 @@ const home=mkdtempSync(join(tmpdir(),'rt-'))
 const options={cwd:new URL('.',import.meta.url),env:{...process.env,HOME:home,USERPROFILE:home}}
 const call=async(...args)=>JSON.parse((await promisify(execFile)(process.execPath,['cli.mjs',...args],options)).stdout)
 try{
- await call('alpha','Cole','task','Check proof')
+ await call('alpha','用户','task','Check proof')
  const race=await Promise.allSettled(Array.from({length:12},(_,i)=>call('alpha','peer'+i,'claim','1')))
  assert.equal(race.filter(x=>x.status==='fulfilled').length,1)
  for(const x of race)if(x.status==='rejected')assert.match(x.reason.stderr,/身份/)

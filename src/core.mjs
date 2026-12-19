@@ -2,11 +2,26 @@ import {DatabaseSync} from 'node:sqlite'
 import {mkdirSync} from 'node:fs'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
+import {LEGACY_USER,USER} from './identity.mjs'
+
+// Version 1 renames the pre-1.1 user identity. Members could never use that name.
+function migrate(db){
+  if(db.prepare('PRAGMA user_version').get().user_version>=1)return
+  db.exec('BEGIN IMMEDIATE')
+  try{
+    if(db.prepare('PRAGMA user_version').get().user_version<1){
+      db.prepare('UPDATE events SET who=? WHERE who=?').run(USER,LEGACY_USER)
+      db.prepare('UPDATE tasks SET owner=? WHERE owner=?').run(USER,LEGACY_USER)
+      db.exec('PRAGMA user_version=1')
+    }
+    db.exec('COMMIT')
+  }catch(e){db.exec('ROLLBACK');throw e}
+}
 
 export function act({room,who,op='read',body='',id=0,after=0},dir=join(homedir(),'.orca-roundtable')) {
   for(const name of [room,who]) if(typeof name!=='string'|| !/^[\p{L}\p{N}_-]{1,48}$/u.test(name)) throw Error('名称限 1–48 个字母、数字、汉字、下划线或连字符')
   if(typeof body!=='string')throw Error('消息正文必须是文本')
-  if(who==='Cole'&&body.length>4000)throw Error('输入内容限 4000 字符')
+  if(who===USER&&body.length>4000)throw Error('输入内容限 4000 字符')
   if(body.includes('\0'))throw Error('消息正文不能包含空字符')
   body=body.trim()
   if(['say','task','submit','reject'].includes(op)&&!body) throw Error('请填写内容')
@@ -16,8 +31,9 @@ export function act({room,who,op='read',body='',id=0,after=0},dir=join(homedir()
     db.exec(`PRAGMA busy_timeout=5000;
       CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY,room TEXT,who TEXT,op TEXT,body TEXT,task INTEGER,at TEXT DEFAULT CURRENT_TIMESTAMP);
       CREATE INDEX IF NOT EXISTS byroom ON events(room,seq);
-      CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY,room TEXT,title TEXT,state TEXT,owner TEXT,result TEXT);
-      BEGIN ${op==='read'?'':'IMMEDIATE'}`)
+      CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY,room TEXT,title TEXT,state TEXT,owner TEXT,result TEXT);`)
+    migrate(db)
+    db.exec(`BEGIN ${op==='read'?'':'IMMEDIATE'}`)
     const run=(s,...a)=>db.prepare(s).run(...a)
     if(op!=='read'){
       if(op==='task') id=run("INSERT INTO tasks(room,title,state) VALUES(?,?,'open')",room,body).lastInsertRowid
@@ -56,7 +72,7 @@ export function publishResearch(r,phase,answers,dir=join(homedir(),'.orca-roundt
    if(saved.changes){
      if(r.source)db.prepare('INSERT OR IGNORE INTO research_links VALUES(?,?,?,?,?)').run(r.room,r.id,r.source.round,r.source.phase,r.source.kind)
      const add=db.prepare('INSERT INTO events(room,who,op,body) VALUES(?,?,?,?)')
-     if(phase==='answer')add.run(r.room,'Cole','question',r.question)
+     if(phase==='answer')add.run(r.room,USER,'question',r.question)
      for(const doc of docs)add.run(r.room,doc.who,phase,doc.label+' · '+doc.body.slice(0,350)+(doc.body.length>350?'…':''))
    }
    db.exec('COMMIT')

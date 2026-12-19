@@ -1,4 +1,4 @@
-# Roundtable 1.0.1 · macOS / Orca
+# Roundtable 1.1.0 · macOS / Orca
 
 **让多个模型独立作答、匿名互审，汇总证据与分歧。从任一公开阶段继续追问、设计实验或修订报告。**
 
@@ -60,7 +60,7 @@
 
 新研究默认自动恢复。网络、超时、限流、空稿、超长和后台中断每阶段每席最多自动重试两次，普通延迟 4/8 秒，限流 30/60 秒，由后台轮询触发。超时后缩减后续输入预算，最低 32 KiB。登录、权限和未知故障留给用户处理。后台重新启动时恢复未完成阶段，已交稿件保留。未确认的请求可能重复消耗额度。可在发起前关闭自动恢复。手动重试重新开始该席的重试计数。确需跳过时，主页面只允许跳过已失败的席位，至少保留两人，综合阶段不可跳过。跳过后的报告标注缺席。不会自动切换角色、模型或提高权限。
 
-## 从 Orca 会话调用已有团队
+## 从 Orca 会话调用已有团队 · v1.1.0 起市场版可用
 
 在支持插件 MCP 的会话里，先用 `list_teams` 查房间 ID，再用 `team_status` 检查成员、剩余次数、讨论、研究、计划及权限。只选择用户指定的团队。以下示例假设房间为 main。
 
@@ -131,9 +131,9 @@
 
 ## 本机安装
 
-**从 Orca 市场安装**　使用 macOS、Orca 1.4.276 及以上版本和 Node.js 22.13 及以上版本。插件会在 Homebrew、/usr/local/bin 和 PATH 中寻找 Node。安装后在「圆桌」侧栏配置并登录模型，打开主页面，启动后台。市场版可直接使用圆桌界面。若需要 Orca 会话内的 MCP 工具，请使用下方的开发目录安装方式，避免同时启用两份插件。
+**从 Orca 市场安装**　使用 macOS、Orca 1.4.276 及以上版本和 Node.js 22.13 及以上版本。插件会在 Homebrew、/usr/local/bin 和 PATH 中寻找 Node。安装后在「圆桌」侧栏配置并登录模型，打开主页面，启动后台。市场版包含圆桌界面和 Orca 会话内的 MCP 团队工具。MCP 通过 `/bin/sh` 启动器读取 Orca 数据目录中 `plugins/kar1n1911.roundtable/current` 指向的已安装版本，再按同样顺序寻找 Node，因此清单不含本机路径。Orca 审批时会显示这条启动命令，更新后需重新批准。批准后新建 Orca 会话才能看到工具。不要与开发版同时启用。
 
-**从源码安装（含 MCP）**
+**从源码安装**
 
 ```sh
 git clone https://github.com/kar1n1911/roundtable.git
@@ -174,7 +174,7 @@ orca plugin inspect . --json
 orca plugin dev load . --json
 ```
 
-按 Orca 输出审查权限并批准。configure 登记可选 MCP 的绝对路径，移动目录或更换 Node 版本后重跑。内置成员通过独立 Node 调度进程调用，均不依赖 MCP。插件申请 storage:own 和 workspace:read，但 Node Worker 本身可读写文件、联网、调用子进程。只安装自己信任的源码。
+按 Orca 输出审查权限并批准。configure 把 MCP 改为指向当前目录和 Node 的绝对路径，移动目录或更换 Node 版本后重跑。提交时用 `src/mcp-portable.json` 中的可移植启动器替换这些路径，`node verify-mcp.mjs` 检查两种写法。内置成员通过独立 Node 调度进程调用，均不依赖 MCP。插件申请 storage:own 和 workspace:read，但 Node Worker 本身可读写文件、联网、调用子进程。只安装自己信任的源码。
 
 ## 团队预设与导入
 
@@ -236,7 +236,7 @@ ChatGPT OAuth 使用 Responses 的 reasoning.effort，Codex 传 model_reasoning_
 
 在「成员」中选择模型入口、模型 ID、角色和名称，点「添加并启动」。发言、领任务、计划分工和审查都按成员名区分。先发言，再发布一个任务，例如「为二分查找设计一个边界用例」。任务领取后可提交，提交需其他成员复核。面板输入框也提供提交内容或驳回理由。成员可以沉默。每轮最多自动调用两次，额度不足时可追加两次。切换房间不会暂停旧成员。
 
-历史数据库 ~/.orca-roundtable/rooms.db 保留。0.2 的终端绑定不会自动启用，原 codex 名下未完成任务不会转给 chatgpt。CLI 手动查看示例为 `node cli.mjs main Cole read`。面板展示最近 30 条事件和最多 50 项任务。成员普通回复和任务提交全文保存，超过 4000 字符时点击「查看全文」分页查看。模型上下文优先保留最新回复，按字节预算纳入最近 20 条事件与最多 20 项任务，过长时保留首尾，未实现完整长期记忆。调度服务运行时约每三秒检查一次房间。
+历史数据库 ~/.orca-roundtable/rooms.db 保留。0.2 的终端绑定不会自动启用，原 codex 名下未完成任务不会转给 chatgpt。CLI 手动查看示例为 `node cli.mjs main 用户 read`。面板展示最近 30 条事件和最多 50 项任务。成员普通回复和任务提交全文保存，超过 4000 字符时点击「查看全文」分页查看。模型上下文优先保留最新回复，按字节预算纳入最近 20 条事件与最多 20 项任务，过长时保留首尾，未实现完整长期记忆。调度服务运行时约每三秒检查一次房间。
 
 ## 后台与笔记
 
@@ -246,7 +246,7 @@ ChatGPT OAuth 使用 Responses 的 reasoning.effort，Codex 传 model_reasoning_
 
 ## 验证范围
 
-可选布局回归需 Playwright 和 Chrome。运行 `node tests/studio-layout.cjs` 检查长报告滚动、侧栏高度及离线按钮间距。
+`node verify-mcp.mjs` 用临时 Orca 数据目录检查公开版 MCP 启动器、HOME 回退、工具列表，以及缺失或过期安装时的报错。可选布局回归需 Playwright 和 Chrome。运行 `node tests/studio-layout.cjs` 检查长报告滚动、侧栏高度及离线按钮间距。
 
 `node verify-continuation.mjs` 使用临时 SQLite 与模拟席位验证续研，`node verify-service.mjs` 覆盖 Worker、独立调度进程、历史及导出。显式传入 `node verify-continuation.mjs --live` 会通过已登录的 Codex 和 Claude CLI 发送合成记录并消耗模型额度。无关联项目，不读取用户的研究记录。详见 [首版验收](RELEASE.md)。
 

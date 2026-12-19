@@ -1,23 +1,46 @@
 # Roundtable 开发交接
 
-当前基线是 macOS Orca 插件 v1.0.1。此目录是源码根目录。用中文与用户沟通。完整安装流程、运行边界、角色和测试见 README.md。
+当前基线为 macOS Orca 插件 v1.1.0。本目录是源码根目录。用中文与用户沟通。安装、角色和运行边界见 [README.md](README.md)，首版验收范围见 [RELEASE.md](RELEASE.md)。
 
-## 产品与现有行为
+## 先确认正在运行的版本
 
-- 多模型圆桌覆盖想法讨论、独立研究、交叉审查、生成计划、批准、并行实现、跨任务协调、复核和补丁交付。保留用户对计划执行和最终合并的控制。
-- 模型、角色和运行环境独立，允许一家供应商多个席位。13 个团队模板在 templates 下，含 7 人团队。自动思考只在低中高之间选择，Max 必须手动设置。
-- ChatGPT OAuth 独立于 Codex CLI。Claude 使用自定义系统提示词。Gemini 使用 agy。支持本地 HTTP 和绑定的 Orca 会话。
-- 项目以目录区分，可以无项目。原生 CLI 在项目内使用原生文件工具，Word 等二进制文件交给成员自行处理。OAuth 和本地 HTTP 走插件文本接口。不要把所有入口统一改回临时空目录。
-- 只读、工作区读写、完全访问按房间同步至 CLI。完全访问手动确认，重启恢复只读。批准后的执行使用隔离副本。不要把完整工作区权限带入任务复核。
-- 最新修复包括旧后台导入检测、agy 非交互 Bash 确认被拒、权限同步、普通长回复全文保存与分页、失败退回本轮发言次数。界面的剩余次数指圆桌调度次数。
+- 在 Orca 会话中运行 `"$ORCA_CLI_COMMAND" plugin list --json`，核对插件标识、版本、状态和来源。下文用 `orca` 代指本次会话的 CLI。
+- 市场或 GitHub 安装版为 `kar1n1911.roundtable`。它使用安装目录中的代码，修改本仓库不会自动生效。已授权更新时用 `orca plugin update kar1n1911.roundtable --json`，核对返回的版本与提交。
+- 开发版为 `local.roundtable`。从源码根目录运行 `node configure.mjs` 配置本机 Node、后台及 MCP 路径，再运行 `orca plugin types . --json` 生成类型。开发版用 `orca plugin dev load . --json` 加载。移动目录或更换 Node 后重新配置。公开版清单使用 `src/mcp-portable.json` 中的 `/bin/sh` 启动器，按 `ORCA_USER_DATA_PATH`（缺省为 `~/Library/Application Support/orca`）下 `plugins/kar1n1911.roundtable/current` 找到已安装的 `mcp.mjs`。开发版由 configure 写入绝对路径，本机 clean 过滤器提交时换回可移植启动器。修改插件标识或启动器后运行 `node verify-mcp.mjs`。
+- 两个版本共用 `~/.orca-roundtable` 中的调度器、房间、研究记录和登录信息。避免同时启用两份插件。切换前检查所有房间的席位、研究、计划、队列及待审批编辑，确认没有在途工作后再停止旧后台。切换后核对插件状态、后台连接与只读权限。原先在线的后台应恢复在线，避免触发额外模型调用。
 
-## 开发入口
+## 产品与运行边界
 
-- 连续研究见 src/continuation.mjs、src/core.mjs，验证用 node verify-continuation.mjs。仅在获准消耗模型额度时使用 --live。工作流模板见 src/workflows.mjs，验证用 node verify-workflows.mjs。研究材料提取与分片见 src/materials.mjs，验证用 node verify-materials.mjs 及 node verify-research.mjs。主页面见 src/studio.ts 与 Roundtable.roundtable，侧栏保留权限及审批。MCP 团队入口见 src/team-tools.mjs，研究预算见 src/research-budget.mjs。恢复与节选验证运行 node verify-recovery.mjs。
+- 圆桌支持讨论、独立研究、交叉审查、计划生成、审批、并行实现、跨任务协调、复核和补丁交付。计划执行和最终合并由用户决定。
+- 模型、角色和运行环境独立，允许一家供应商多个席位。`templates/` 有 13 个团队预设，含七人团队。自动思考只选低、中、高，Max 必须手动设置。界面的剩余次数指圆桌调度次数，失败应退回本轮发言次数。
+- ChatGPT OAuth 独立于 Codex CLI。Claude 使用自定义系统提示词，研究稿只接收完整终稿标记内的正文。Gemini 使用 agy。支持本地 HTTP 和绑定的 Orca 会话，绑定会话不参与独立研究。
+- 项目以目录区分，支持无项目模式。原生 CLI 在项目内使用原生文件工具，可自行处理 Word 等二进制文件。OAuth 和本地 HTTP 走插件文本接口。不要把所有入口统一改回临时空目录。
+- 只读、工作区读写、完全访问按房间同步至 CLI。完全访问手动确认，后台重启恢复只读。批准后的执行使用隔离副本。任务复核不能继承完整工作区权限。
+- 续研仅继承同一房间中所选轮次的原题及指定阶段的公开稿件，创建新轮次并保留来源。旧附件和未公开稿件不自动传入。历史稿件和本轮材料共享 32、64 或 96 KiB 的 UTF-8 JSON 输入预算，节选不得改写原稿。
 
-- 面板和请求在 src/panel.tsx、src/protocol.ts 和 src/worker.mjs。background.mjs 与 src/bus.mjs 管理本机调度进程。src/team.mjs 调度席位，src/core.mjs 保存房间事件。
-- 运行时与权限见 src/runtime.mjs、src/cli-permissions.mjs、src/permissions.mjs、src/agy.mjs。研究和执行见 src/research.mjs、src/plans.mjs、src/build.mjs 和 src/collaboration.mjs。
-- 从本目录运行 node configure.mjs 更新 src/paths.mjs 与 orca-plugin.json 的本机绝对路径。运行 orca plugin types . --json 生成 .orca 类型。机器路径不适合发布。
-- 快速回归用 node verify-long.mjs、node verify-agy.mjs、node verify-native.mjs、node verify-service.mjs、orca plugin check . --json、orca plugin test . --json。verify 脚本主要用模拟成员。不要将模拟测试当作真实模型验收。
-- 数据和登录信息在用户主目录的 .orca-roundtable 中，由本机各版本共用，不随项目复制。不要把凭据、数据库或私有讨论记录提交到仓库。更换运行插件前先确认没有进行中的工作，再停止旧后台、从此目录重新加载，并在 Orca 确认权限。
-- 上次完整回归通过，包括 20 项面板和 Worker 测试。真实 agy 在用户工作区的权限和长回复仍待实际使用验证。迁移副本本身不会切换已有 Orca 实例。
+## 代码入口
+
+| 范围 | 主要文件 |
+|---|---|
+| 主页面、报告与公式渲染 | `Roundtable.roundtable`、`src/studio.ts`、`src/vendor/temml.js` |
+| 侧栏、权限审批与请求 | `src/panel.tsx`、`src/protocol.ts`、`src/worker.mjs` |
+| 本机后台、调度与数据 | `background.mjs`、`src/bus.mjs`、`src/team.mjs`、`src/core.mjs` |
+| 运行时与权限 | `src/runtime.mjs`、`src/cli-permissions.mjs`、`src/permissions.mjs`、`src/agy.mjs` |
+| 研究、续研、工作流、材料与预算 | `src/research.mjs`、`src/continuation.mjs`、`src/workflows.mjs`、`src/materials.mjs`、`src/research-budget.mjs` |
+| 计划、执行与协作 | `src/plans.mjs`、`src/build.mjs`、`src/collaboration.mjs` |
+| MCP 团队工具 | `mcp.mjs`、`src/team-tools.mjs` |
+
+## 验证
+
+- v1.1.0 让市场版自带 MCP 团队工具，并把写死的英文用户名改为 `src/identity.mjs` 中的「用户」。`rooms.db` 首次打开时迁移旧记录（`PRAGMA user_version=1`），新代码不要再写入旧名。
+- v1.0.1 修复了长报告滚动导致左栏底部露白、离线文字与启动按钮挤在一起的问题。保持报告区独立滚动。隐藏提示条时，报告区和输入区仍应留在各自的网格行。状态文字、启动和刷新按钮应为独立控件，窄窗口允许换行。
+- 主页面布局改动后，用可加载 Playwright 的 Node.js 环境和 Chrome 运行 `node tests/studio-layout.cjs`。覆盖 6 种宽度、在线与离线、提示条显示与隐藏，共 24 种组合。测试使用模拟宿主，实际安装版还需核对版本与页面。
+- 快速回归运行 `node verify-mcp.mjs`、`node verify-long.mjs`、`node verify-agy.mjs`、`node verify-native.mjs`、`node verify-service.mjs`、`orca plugin check . --json` 和 `orca plugin test . --json`。
+- 研究相关改动按范围运行 `node verify-research.mjs`、`node verify-continuation.mjs`、`node verify-workflows.mjs`、`node verify-materials.mjs` 和 `node verify-recovery.mjs`。
+- 常规验证主要使用模拟成员。仅在获准消耗模型额度时运行 `node verify-continuation.mjs --live`，它调用真实 Codex 和 Claude 两席。真实 agy 在用户工作区的权限和长回复仍待实际使用验证。
+
+## 提交与发布
+
+- 不提交凭据、数据库、私有讨论记录或本机绝对路径。配置后用 `git diff --cached`、`git show :src/paths.mjs` 和 `git show :orca-plugin.json` 核对暂存内容。本机 Git 过滤器不会随克隆传播。
+- 发版时同步 `orca-plugin.json`、`mcp.mjs`、`README.md`、`AGENTS.md` 和 `listing/index.html` 的当前版本，保留历史版本说明。用干净的 Git 导出副本执行 `orca plugin validate . --json` 和回归，避免本机配置掩盖安装问题。
+- 仅在用户授权范围内推送、创建公开 Release 或更新本机。仓库为 `kar1n1911/roundtable`，使用 MIT 许可证。Orca 市场通过 `orca-plugin` 主题及 `vX.Y.Z` 标签索引。区分 GitHub 已发布、市场已收录和本机已更新三种状态。

@@ -15,7 +15,7 @@ const run=(model,mode='read')=>execute({...peer,model},{...board,access:{root:di
 const records=()=>readFileSync(calls,'utf8').trim().split('\n')
 const db=new Map([['project/demo',{path:dir}]])
 const storage={get:k=>structuredClone(db.get(k)),set:(k,v)=>db.set(k,structuredClone(v))}
-const team=manager({storage},(room,after=0,input={})=>act({who:'Cole',...input,room,after},dir))
+const team=manager({storage},(room,after=0,input={})=>act({who:'用户',...input,room,after},dir))
 try{
  process.env.PATH=dir+':'+original
  writeFileSync(join(dir,'agy'),`#!/usr/bin/env node
@@ -62,7 +62,7 @@ else fs.writeFileSync(log,'Print mode: soft-denying tool confirmation "Bash" at 
  await assert.rejects(run('rwread','workspace'),/拒绝文件工具/)
  assert.equal(records().length,13)
  await team.request({room:'demo',op:'read',action:'start',provider:'gemini',member:'longagy',model:'long'})
- const read=()=>act({room:'demo',who:'Cole'},dir)
+ const read=()=>act({room:'demo',who:'用户'},dir)
  for(let i=0;i<100&&read().events.length<2;i++)await delay(30)
  assert.equal(read().events.length,2)
  assert.equal(read().events.at(-1).body,'测试🌈'.repeat(6000)+'END')

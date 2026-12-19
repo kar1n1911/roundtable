@@ -1,0 +1,8 @@
+{
+  "name": "roundtable",
+  "command": "/bin/sh",
+  "args": [
+    "-c",
+    "d=$ORCA_USER_DATA_PATH; [ -n \"$d\" ] || d=\"$HOME/Library/Application Support/orca\"; d=\"$d/plugins/kar1n1911.roundtable\"; f=\"$d/$(cat \"$d/current\" 2>/dev/null)/mcp.mjs\"; [ -f \"$f\" ] || { echo \"Roundtable MCP: no installed plugin under $d\" >&2; exit 1; }; for n in /opt/homebrew/bin/node /usr/local/bin/node \"$(command -v node)\"; do [ -x \"$n\" ] && exec \"$n\" \"$f\"; done; echo 'Roundtable MCP: Node.js 22.13+ not found' >&2; exit 127"
+  ]
+}

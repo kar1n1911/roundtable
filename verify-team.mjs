@@ -10,7 +10,7 @@ import {setImmediate as flush} from 'node:timers/promises'
 const dir=mkdtempSync(join(tmpdir(),'rt-team-'))
 let stored={},calls=[]
 const host={storage:{get:async k=>structuredClone(stored[k]),set:async(k,v)=>{stored[k]=structuredClone(v)}}}
-const room='demo',read=(room,after=0,input={})=>act({who:'Cole',...input,room,after},dir)
+const room='demo',read=(room,after=0,input={})=>act({who:'用户',...input,room,after},dir)
 const m=manager(host,read,p=>new Promise(resolve=>calls.push({p,resolve})),async p=>p.model)
 const change=(member,action,options={})=>m.request({room,op:'read',member,action,...options})
 try{
