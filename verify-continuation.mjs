@@ -11,7 +11,7 @@ import assert from 'node:assert/strict'
 const live=process.argv.includes('--live')
 const dir=mkdtempSync(join(tmpdir(),'rt-continuation-')),room='acceptance',round=randomUUID()
 const storage=new Map(),participants=['codex','claude'],token=randomUUID().slice(0,8)
-const read=(room,after=0,input={})=>act({who:'Cole',...input,room,after},dir)
+const read=(room,after=0,input={})=>act({who:'用户',...input,room,after},dir)
 const lookup=(room,_,id)=>reports(room,dir,id)
 const source={round,phase:'summary',kind:'ask'}
 const workflow={name:'验收',mode:'quick',budget:32,recover:false,brief:'只使用公开材料中的记录，不调用任何工具。',requirement:'仅使用上轮综合报告。',output:'严格按这一行中文格式输出，替换括号中的值：编号（原始编号），合计（第一批）+（第二批）=（总数）条，未经交叉审查。不要加其他文字。',minFiles:0,participants}

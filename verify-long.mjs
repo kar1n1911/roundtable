@@ -14,7 +14,7 @@ const readAll=key=>{
  return Array.from({length:get(0).pages},(_,i)=>get(i).text).join('')
 }
 try{
- assert.throws(()=>post('say',{who:'Cole',body}),/4000/)
+ assert.throws(()=>post('say',{who:'用户',body}),/4000/)
  const task=post('task',{body}).tasks[0]
  post('claim',{id:task.id})
  post('submit',{body,id:task.id})
@@ -34,7 +34,7 @@ try{
  const huge=discussionData({room},{events:Array(20).fill({body}),tasks:Array(20).fill({title:body,result:body})})
  assert.ok(Buffer.byteLength(JSON.stringify(huge))<100000)
  const db=new Map(),storage={get:k=>structuredClone(db.get(k)),set:(k,v)=>db.set(k,structuredClone(v))}
- const team=manager({storage},(room,after=0,input={})=>act({who:'Cole',room,after,...input},dir),async()=>({op:'say',body:17}))
+ const team=manager({storage},(room,after=0,input={})=>act({who:'用户',room,after,...input},dir),async()=>({op:'say',body:17}))
  await team.request({op:'read',room,action:'start',member:'gemini'})
  await flush()
  const member=db.get('members-v3')[0]

@@ -1,5 +1,6 @@
 import {seats,roles,roleNames,modelPattern,localPort} from './profiles.mjs'
 import {validateEffort} from './effort.mjs'
+import {USER} from './identity.mjs'
 const labels=['研究员','分析员','审稿人']
 const jobs=['researcher','analyst','reviewer']
 function preset(name,prefix,...providers){
@@ -34,7 +35,7 @@ export const presets=[
 ]
 const check=(v,msg)=>{if(!v)throw Error(msg)}
 export function validName(name){
- return typeof name==='string'&&/^[\p{L}\p{N}_-]{1,48}$/u.test(name)&&name.toLowerCase()!=='cole'&&!(name in Object.prototype)&&!['全员','用户'].includes(name)
+ return typeof name==='string'&&/^[\p{L}\p{N}_-]{1,48}$/u.test(name)&&!(name in Object.prototype)&&!['全员',USER].includes(name)
 }
 const manual=['xhigh','max','ultra','persistent']
 function fields(x,keys){

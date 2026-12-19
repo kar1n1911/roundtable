@@ -8,6 +8,7 @@ import {resolveContinuation} from './continuation.mjs'
 import {publishResearch,reports} from './core.mjs'
 import {seats,roles,modelPattern,localPort} from './profiles.mjs'
 import {execute,selectModel} from './runtime.mjs'
+import {USER} from './identity.mjs'
 export function manager(orca,read,run=execute,resolveModel=selectModel,options={}){
  const key='members-v3',jobs=new Map()
  let tail=Promise.resolve(),closed=false
@@ -227,7 +228,7 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
        else{
          const applied=action==='apply-edit'
          const path=rights.decide(room,input.editId,applied)
-         read(room,0,{who:'Cole',op:'say',body:(applied?'已应用编辑 ':'已放弃编辑 ')+path})
+         read(room,0,{who:USER,op:'say',body:(applied?'已应用编辑 ':'已放弃编辑 ')+path})
        }
        return {...read(room),peers,plan:plans.get(room),study:view(await study.get(room))}
      }
@@ -235,7 +236,7 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
      if((isPlan||plans.busy(room))&&op!=='read')throw Error('执行期间请等待或停止计划')
      const isStudy=['research','retry-research','cancel-research','skip-research'].includes(action)
      if(isStudy&&op!=='read')throw Error('研究操作不可同时发言')
-     const board=read(room,0,{room,op,who:'Cole',body:input.body,id:input.id})
+     const board=read(room,0,{room,op,who:USER,body:input.body,id:input.id})
      const peers=action==='team-import'?structuredClone(await load()):await load()
      const list=peers.filter(p=>p.room===room)
      if(isPlan||plans.busy(room)){

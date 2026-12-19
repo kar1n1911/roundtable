@@ -49,7 +49,7 @@ try{
  assert.deepEqual(JSON.parse((await teamFile({action:'open'},pick)).json),copy)
  assert.ok(!readFileSync(pick(),'utf8').includes('private'))
  await assert.rejects(teamFile({action:'save',json:JSON.stringify(copy)},pick),/已存在/)
- for(const bad of [{who:'Cole'},{who:'__proto__'},{session:'secret'},{apiKey:'key'},{provider:'unknown'},{provider:'local',port:0},{role:'unknown'}]){
+ for(const bad of [{who:'用户'},{who:'__proto__'},{session:'secret'},{apiKey:'key'},{provider:'unknown'},{provider:'local',port:0},{role:'unknown'}]){
    const value=structuredClone(gpt)
    Object.assign(value.members[1],bad)
    await assert.rejects(send(value))

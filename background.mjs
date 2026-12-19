@@ -4,6 +4,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {bus,root} from './src/bus.mjs'
 import {manager} from './src/team.mjs'
 import {act,previewBoard} from './src/core.mjs'
+import {USER} from './src/identity.mjs'
 const b=bus()
 async function serve(){
  // The OS releases this separate SQLite writer lock even after a crash.
@@ -12,7 +13,7 @@ async function serve(){
  let stop=false
  const quit=()=>{stop=true}
  process.once('SIGINT',quit);process.once('SIGTERM',quit)
- const team=manager({storage:b},(room,after=0,input={})=>act({who:'Cole',...input,room,after}))
+ const team=manager({storage:b},(room,after=0,input={})=>act({who:USER,...input,room,after}))
  let last=0
  const heartbeat=setInterval(()=>b.set('beat',Date.now()),1000)
  b.set('beat',Date.now())

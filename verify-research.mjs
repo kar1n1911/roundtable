@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 const dir=mkdtempSync(join(tmpdir(),'rt-research-'))
 const store=new Map(),calls=[]
 const storage={get:k=>structuredClone(store.get(k)),set:(k,v)=>store.set(k,structuredClone(v))}
-const read=(room,after=0,input={})=>act({who:'Cole',...input,room,after},dir)
+const read=(room,after=0,input={})=>act({who:'用户',...input,room,after},dir)
 function create(){
  return manager({storage},read,()=>{throw Error('unexpected ordinary action')},async p=>p.model,{
   publish:(...args)=>{publishResearch(...args,dir);publishResearch(...args,dir)},

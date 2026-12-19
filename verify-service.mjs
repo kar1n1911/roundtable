@@ -55,7 +55,7 @@ try{
  await worker.default({storage:{get:async()=>[]},panels:{handle:(key,fn)=>{if(key==='message-page')fetchPage=fn;if(key==='room')panel=fn}}})
  await panel({room:'one',op:'read',member:'claude',action:'start',effort:'auto'})
  await worker.deactivate()
- execFileSync(process.execPath,['cli.mjs','one','Cole','say','hello'])
+ execFileSync(process.execPath,['cli.mjs','one','用户','say','hello'])
  await wait(()=>b.get('memory/one/claude')?.length)
  assert.equal((await request('one')).events.at(-1).body,'memory-0')
  await stop()
