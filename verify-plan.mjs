@@ -91,6 +91,39 @@ test('values',async()=>{for(const [file,n] of [['a',1],['b',2],['sum',3]])if(exi
  assert.match(run.error,/重叠/)
  assert.deepEqual(JSON.parse(run.raw),overlapDraft)
  assert.equal(run.spec,undefined)
+ const missingInputDraft={...clone(),tasks:[{id:'T-F',title:'f',owner:'codex',files:['new-out.mjs'],inputs:['check.test.mjs','package.json'],deps:[],acceptance:'ok'}]}
+ const prevVersion=plan.get(room).version
+ await assert.rejects(control('plan-draft',{json:JSON.stringify(missingInputDraft)}),err=>{
+   assert.match(err.message,/T-F/)
+   assert.match(err.message,/package\.json/)
+   assert.doesNotMatch(err.message,/check\.test\.mjs/)
+   return true
+ })
+ assert.equal(plan.get(room).version,prevVersion)
+ assert.equal(storage.get('plan/'+room+'/'+(prevVersion+1)),undefined)
+ await assert.rejects(plan.control({room:'fresh',action:'plan-draft',version:0,repo:dir,test:'node',json:JSON.stringify(missingInputDraft)},people),/T-F.*package\.json/)
+ assert.equal(plan.get('fresh'),undefined)
+ planReply=missingInputDraft
+ await control('plan-generate',{goal:'missing-input'})
+ run=await wait()
+ assert.equal(run.status,'blocked')
+ assert.match(run.error,/T-F/)
+ assert.match(run.error,/package\.json/)
+ assert.deepEqual(JSON.parse(run.raw),missingInputDraft)
+ assert.equal(run.spec,undefined)
+ const validInputDraft={...clone(),tasks:[
+   {id:'T-1',title:'one',owner:'codex',files:['brand-new.mjs'],inputs:['check.test.mjs'],deps:[],acceptance:'ok'},
+   {id:'T-2',title:'two',owner:'claude',files:['nested/new-two.mjs'],inputs:['check.test.mjs','brand-new.mjs'],deps:['T-1'],acceptance:'ok'}
+ ]}
+ d=await control('plan-draft',{json:JSON.stringify(validInputDraft)})
+ assert.equal(d.status,'draft',d.error)
+ assert.equal(d.version,run.version+1)
+ assert.equal(d.spec.plan.tasks.length,2)
+ planReply=validInputDraft
+ await control('plan-generate',{goal:'valid-input'})
+ d=await wait()
+ assert.equal(d.status,'draft',d.error)
+ assert.equal(d.spec.plan.tasks.length,2)
  const boardDir=join(dir,'board')
  let board=act({room:'r1',who:USER,op:'task',body:'任务一'},boardDir)
  const id1=board.tasks[0].id
