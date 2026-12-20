@@ -39,14 +39,14 @@ export function command({runtime,model,effort},system,input,workspace,permission
  if(runtime==='agy')return ['agy',[...controls,'--disable-slash-commands','--output-format','text',...opts,'-p',system+'\n完成一次独立的圆桌评议，数据如下：\n'+input],null]
  throw Error('未知运行环境')
 }
-// Read-only calls keep 150 s. Write-capable modes get 600 s. ROUNDTABLE_CLI_TIMEOUT_MS (positive integer ms, capped at 30 min) overrides both; invalid values are ignored.
+// Room read-only calls keep 150 s. Scratch copies and write-capable modes get 600 s. ROUNDTABLE_CLI_TIMEOUT_MS (positive integer ms, capped at 30 min) overrides both; invalid values are ignored.
 export function cliTimeout(workspace,permission,env=process.env){
  const raw=env?.ROUNDTABLE_CLI_TIMEOUT_MS
  if(typeof raw==='string'&&/^[1-9]\d*$/.test(raw.trim())){
   const ms=Number(raw.trim())
   if(Number.isSafeInteger(ms))return Math.min(ms,1800000)
  }
- return effectiveMode(workspace,permission)==='read'?150000:600000
+ return effectiveMode(workspace,permission)==='read'&&!(workspace&&permission==='scratch')?150000:600000
 }
 async function runCLI(p,system,input,signal,workspace,permission){
  if(workspace!==undefined&&(!isAbsolute(workspace)||isRoot(workspace)||realpathSync(workspace)!==workspace||!statSync(workspace).isDirectory()))throw Error('原生工作区无效或已移动，请重新选择项目')

@@ -51,14 +51,22 @@ import(${reader}).then(({docxText})=>console.log(JSON.stringify({op:'say',body:d
  {
   const none={},key='ROUNDTABLE_CLI_TIMEOUT_MS'
   assert.equal(cliTimeout(root,'read',none),150000)
+  assert.equal(cliTimeout(root,undefined,none),150000)
+  assert.equal(cliTimeout(undefined,'scratch',none),150000)
   assert.equal(cliTimeout(undefined,'full',none),150000)
+  assert.equal(cliTimeout(root,'scratch',none),600000)
   assert.equal(cliTimeout(root,'workspace',none),600000)
   assert.equal(cliTimeout(root,'full',none),600000)
   assert.equal(cliTimeout(root,'read',{[key]:'90000'}),90000)
+  assert.equal(cliTimeout(root,'scratch',{[key]:'90000'}),90000)
+  assert.equal(cliTimeout(undefined,'scratch',{[key]:'90000'}),90000)
   assert.equal(cliTimeout(root,'workspace',{[key]:'90000'}),90000)
+  assert.equal(cliTimeout(root,'scratch',{[key]:'99999999'}),1800000)
   assert.equal(cliTimeout(root,'full',{[key]:'99999999'}),1800000)
   for(const bad of ['','0','-5','1.5','abc','1e3','12s',' ']){
    assert.equal(cliTimeout(root,'read',{[key]:bad}),150000)
+   assert.equal(cliTimeout(undefined,'scratch',{[key]:bad}),150000)
+   assert.equal(cliTimeout(root,'scratch',{[key]:bad}),600000)
    assert.equal(cliTimeout(root,'workspace',{[key]:bad}),600000)
   }
  }
