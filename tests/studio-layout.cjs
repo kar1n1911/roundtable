@@ -74,7 +74,7 @@ async function check(){
        if(input.action==='detach')peers.splice(peers.findIndex(p=>p.who===input.member),1)
        if(input.action==='service-stop')online=false
        if(input.action==='plan-approve')window.plan={...window.plan,status:'running',tasks:[{...spec.plan.tasks[0],state:'approved',worker:'成员0',feedback:'首轮审查意见\n已通过不显示'},{...spec.plan.tasks[1],state:'working',worker:'成员1',feedback:'首轮门禁未通过\n第二轮修复中'}]}
-       if(input.action==='plan-stop')window.plan={...window.plan,status:'cancelled',tasks:[{...spec.plan.tasks[0],state:'integrated',worker:'成员0',commit:'abc123456789',feedback:'首轮门禁失败\n已集成不显示'},{...spec.plan.tasks[1],state:'blocked',worker:'成员1',error:'agy 超时',feedback}]}
+       if(input.action==='plan-stop')window.plan={...window.plan,status:'cancelled',quota:undefined,tasks:[{...spec.plan.tasks[0],state:'integrated',worker:'成员0',commit:'abc123456789',feedback:'首轮门禁失败\n已集成不显示'},{...spec.plan.tasks[1],state:'blocked',worker:'成员1',error:'agy 超时',feedback}]}
        if(input.action==='plan-draft'||input.action==='plan-generate')window.plan={version:window.plan.version+1,status:'draft',hash:'h2',spec}
        return {room:'test',project,permission,edits,projectRead:true,peers,study,online,tasks,events:[],plan:window.plan}
      }}}
@@ -235,10 +235,37 @@ async function check(){
    await page.getByText('实现中 · 成员1').waitFor()
    assert.equal(await page.locator('.plan-task',{hasText:'T1 · 写接口'}).locator('details').count(),0)
    assert.equal(await page.locator('.plan-task',{hasText:'T2 · 补校验'}).locator('summary').textContent(),'最近反馈')
-   await page.getByRole('button',{name:'停止执行'}).click()
+   const quotaBanner=await page.evaluate(()=>{
+     const d=new Date()
+     d.setHours(15,5,0,0)
+     const quota={until:d.toISOString(),window:'five-hour',source:'agy usage'}
+     window.plan={...window.plan,quota:{...quota,task:'T2'},tasks:[window.plan.tasks[0],{...window.plan.tasks[1],quota,error:'额度耗尽，约 15:05 自动继续'}]}
+     return '额度耗尽 · 约 15:05 自动继续（五小时额度）'
+   })
+   await page.locator('#refresh').click()
+   const quotaNotice=page.locator('#content > p.warn',{hasText:quotaBanner})
+   await quotaNotice.waitFor()
+   assert.equal(await quotaNotice.textContent(),quotaBanner)
+   const [planHeadBox,quotaBox]=await Promise.all([page.getByRole('heading',{name:'计划 v1  ·  执行中'}).boundingBox(),quotaNotice.boundingBox()])
+   assert.ok(planHeadBox&&quotaBox&&quotaBox.y>=planHeadBox.y+planHeadBox.height-1)
+   await page.locator('.plan-task',{hasText:'T2 · 补校验'}).getByText('实现中 · 成员1 · 等待额度',{exact:true}).waitFor()
+   assert.equal(await page.locator('.plan-task',{hasText:'T1 · 写接口'}).getByText('等待额度').count(),0)
+   const weeklyBanner=await page.evaluate(()=>{
+     const now=new Date(),d=new Date(now.getFullYear(),now.getMonth(),now.getDate()+2,9,5,0,0)
+     const label=(d.getMonth()+1)+'月'+d.getDate()+'日 09:05'
+     const quota={until:d.toISOString(),window:'weekly',source:'agy usage'}
+     window.plan={...window.plan,quota:{...quota,task:'T2'},tasks:[window.plan.tasks[0],{...window.plan.tasks[1],quota,error:'额度耗尽，约 '+label+' 自动继续'}]}
+     return '额度耗尽 · 约 '+label+' 自动继续（每周额度）'
+   })
+   await page.locator('#refresh').click()
+   await page.locator('#content > p.warn',{hasText:weeklyBanner}).waitFor()
+   const stopBtn=page.getByRole('button',{name:'停止执行'})
+   assert.equal(await stopBtn.isDisabled(),false)
+   await stopBtn.click()
    await page.locator('.confirm').getByRole('button',{name:'确认',exact:true}).click()
    assert.equal((await last()).action,'plan-stop')
    await page.locator('.plan-task',{hasText:'T1 · 写接口'}).getByText('已集成').waitFor()
+   assert.equal(await page.locator('#content > p.warn',{hasText:'额度耗尽 · 约'}).count(),0)
    assert.equal(await page.locator('.plan-task',{hasText:'T1 · 写接口'}).locator('details').count(),0)
    const fb=page.locator('.plan-task',{hasText:'T2 · 补校验'}).locator('details')
    assert.equal(await fb.locator('summary').textContent(),'最近反馈')
