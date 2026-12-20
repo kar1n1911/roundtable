@@ -1,6 +1,6 @@
 import {DatabaseSync} from 'node:sqlite'
 import {randomUUID} from 'node:crypto'
-import {mkdirSync} from 'node:fs'
+import {closeSync,mkdirSync,openSync,renameSync,statSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {spawn} from 'node:child_process'
@@ -36,10 +36,16 @@ export function bus(){
  async function start(node=process.execPath,file=fileURLToPath(new URL('../background.mjs',import.meta.url))){
    if(online())return
    if(!node||!file)throw Error('请运行 node configure.mjs')
+   mkdirSync(root,{mode:0o700,recursive:true})
+   const log=join(root,'background.log')
+   try{if(statSync(log).size>1024*1024)renameSync(log,`${log}.1`)}catch{}
    let failed=false
    // Every path the service uses is absolute. Running it from the data directory would keep
    // Windows from removing or renaming that directory while the service, or a child, is alive.
-   const child=spawn(node,[file,'serve'],{detached:true,stdio:'ignore',cwd:tmpdir(),windowsHide:true})
+   const fd=openSync(log,'a',0o600)
+   let child
+   try{child=spawn(node,[file,'serve'],{detached:true,stdio:['ignore',fd,fd],cwd:tmpdir(),windowsHide:true})}
+   finally{closeSync(fd)}
    child.on('error',()=>{failed=true})
    child.unref()
    // A cold Node start with SQLite can take several seconds on a busy or Windows machine.
