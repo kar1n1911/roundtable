@@ -73,8 +73,10 @@ try{
  await send('plan-approve',{version:1,hash:draft.hash})
  const done=await wait('plan/'+room,r=>r?.status==='done')
  assert.deepEqual(engine[0],['plan','architect'])
- assert.deepEqual(done.tasks.map(t=>t.reviewer),['联合-独立审查员','联合-数学审稿人'])
+ // seven-hybrid 的工程师和独立审查员均使用 Claude，审查员也不能自审。
+ // 两项任务均优先交给跨公司的 ChatGPT 数学审稿人。
+ assert.deepEqual(done.tasks.map(t=>t.reviewer),['联合-数学审稿人','联合-数学审稿人'])
  assert.ok(done.tasks.every(t=>t.reviewer!==t.worker))
  git('apply','--check',done.patch)
- console.log('PASS 7 teams, 22 calls, blind dispute, local synthesis, architect plan, two independent reviewers and patch')
+ console.log('PASS 7 teams, 22 calls, blind dispute, local synthesis, architect plan, cross-company reviews and patch')
 }finally{await m.drain();rmSync(dir,{recursive:true,force:true})}
