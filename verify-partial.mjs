@@ -250,7 +250,7 @@ test('planner exports partial.patch on blocked and cancelled runs, not on done o
       assert.equal(res.partialTasks,undefined)
       assert.equal(existsSync(join(res.dir,'partial.patch')),false)
 
-      // 4. get() service-interrupted transition to blocked does not invoke partialDelivery
+      // 4. Service interruption blocks immediately and exports integrated work asynchronously.
       storage.set('plan/room-interrupted',{
         room:'room-interrupted',
         version:1,
@@ -261,11 +261,14 @@ test('planner exports partial.patch on blocked and cancelled runs, not on done o
         tasks:[{id:'T1',state:'integrated'}]
       })
       const interrupted=p.get('room-interrupted')
-      await sleep(30)
       assert.equal(interrupted.status,'blocked')
-      assert.equal(interrupted.partial,undefined)
-      assert.equal(interrupted.partialTasks,undefined)
-      assert.equal(existsSync(join(res.dir,'partial.patch')),false)
+      const deadline=Date.now()+30000
+      while(!storage.get('plan/room-interrupted').partial&&Date.now()<deadline)await sleep(20)
+      const recovered=storage.get('plan/room-interrupted')
+      assert.equal(recovered.partial,join(res.dir,'partial.patch'))
+      assert.deepEqual(recovered.partialTasks,['T1'])
+      assert.equal(existsSync(recovered.partial),true)
+      assert.equal(JSON.parse(readFileSync(join(res.dir,'record.json'),'utf8')).partial,recovered.partial)
     }
 
     // 5. Blocked before any task integrates writes no partial
