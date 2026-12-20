@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os'
 import {delimiter,dirname,join} from 'node:path'
 import test from 'node:test'
 import {isQuotaError,quotaResetAt} from './src/quota.mjs'
+import {cliFailure} from './src/runtime.mjs'
 import {fakeCli,removeTree} from './tests/fixtures.mjs'
 
 const NONE={at:null,window:'unknown',source:''}
@@ -222,7 +223,7 @@ test('claude parses pipe epoch, 12h/24h reset times, tomorrow, cross-midnight an
    {at:local(2026,6,15,15,0),window:'weekly',source:'message'}
  )
 
- // Tomorrow (already past today's reset time, or exact match with now).
+ // Tomorrow when more than ten minutes past today's reset.
  const lateAfternoon=local(2026,6,15,16,20)
  assert.deepEqual(
    await quotaResetAt(quotaErr('claude',{diagnostic:'Limit reached, resets 3pm'}),{now:lateAfternoon}),
@@ -234,7 +235,7 @@ test('claude parses pipe epoch, 12h/24h reset times, tomorrow, cross-midnight an
  )
  assert.deepEqual(
    await quotaResetAt(quotaErr('claude',{diagnostic:'Limit reached, resets 15:00'}),{now:local(2026,6,15,15,0)}),
-   {at:local(2026,6,16,15,0),window:'unknown',source:'message'}
+   {at:local(2026,6,15,15,1),window:'unknown',source:'message'}
  )
 
  // Cross-midnight (23:40 -> resets 12:30am / resets 00:30 -> next day 00:30; plus year boundary).
@@ -332,4 +333,80 @@ test('quotaResetAt never throws on malformed errors or options',async()=>{
  assert.deepEqual(await quotaResetAt(quotaErr('claude',{diagnostic:'resets 3pm'}),{now:Number.NaN}),NONE)
  const hostile=new Proxy({},{get(){throw new Error('hostile getter')}})
  assert.deepEqual(await quotaResetAt(hostile),NONE)
+})
+
+test('only explicit retry durations count, and HTTP dates are absolute',async()=>{
+ const now=Date.parse('2026-12-20T14:30Z')
+ assert.deepEqual(await quotaResetAt(quotaErr('codex',{diagnostic:'Build available in 2 hours',message:'retry in 1h'}),{now}),NONE)
+ assert.deepEqual(await quotaResetAt(quotaErr('codex',{diagnostic:'Built in 2 hours\nerror: 429 Too Many Requests'}),{now}),NONE)
+ for(const diagnostic of ['retry in 5 minutes','resets in 5m','try again in 300 seconds']){
+   assert.equal((await quotaResetAt(quotaErr('codex',{diagnostic}),{now})).at,now+300000)
+ }
+ assert.deepEqual(await quotaResetAt(quotaErr('chatgpt',{diagnostic:'Retry-After: Sun, 20 Dec 2026 15:00:00 GMT\r\n'}),{now}),
+   {at:Date.parse('2026-12-20T15:00Z'),window:'unknown',source:'retry-after'})
+})
+
+test('undated resets include the previous local day within the ten-minute grace period',async()=>{
+ for(const [now,diagnostic,expected] of [
+   ['2026-12-21T00:03Z','resets 23:59 UTC','2026-12-21T00:04Z'],
+   ['2026-12-21T00:03Z','resets 23:53 UTC','2026-12-21T00:04Z'],
+   ['2026-12-21T00:03Z','resets 23:52:59 UTC','2026-12-21T23:52:59Z'],
+   ['2026-12-31T16:03Z','resets 23:59 (Asia/Shanghai)','2026-12-31T16:04Z']
+ ]){
+   for(const provider of ['codex','claude']){
+     assert.equal((await quotaResetAt(quotaErr(provider,{diagnostic}),{now:Date.parse(now)})).at,Date.parse(expected),diagnostic)
+   }
+ }
+})
+
+test('reset dates, time zones and Codex diagnostic line boundaries',async()=>{
+ const prev=process.env.TZ
+ process.env.TZ='Europe/Stockholm'
+ try{
+   const now=Date.parse('2026-12-20T14:30Z')
+   for(const [diagnostic,expected] of [
+     ['resets 3pm (UTC)','2026-12-20T15:00Z'],
+     ['resets 3pm UTC','2026-12-20T15:00Z'],
+     ['resets 3pm GMT-5','2026-12-20T20:00Z'],
+     ['resets 3pm GMT+2','2026-12-21T13:00Z'],
+     ['resets 3pm (Asia/Shanghai)','2026-12-21T07:00Z'],
+     ['resets 3pm Asia/Shanghai','2026-12-21T07:00Z'],
+     ['Try again at 3:00 PM on Dec 25.','2026-12-25T14:00Z'],
+     ['resets Dec 25, 3pm','2026-12-25T14:00Z'],
+     ['resets December 25 at 3pm','2026-12-25T14:00Z'],
+     ['resets Jan 1, 3pm UTC','2027-01-01T15:00Z'],
+     ['resets 15:20','2026-12-20T14:31Z'],
+     ['resets 15:19','2026-12-21T14:19Z'],
+     ['resets at\r\n3pm UTC','2026-12-20T15:00Z']
+   ]){
+     for(const provider of ['codex','claude']){
+       assert.equal((await quotaResetAt(quotaErr(provider,{diagnostic}),{now})).at,Date.parse(expected),diagnostic)
+     }
+   }
+   assert.deepEqual(await quotaResetAt(quotaErr('claude',{diagnostic:'resets 3pm (Invalid/Zone)'}),{now}),NONE)
+   const stderr='ERROR: You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 3:03 PM.'
+   for(const message of [stderr,stderr.replace('at 3:03 PM','at\n3:03 PM')]){
+     for(const stdout of ['', 'src/quota.mjs','gpt-5','(UTC)','Asia/Shanghai']){
+       const err=cliFailure('codex',message,stdout)
+       assert.equal(err.code,'QUOTA')
+       assert.equal((await quotaResetAt(err,{now:Date.parse('2026-12-20T13:30Z')})).at,Date.parse('2026-12-20T14:03Z'))
+     }
+   }
+ }finally{
+   if(prev===undefined)delete process.env.TZ
+   else process.env.TZ=prev
+ }
+})
+
+test('New York folds include both instants and gaps skip invalid dates',async()=>{
+ for(const [now,diagnostic,expected] of [
+   ['2026-11-01T05:45:00Z','resets Nov 1, 1:30am (America/New_York)','2026-11-01T06:30:00Z'],
+   ['2026-11-01T05:45:00Z','resets 1:30am (America/New_York)','2026-11-01T06:30:00Z'],
+   ['2026-12-20T14:30Z','resets Mar 8, 2:30am (America/New_York)','2027-03-08T07:30Z'],
+   ['2026-03-08T16:30Z','resets 2:30am (America/New_York)','2026-03-09T06:30Z'],
+   ['2026-11-01T05:30Z','resets 1:30am (America/New_York)','2026-11-01T05:30Z'],
+   ['2026-11-01T06:30Z','resets 1:30am (America/New_York)','2026-11-01T06:30Z']
+ ]){
+   assert.equal((await quotaResetAt(quotaErr('claude',{diagnostic}),{now:Date.parse(now)})).at,Date.parse(expected),diagnostic+' at '+now)
+ }
 })

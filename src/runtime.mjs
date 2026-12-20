@@ -16,7 +16,26 @@ import {checkCommandLine,isRoot,resolveCommand,searchPath,withEnv} from './platf
 const client=connection()
 const resetMonth='(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?'
 const resetTime=`[~<]?(?:\\d{1,2}:\\d{2}|\\d{1,2}\\s*(?:[ap]m\\b|[ap]\\.m\\.(?!\\w))|\\d+\\s*(?:s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)\\b)|(?:a|an)\\s+(?:minute|hour|day)\\b|\\d{4}-\\d{2}-\\d{2}(?:T|\\b)|\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?\\b|${resetMonth}\\s+\\d{1,2}\\b|\\d{1,2}\\s+${resetMonth}(?!\\w)|(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(?:day)?\\b[\\s,]+(?:at\\s+)?\\d|tomorrow\\b|today\\s+at\\b|noon\\b|midnight\\b`
-const quotaRe=new RegExp(`usage[ _-]?limit|limit\\s+reached|rate[ _-]?limit|\\btry\\s+again\\s+(?:in|at)\\b|^(?=[^\\r\\n]*(?<![a-z])limit(?![a-z]))[^\\r\\n]*\\bresets\\b|\\bresets(?::|\\s+(?:in|at|on))?\\s+(?:${resetTime})|\\b429\\b|quota|RESOURCE_EXHAUSTED`,'im')
+const quotaRe=new RegExp(`usage[ _-]?limit|limit\\s+reached|rate[ _-]?limit|\\btry\\s+again\\s+(?:in|at)\\b|^(?=[^\\r\\n]*(?<![a-z])limit(?![a-z]))[^\\r\\n]*\\bresets\\b|\\bresets(?::|\\s+(?:in|at|on))?\\s+(?:${resetTime})|RESOURCE_EXHAUSTED`,'im')
+const quotaContext=/\binsufficient_quota\b|\bquota[ _-]+(?:exceeded|exhausted)\b|\bexceeded[ \t]+your(?:[ \t]+[\w-]+){0,6}[ \t]+quota\b|\b(?:HTTP(?:\/[\d.]+)?|status(?: code)?)[ \t:=]+429\b|\bToo[ \t]+Many[ \t]+Requests\b/i
+
+// Bound each stream independently so a noisy stdout cannot hide stderr, or vice versa.
+function streamTail(text,limit){
+ const lines=(text??'').slice(-limit-2).replace(/\r?\n$/,'').split(/\r?\n/).slice(-40)
+ const bytes=Buffer.from(lines.join('\n'))
+ let start=Math.max(0,bytes.length-limit)
+ while((bytes[start]&0xc0)===0x80)start++
+ return bytes.toString('utf8',start)
+}
+
+export function cliFailure(bin,stderr,stdout){
+ const diagnostic=[streamTail(stderr,4000),streamTail(stdout,3999)].filter(Boolean).join('\n')
+ if(quotaRe.test(diagnostic)||quotaContext.test(diagnostic)){
+   return Object.assign(Error(bin+' 额度耗尽或限流'),{code:'QUOTA',provider:bin,model:null,diagnostic})
+ }
+ return Error(bin+' 调用失败，请检查本机登录、模型和权限')
+}
+
 function tagQuota(e,p){
  if(e?.code==='QUOTA'){
    if(!e.provider)e.provider=p.runtime==='oauth'?'chatgpt':p.runtime
@@ -82,11 +101,7 @@ async function runCLI(p,system,input,signal,workspace,permission){
          try{
            if(log)return resolve(agyResult({out,stderr,err,log}))
            if(err?.killed&&err?.name!=='AbortError')throw Object.assign(Error(bin+' 超时'),{code:'TIMEOUT'})
-           if(err){
-             const detail=(stderr??'')+(stderr&&out&&!stderr.endsWith('\n')?'\n':'')+(out??'')
-             if(quotaRe.test(detail))throw Object.assign(Error(bin+' 额度耗尽或限流'),{code:'QUOTA',provider:p.runtime,model:null,diagnostic:detail.slice(-4000)})
-             throw Error(bin+' 调用失败，请检查本机登录、模型和权限')
-           }
+           if(err)throw cliFailure(bin,stderr,out)
            resolve(out)
          }catch(e){reject(e)}
        })

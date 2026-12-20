@@ -8,6 +8,11 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {dataDir} from './data-dir.mjs'
 
 const issuer='https://auth.openai.com',resource='https://api.openai.com/v1'
+const quotaCodes=new Set([
+ 'rate_limit','rate_limit_exceeded','rate_limit_reached','too_many_requests',
+ 'insufficient_quota','quota_exceeded','quota_exhausted','resource_exhausted',
+ 'usage_limit','usage_limit_reached','usage_limit_exceeded'
+])
 const random=()=>randomBytes(32).toString('base64url')
 const decode=s=>JSON.parse(Buffer.from(s,'base64url'))
 const check=(v,msg)=>{if(!v)throw Error(msg)}
@@ -145,7 +150,17 @@ export function connection(dir=join(dataDir(),'oauth'),http=(...a)=>fetch(...a),
        const e=JSON.parse(line.slice(5))
        if(e.type==='response.output_text.delta')out+=e.delta
        if(e.type==='response.completed')return out||e.response?.output?.flatMap(x=>x.content??[]).map(x=>x.text??'').join('')
-       if(['error','response.failed','response.incomplete'].includes(e.type))throw Error('ChatGPT 推理失败')
+       if(e.type==='error'||e.type==='response.failed'){
+         const code=e.error?.code??e.response?.error?.code??e.code
+         if(typeof code==='string'&&quotaCodes.has(code.toLowerCase())){
+           const bytes=Buffer.from(JSON.stringify(e))
+           let end=Math.min(4000,bytes.length)
+           while((bytes[end]&0xc0)===0x80)end--
+           throw Object.assign(Error('ChatGPT 额度耗尽或限流'),{code:'QUOTA',provider:'chatgpt',model:model||null,diagnostic:bytes.toString('utf8',0,end)})
+         }
+         throw Error('ChatGPT 推理失败')
+       }
+       if(e.type==='response.incomplete')throw Error('ChatGPT 推理失败')
      }
    }
    throw Error('ChatGPT 流未完成')
