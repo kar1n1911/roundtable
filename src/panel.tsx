@@ -66,6 +66,11 @@ function alerts(d:Room){
  return items
 }
 
+function quotaNotice(plan:Room['plan']){
+ const quota=plan?.status==='running'?(plan.quota??plan.tasks?.find(t=>t.quota)?.quota):undefined
+ return quota?'等待额度至 '+quotaTime(quota.until):''
+}
+
 export default function Panel(){
  const d=read(data),room=read(name)
  const project=d?.project,peers=d?.peers??[]
@@ -73,7 +78,7 @@ export default function Panel(){
  const open=d?.tasks.filter(t=>t.state!=='done').length??0
  const study=d?.study,running=!!study&&!['done','cancelled'].includes(study.phase)
  const plan=d?.plan,progress=plan?.tasks?plan.tasks.filter(t=>t.state==='integrated').length+' / '+plan.tasks.length+' 项已集成':''
- const quota=plan?.quota??plan?.tasks?.find(t=>t.quota)?.quota
+ const quota=quotaNotice(plan)
  const notices=d?alerts(d):[]
  const feed=[...(d?.events??[])].reverse().slice(0,6)
  return <Stack gap="sm">
@@ -101,7 +106,7 @@ export default function Panel(){
    <Row justify="between" wrap><Text weight="semibold">{'计划 v'+plan.version}</Text><Badge tone={['running','planning'].includes(plan.status)?'accent':'neutral'}>{plans[plan.status]||plan.status}</Badge></Row>
    {!!plan.spec?.plan.goal&&<Text>{short(plan.spec.plan.goal,120)}</Text>}
    {!!progress&&<Text size="xs" muted>{progress}</Text>}
-   {!!quota&&<Text size="xs" tone="warning">{'等待额度至 '+quotaTime(quota.until)}</Text>}
+   {!!quota&&<Text size="xs" tone="warning">{quota}</Text>}
    {!!plan.error&&<Text tone="warning">{plan.error}</Text>}
   </Box>}
   {d&&<Stack gap="xs">
