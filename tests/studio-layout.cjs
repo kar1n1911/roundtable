@@ -330,6 +330,50 @@ async function check(){
    assert.equal(revised.action,'plan-draft')
    assert.equal(revised.json,editedRaw)
    await page.getByRole('heading',{name:'计划 v5  ·  待批准'}).waitFor()
+   await page.evaluate(()=>{
+     const s=window.plan.spec
+     window.plan={
+       version:6,status:'blocked',hash:'h3',spec:s,dir:'/tmp/demo-run',
+       partial:'/tmp/demo-run/partial.patch',partialTasks:['T1','T2'],
+       error:'T3 门禁未通过',
+       tasks:[
+         {...s.plan.tasks[0],state:'integrated',worker:'成员0',commit:'1111111111'},
+         {...s.plan.tasks[1],state:'integrated',worker:'成员1',commit:'2222222222'}
+       ]
+     }
+   })
+   await page.locator('#refresh').click()
+   await page.getByRole('heading',{name:'计划 v6  ·  受阻'}).waitFor()
+   const partialBox=page.locator('#content .box',{hasText:'部分交付补丁'})
+   await partialBox.getByRole('heading',{name:'部分交付补丁',exact:true}).waitFor()
+   await partialBox.getByText('/tmp/demo-run/partial.patch',{exact:true}).waitFor()
+   const partialStyle=await partialBox.evaluate(box=>{
+     const path=[...box.querySelectorAll('p')].find(p=>p.textContent==='/tmp/demo-run/partial.patch')
+     return {
+       hasCopy:!!path&&path.classList.contains('copy'),
+       selectable:!!path&&getComputedStyle(path).userSelect!=='none',
+       hasWarn:box.classList.contains('warn')||!!box.querySelector('.warn')
+     }
+   })
+   assert.deepEqual(partialStyle,{hasCopy:true,selectable:true,hasWarn:false})
+   const partialNote=await partialBox.getByText('已集成 T1、T2',{exact:false}).textContent()
+   assert.equal(partialNote,'已集成 T1、T2。可先应用这份补丁，再修订计划；修订后的计划从当时的仓库重新开始。')
+   assert.equal(await page.getByText('交付补丁 ·').count(),0)
+   await page.evaluate(()=>{window.plan={...window.plan,version:7,status:'cancelled'}})
+   await page.locator('#refresh').click()
+   await page.getByRole('heading',{name:'计划 v7  ·  已停止'}).waitFor()
+   await partialBox.getByText('已集成 T1、T2',{exact:false}).waitFor()
+   await page.evaluate(()=>{
+     window.plan={
+       version:8,status:'done',hash:'h3',spec:window.plan.spec,dir:'/tmp/demo-run',
+       patch:'/tmp/demo-run/delivery.patch',tasks:window.plan.tasks
+     }
+   })
+   await page.locator('#refresh').click()
+   await page.getByRole('heading',{name:'计划 v8  ·  已交付'}).waitFor()
+   await page.getByText('交付补丁 · /tmp/demo-run/delivery.patch',{exact:true}).waitFor()
+   assert.equal(await page.getByText('部分交付补丁').count(),0)
+   assert.equal(await page.getByText('/tmp/demo-run/partial.patch').count(),0)
    // Seats, adding a model and team presets live on the main page's 成员 tab.
    await page.locator('nav button',{hasText:'成员'}).click()
    await page.getByRole('heading',{name:'成员 · 7'}).waitFor()
