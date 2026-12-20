@@ -585,3 +585,20 @@ export async function build(run,save,signal,ask=dispatch,options={}){
  writeFileSync(run.patch,patch.stdout)
  run.completedAt=new Date().toISOString();run.status='done';update()
 }
+export async function partialDelivery(run){
+ try{
+   const base=run?.spec?.base,head=run?.head,dir=run?.dir
+   if(!base||!head||head===base||!dir)return null
+   const integrated=join(dir,'integration')
+   if(!existsSync(integrated))return null
+   const patch=await serial(()=>exec('git',['diff','--binary',base,head],{cwd:integrated,env,maxBuffer:8000000,windowsHide:true}))
+   if(!patch.stdout.length)return null
+   const out=join(dir,'partial.patch')
+   writeFileSync(out,patch.stdout)
+   run.partial=out
+   run.partialTasks=(run.tasks??[]).filter(t=>t?.state==='integrated').map(t=>t.id)
+   return out
+ }catch{
+   return null
+ }
+}

@@ -4,7 +4,7 @@ import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {execFile} from 'node:child_process'
 import {mkdirSync,writeFileSync,renameSync} from 'node:fs'
-import {build,normalize,commandFor,digest,snapshot,dispatch} from './build.mjs'
+import {build,normalize,commandFor,digest,snapshot,dispatch,partialDelivery} from './build.mjs'
 import {root} from './bus.mjs'
 const key=room=>'plan/'+room
 const inHead=(repo,path,signal)=>new Promise((ok,fail)=>execFile('git',['cat-file','-e','HEAD:'+path.replaceAll('\\','/')],{cwd:repo,windowsHide:true,...(signal?{signal}:{})},err=>{
@@ -76,9 +76,11 @@ export function planner(storage,options={}){
    const controller=new AbortController()
    jobs.set(x.room,controller)
    save(x)
-   const job=Promise.resolve().then(()=>action(controller.signal)).catch(e=>{
+   const job=Promise.resolve().then(()=>action(controller.signal)).catch(async e=>{
      if(controller.signal.aborted)return
-     x.status='blocked';x.error=e.message.slice(-1500);save(x)
+     x.status='blocked';x.error=(e?.message??String(e)).slice(-1500)
+     try{await partialDelivery(x)}catch{}
+     save(x)
    }).finally(()=>{if(jobs.get(x.room)===controller)jobs.delete(x.room)})
    controller.finished=job
  }
@@ -91,7 +93,9 @@ export function planner(storage,options={}){
      const c=jobs.get(room)
      if(!c)throw Error('计划已停止')
      c.abort();await c.finished
-     const x=storage.get(key(room));x.status='cancelled';save(x);return x
+     const x=storage.get(key(room));x.status='cancelled'
+     try{await partialDelivery(x)}catch{}
+     save(x);return x
    }
    if(jobs.has(room))throw Error('请先停止当前执行')
    if(action==='plan-approve'){
