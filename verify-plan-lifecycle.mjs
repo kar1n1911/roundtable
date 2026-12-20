@@ -107,6 +107,31 @@ test('plan-stop clears persisted quota and wait errors',async()=>{
     clean(x)
   }
 })
+for(const blocked of [false,true]){
+  test((blocked?'blocked plan':'plan-stop')+' clears transient retries and preserves diagnostics',async()=>{
+    const {storage,draft}=fixture()
+    const reason=blocked?'执行失败，无法在 60 秒后重试':'保留诊断'
+    const ask={async execute(run,save,signal){
+      run.error='限流或网络中断，60 秒后重试（第 1 次）'
+      run.tasks[0].error='限流或网络中断，180 秒后重试（第 2 次）'
+      run.tasks[1].error=reason
+      save(run)
+      if(blocked)throw Error(reason)
+      await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))
+    }}
+    const p=planner(storage,{ask})
+    const {hash}=await draft(p,0)
+    await p.control({room,version:1,action:'plan-approve',hash},people)
+    if(blocked)await tick()
+    else await p.control({room,version:1,action:'plan-stop'},people)
+    for(const x of [storage.get(key),storage.get(key+'/1')]){
+      assert.equal(x.status,blocked?'blocked':'cancelled')
+      assert.equal(x.error,blocked?reason:undefined)
+      assert.equal(x.tasks[0].error,undefined)
+      assert.equal(x.tasks[1].error,reason)
+    }
+  })
+}
 test('failed parallel execution aborts the sleeping peer before another draft',async()=>{
   const f=await start(true)
   await tick()
@@ -181,6 +206,7 @@ test('close blocks planning even without a task list',async()=>{
   await p.control({room,version:0,action:'plan-generate',repo:'.',test:'node',goal:'test'},people)
   await p.close()
   assert.equal(storage.get(key).status,'blocked')
+  assert.equal(storage.get(key).error,'后台在生成草案时停止，草案未完成，请重新生成草案。')
 })
 
 for(const action of ['plan-stop','close']){

@@ -17,8 +17,11 @@ function clearQuota(x){
    delete t.error
  }
 }
+const retryNotice=/^限流或网络中断，\d+ 秒后重试（第 \d+ 次）$/
 function terminate(x,status,error){
  clearQuota(x)
+ if(retryNotice.test(x.error))delete x.error
+ for(const t of x.tasks??[])if(retryNotice.test(t.error))delete t.error
  x.status=status
  if(error!==undefined)x.error=error
 }
@@ -135,7 +138,7 @@ export function planner(storage,options={}){
          clearQuota(x)
          x.interruptedAt=new Date().toISOString()
          save(x)
-       }else terminate(x,'blocked','后台已停止，请重新生成草案。')
+       }else terminate(x,'blocked','后台在生成草案时停止，草案未完成，请重新生成草案。')
      }else terminate(x,status)
      await savePartial(x)
      return x

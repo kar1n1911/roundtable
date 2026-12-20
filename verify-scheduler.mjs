@@ -115,6 +115,33 @@ for(const [roles,expected] of [
  assert.ok(sim.state.log.some(l=>/后台重启/.test(l.text)))
  assert.ok(sim.state.tasks.every(t=>t.state==='integrated'))
 }
+// Restart requeues only the in-flight implementation and preserves the pending user decision.
+{
+ const s=createPlan({tasks:[tasks[2],{id:'C',files:['src/z.mjs'],owner:'Claude'}],members:team()})
+ const [blocked,other]=s.tasks
+ const [first]=tick(s,0).filter(a=>a.task===blocked.id)
+ const question='缺少输入文件'
+ report(s,{...first,type:'done',error:{class:'fatal',exhausted:true,message:question}},1)
+ assert.equal(blocked.state,'needs-user')
+ assert.equal(blocked.question,question)
+ assert.equal(other.state,'implementing')
+ const before=structuredClone(blocked)
+ report(s,{type:'restart'},2)
+ assert.deepEqual(s.tasks[0],before)
+ assert.equal(other.state,'ready')
+ assert.equal(other.running,undefined)
+ const {state,end}=simulate(s,{start:2,outcome:a=>{
+   assert.equal(a.task,other.id)
+   return approve(a)
+ }})
+ assert.deepEqual(state.tasks[0],before)
+ assert.equal(state.tasks[1].state,'integrated')
+ assert.equal(state.status,'needs-decision')
+ report(state,{type:'decide',task:blocked.id,choice:'drop'},end)
+ assert.deepEqual(tick(state,end),[])
+ assert.equal(state.tasks[0].state,'dropped')
+ assert.equal(state.status,'done')
+}
 // 8. Transient errors paused the member until I resumed it → back off and retry the same member.
 {
  let n=0
