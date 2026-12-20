@@ -21,15 +21,19 @@ async function git(...args){
  await exec(exe,argv,{cwd:root,windowsHide:true})
 }
 
-async function runPlan(room,tasks,respond,coordinator='',readUsage=async()=>null){
+async function runPlan(room,tasks,respond,coordinator='',readUsage=async()=>null,extra={}){
  const records=new Map(),calls=[]
- const storage={get:k=>structuredClone(records.get(k)),set:(k,v)=>records.set(k,structuredClone(v))}
+ const quotas=[]
+ const storage={get:k=>structuredClone(records.get(k)),set:(k,v)=>{
+   if(v?.quota)quotas.push({run:v.quota.source,task:v.tasks?.find(t=>t.quota)?.quota?.source})
+   records.set(k,structuredClone(v))
+ }}
  const ask=async(member,hint,data,signal,workspace)=>{
    const {op,task}=data
    calls.push({op,who:member.who,id:task?.id})
    return respond(member,data,storage.get('plan/'+room),workspace,signal)
  }
- const p=planner(storage,{ask,root:join(root,'runs'),readUsage})
+ const p=planner(storage,{ask,root:join(root,'runs'),readUsage,...extra})
  try{
    const json=JSON.stringify({goal:room,tasks,coordinator})
    const draft=await p.control({room,version:0,action:'plan-draft',repo:root,test:'node',json},people)
@@ -44,7 +48,7 @@ async function runPlan(room,tasks,respond,coordinator='',readUsage=async()=>null
      const company=who=>companyOf(people.find(p=>p.who===who))
      assert.notEqual(company(worker),company(review.who))
    }
-   return {run,calls}
+   return {run,calls,quotas}
  }finally{await p.close()}
 }
 
@@ -120,6 +124,19 @@ test('combined changes',()=>{
    assert.ok(starts[1][3]>=resetAt)
    assert.ok(run.usage.M0.at>=resetAt)
    assert.ok(!run.usage.M2)
+ }
+
+ // Debits are estimates. While held back by the reserve, the plan re-reads real quota instead of sleeping until the reset,
+ // and meanwhile the run and the waiting task carry a reserve notice for the page.
+ {
+   const resetAt=Date.now()+3600000,cached={remaining:30,resetAt},fresh=Date.now()+1500
+   const readUsage=member=>member.runtime!=='codex'?null:Date.now()<fresh?cached:{remaining:40,resetAt}
+   const {run,quotas}=await runPlan('recheck',[task('One',{owner:'M0'}),task('Two',{deps:['One']})],
+     (p,{op,task:t})=>op==='review'?approved:files(t),'',readUsage,{usageRecheck:50})
+   assert.equal(run.status,'done',run.error)
+   assert.ok(run.sched.log.some(e=>e.text.includes('Two 等待')&&e.text.includes('低于保留线')),'the debit held Two back')
+   assert.ok(quotas.some(q=>q.run==='reserve'&&q.task==='reserve'),'reserve notice shown while waiting')
+   assert.ok(!run.quota&&run.tasks.every(t=>!t.quota),'reserve notices are cleared after the wait')
  }
 
  // The slow action cannot finish until its independent sibling's successor starts.

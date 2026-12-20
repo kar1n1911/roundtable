@@ -525,7 +525,7 @@ function planView(d:Room,study:boolean){
  }
  if(study&&!busy){el(content,'p','独立研究结束后可生成或修订计划。','muted');return}
  if(x?.error)el(content,'p',x.error,'warn copy')
- if(x?.status==='running'&&x.quota)el(content,'p','额度耗尽 · 约 '+quotaTime(x.quota.until)+' 自动继续（'+(quotaWindows[x.quota.window]||'额度')+'）','warn copy')
+ if(x?.status==='running'&&x.quota)el(content,'p',(x.quota.source==='reserve'?'额度接近上限，暂不开新任务 · 最迟约 ':'额度耗尽 · 约 ')+quotaTime(x.quota.until)+' 自动继续（'+(quotaWindows[x.quota.window]||'额度')+'）','warn copy')
  if(x?.status==='blocked'&&x.raw)el(content,'p','架构师草案未通过校验，可修订后提交','muted copy')
  if(busy){
    el(content,'p',x?.status==='planning'?'架构师正在拆分任务，完成后生成待批准的草案。':'计划执行中，可随时停止。已完成的任务保留在运行目录。','muted')
