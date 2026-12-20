@@ -14,6 +14,14 @@ import {connection} from './oauth.mjs'
 import {instructions} from './profiles.mjs'
 import {checkCommandLine,isRoot,resolveCommand,searchPath,withEnv} from './platform.mjs'
 const client=connection()
+const quotaRe=/usage[ _-]?limit|limit reached|(?<!p)resets|rate[ _-]?limit|try again|\b429\b|quota|RESOURCE_EXHAUSTED/i
+function tagQuota(e,p){
+ if(e?.code==='QUOTA'){
+   if(!e.provider)e.provider=p.runtime==='oauth'?'chatgpt':p.runtime
+   if(!e.model)e.model=p.model||null
+ }
+ throw e
+}
 export const nativeCLI=p=>['codex','claude','agy'].includes(p.runtime)
 export function inWorkspace(p,access,system,data,invoke,maxBytes){
  if(!access||!nativeCLI(p))return withProject(access,system,data,invoke,maxBytes)
@@ -70,7 +78,11 @@ async function runCLI(p,system,input,signal,workspace,permission){
          try{
            if(log)return resolve(agyResult({out,stderr,err,log}))
            if(err?.killed)throw Error(bin+' 超时')
-           if(err)throw Error(bin+' 调用失败，请检查本机登录、模型和权限')
+           if(err){
+             const detail=(stderr??'')+(stderr&&out&&!stderr.endsWith('\n')?'\n':'')+(out??'')
+             if(quotaRe.test(detail))throw Object.assign(Error(bin+' 额度耗尽或限流'),{code:'QUOTA',provider:p.runtime,model:null,diagnostic:detail.slice(-4000)})
+             throw Error(bin+' 调用失败，请检查本机登录、模型和权限')
+           }
            resolve(out)
          }catch(e){reject(e)}
        })
@@ -86,7 +98,8 @@ async function runCLI(p,system,input,signal,workspace,permission){
      if(effectiveMode(workspace,permission)!=='read')throw Error('agy 沙箱外命令被拒或沙箱不可用。请先核对文件改动，再继续，避免重复执行。')
      return await attempt(true)
    }
- }finally{if(scratch)rmSync(scratch,{recursive:true,force:true})}
+ }catch(e){tagQuota(e,p)}
+ finally{if(scratch)rmSync(scratch,{recursive:true,force:true})}
 }
 // Protocol errors are formatting mistakes by the member. The scheduler retries them once in the same turn.
 function protocolError(message){return Object.assign(Error(message),{protocol:true})}
@@ -150,10 +163,9 @@ export function parseAction(raw,grant){
  return {op:a.op,body:a.body??'',id:id??0,note:typeof a.note==='string'?a.note.trim().slice(0,480):''}
 }
 export function researchCall(p,system,input,signal,workspace,permission){
- if(p.runtime==='local')return localReply(p,system,input,signal)
- if(p.runtime==='oauth')return client.respond(p.model,system,input,signal,p.effort)
  if(p.runtime==='orca-chat')throw Error('需要独立会话')
- return runCLI(p,system,input,signal,workspace,permission)
+ const res=p.runtime==='local'?localReply(p,system,input,signal):p.runtime==='oauth'?client.respond(p.model,system,input,signal,p.effort):runCLI(p,system,input,signal,workspace,permission)
+ return Promise.resolve(res).catch(e=>tagQuota(e,p))
 }
 // Keep long replies intact in storage. Bound only the next model's input.
 function excerpt(text,limit){
@@ -188,7 +200,7 @@ export async function execute(p,board,signal){
  const raw=await inWorkspace(p,board.access,system,data,(rules,payload,workspace,permission)=>{
    const input=JSON.stringify(payload)
    return p.runtime==='orca-chat'?chat(p.session,rules,input,signal):researchCall(p,rules,input,signal,workspace,permission)
- })
+ }).catch(e=>tagQuota(e,p))
  return parseAction(raw,board.access)
 }
 export async function selectModel(p,cache={}){

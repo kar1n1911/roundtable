@@ -19,7 +19,7 @@ export function validate(jwt,keys,client,nonce){
  check(c.iss===issuer&&[c.aud].flat().includes(client)&&(!c.azp||c.azp===client)&&Number.isFinite(c.exp)&&c.exp>Date.now()/1000&&c.sub&&(!nonce||nonce===c.nonce),'ID token 身份验证失败')
  return c.sub
 }
-export function connection(dir=join(dataDir(),'oauth'),http=fetch,listen=createServer){
+export function connection(dir=join(dataDir(),'oauth'),http=(...a)=>fetch(...a),listen=createServer){
  const path=join(dir,'session.json')
  function read(){
    try{return JSON.parse(readFileSync(path,'utf8'))}catch(e){if(e.code==='ENOENT')return {};throw e}
@@ -39,6 +39,14 @@ export function connection(dir=join(dataDir(),'oauth'),http=fetch,listen=createS
  }
  async function request(url,opts={},signal){
    const r=await http(url,{redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(20000)]):AbortSignal.timeout(20000),...opts})
+   if(r.status===429){
+     const rawHeader=typeof r.headers?.get==='function'?(r.headers.get('retry-after')??r.headers.get('Retry-After')):r.headers?.['retry-after']??r.headers?.['Retry-After']
+     const retryAfter=rawHeader!=null?String(rawHeader).trim():''
+     let body=''
+     try{if(typeof r.text==='function')body=(await r.text()).slice(0,2000)}catch{}
+     const diagnostic=[retryAfter?'retry-after: '+retryAfter:'',body].filter(Boolean).join('\n').slice(0,4000)
+     throw Object.assign(Error('ChatGPT 额度耗尽或限流'),{code:'QUOTA',provider:'chatgpt',model:null,diagnostic})
+   }
    check(r.ok,'ChatGPT HTTP '+r.status+'，请检查登录与额度')
    return r
  }
@@ -122,7 +130,13 @@ export function connection(dir=join(dataDir(),'oauth'),http=fetch,listen=createS
    return (await r.json()).models.filter(m=>m.visibility==='list').map(m=>({slug:m.slug,display_name:m.display_name,supported_reasoning_levels:advertised(m)}))
  }
  async function respond(model,instructions,input,signal,effort){
-   const r=await request(resource+'/responses',{method:'POST',headers:{...await auth(),'Content-Type':'application/json'},signal:AbortSignal.any([signal,AbortSignal.timeout(150000)]),body:JSON.stringify({model,...(effort?{reasoning:{effort}}:{}),instructions,input:[{role:'user',content:input}],store:false,stream:true})})
+   let r
+   try{
+     r=await request(resource+'/responses',{method:'POST',headers:{...await auth(),'Content-Type':'application/json'},signal:signal?AbortSignal.any([signal,AbortSignal.timeout(150000)]):AbortSignal.timeout(150000),body:JSON.stringify({model,...(effort?{reasoning:{effort}}:{}),instructions,input:[{role:'user',content:input}],store:false,stream:true})})
+   }catch(e){
+     if(e?.code==='QUOTA'&&!e.model)e.model=model||null
+     throw e
+   }
    let buf='',out=''
    for await(const part of r.body.pipeThrough(new TextDecoderStream())){
      const lines=(buf+part).split('\n');buf=lines.pop()
