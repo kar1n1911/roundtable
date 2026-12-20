@@ -1,0 +1,109 @@
+// Each case replays a step the designer did by hand in earlier plan rounds and checks the scheduler now does it.
+import assert from 'node:assert/strict'
+import {createPlan,simulate,report,tick,forecast,MIN} from './src/scheduler.mjs'
+
+const team=(codexLeft=100,reset=null)=>[
+ {who:'Claude',runtime:'claude'},
+ {who:'Codex',runtime:'codex',quota:{remaining:codexLeft,resetAt:reset}},
+ {who:'Gemini',runtime:'agy',model:'gemini-3-pro'},
+]
+const tasks=[
+ {id:'T1',title:'状态机设计',kind:'design'},
+ {id:'T2',title:'实现调度',files:['src/a.mjs'],deps:['T1']},
+ {id:'T3',title:'实现额度采集',files:['src/b.mjs']},
+ {id:'T4',title:'更新文档',files:['README.md'],deps:['T2','T3']},
+]
+const approve=a=>a.op==='review'?{approved:true}:{}
+const starts=(sim,re)=>sim.state.log.filter(l=>re.test(l.text))
+
+// 1. Manual staffing → automatic. No roles given, kinds inferred from files.
+{
+ const p=createPlan({tasks,members:team()})
+ assert.deepEqual(p.staffing.design,['Claude'])
+ assert.deepEqual(p.staffing.implement,['Codex'])
+ assert.deepEqual(p.staffing.docs,['Gemini'])
+ assert.equal(p.tasks.find(t=>t.id==='T4').kind,'docs')
+}
+// 2. Waves and claim calls → dispatch as soon as deps and a member are free; reviewers from another company.
+{
+ const sim=simulate(createPlan({tasks,members:team()}),{outcome:approve})
+ assert.equal(sim.state.status,'done')
+ const at=id=>starts(sim,new RegExp('^分配 '+id+' '))[0].at
+ assert.equal(at('T1'),0);assert.equal(at('T3'),0)
+ const t1done=sim.state.log.find(l=>l.text==='T1 复核通过，已集成').at
+ assert.equal(at('T2'),t1done,'T2 starts the moment T1 integrates')
+ const company={Claude:'a',Codex:'o',Gemini:'g'}
+ for(const t of sim.state.tasks)assert.notEqual(company[t.worker],company[t.reviewer],t.id+' cross-company review')
+ assert.match(forecast(sim),/预计 \d+ 分钟完成 4 个任务/)
+}
+// 3. Checking quota and wrapping up by hand → pacing. Codex at 40%: one task, then no new work below the 25% line,
+//    no shuffling to Claude, resume after the reset.
+{
+ const many=[1,2,3].map(i=>({id:'I'+i,title:'实现 '+i,files:['src/'+i+'.mjs']}))
+ const sim=simulate(createPlan({tasks:many,members:team(40,120*MIN)}),{outcome:approve})
+ assert.equal(sim.state.status,'done')
+ const impl=starts(sim,/^分配 I\d → /)
+ assert.ok(impl.every(l=>/Codex/.test(l.text)),'implementation stays with Codex')
+ assert.equal(impl.filter(l=>l.at<120*MIN).length,1)
+ assert.ok(sim.state.log.some(l=>/低于保留线不开新任务/.test(l.text)))
+ assert.ok(impl.filter(l=>l.at>=120*MIN).length===2)
+}
+// 4. Plan 32: Codex quota ran out mid-task and counted as a rejection → remedy. The task moves on once, not rejected.
+{
+ let hit=false
+ const sim=simulate(createPlan({tasks:[tasks[2]],members:team()}),{outcome:a=>{
+   if(a.op==='implement'&&a.who==='Codex'&&!hit){hit=true;return {error:{class:'quota',resetAt:300*MIN}}}
+   return approve(a)
+ }})
+ const t=sim.state.tasks[0]
+ assert.equal(t.state,'integrated');assert.equal(t.attempts,0)
+ assert.equal(t.worker,'Claude')
+ assert.ok(starts(sim,/^分配 T3.*补救/).length===1)
+}
+// 5. Third and fourth agy retries of T4 → two rejections escalate to a redesign that splits the task; dependents follow.
+{
+ const plan=createPlan({tasks:[{id:'A',title:'大改',files:['src/x.mjs']},{id:'B',title:'文档',files:['README.md'],deps:['A']}],members:team()})
+ const sim=simulate(plan,{outcome:a=>{
+   if(a.op==='review'&&a.task==='A')return {approved:false,reason:'边界未处理'}
+   if(a.op==='redesign')return {tasks:[{id:'A1',title:'前半',files:['src/x.mjs']},{id:'A2',title:'后半',files:['src/y.mjs'],deps:['A1']}]}
+   return approve(a)
+ }})
+ assert.equal(sim.state.status,'done')
+ const A=sim.state.tasks.find(t=>t.id==='A')
+ assert.equal(A.state,'replaced')
+ assert.equal(starts(sim,/^分配 A → /).length,2,'original plus one repair, never a third')
+ assert.deepEqual(sim.state.tasks.find(t=>t.id==='B').deps,['A1','A2'])
+ assert.match(starts(sim,/^重新设计 A/)[0].text,/Claude/)
+}
+// 6. Only a redesigned task failing twice reaches the user, as one question; unrelated work still finishes.
+{
+ const plan=createPlan({tasks:[{id:'A',title:'难题',files:['src/x.mjs']},{id:'C',title:'无关',files:['src/z.mjs']}],members:team()})
+ const sim=simulate(plan,{outcome:a=>{
+   if(a.op==='review'&&/^A/.test(a.task))return {approved:false,reason:'仍不对'}
+   if(a.op==='redesign')return {tasks:[{id:'A1',title:'改写',files:['src/x.mjs']}]}
+   return approve(a)
+ }})
+ assert.equal(sim.state.status,'needs-decision')
+ assert.equal(sim.state.tasks.find(t=>t.id==='C').state,'integrated')
+ const A1=sim.state.tasks.find(t=>t.id==='A1')
+ assert.equal(A1.state,'needs-user');assert.match(A1.question,/放弃该任务/)
+ report(sim.state,{type:'decide',task:'A1',choice:'drop'},sim.end)
+ tick(sim.state,sim.end)
+ assert.equal(sim.state.status,'done')
+}
+// 7. Backend crashes ended plans as blocked and I re-drafted from HEAD → restart resumes, integrated work kept.
+{
+ const sim=simulate(createPlan({tasks,members:team()}),{outcome:approve,events:[{at:9*MIN,type:'restart'}]})
+ assert.equal(sim.state.status,'done')
+ assert.ok(sim.state.log.some(l=>/后台重启/.test(l.text)))
+ assert.ok(sim.state.tasks.every(t=>t.state==='integrated'))
+}
+// 8. Transient errors paused the member until I resumed it → back off and retry the same member.
+{
+ let n=0
+ const sim=simulate(createPlan({tasks:[tasks[2]],members:team()}),{outcome:a=>a.op==='implement'&&n++<2?{error:{class:'transient'}}:approve(a)})
+ assert.equal(sim.state.status,'done')
+ assert.ok(starts(sim,/^分配 T3 → /).every(l=>/Codex/.test(l.text)))
+ assert.equal(starts(sim,/分钟后由 Codex 重试/).length,2)
+}
+console.log('verify-scheduler: 8 cases passed')
