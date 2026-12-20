@@ -14,7 +14,9 @@ import {connection} from './oauth.mjs'
 import {instructions} from './profiles.mjs'
 import {checkCommandLine,isRoot,resolveCommand,searchPath,withEnv} from './platform.mjs'
 const client=connection()
-const quotaRe=/usage[ _-]?limit|limit reached|(?<!p)resets|rate[ _-]?limit|try again|\b429\b|quota|RESOURCE_EXHAUSTED/i
+const resetMonth='(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?'
+const resetTime=`[~<]?(?:\\d{1,2}:\\d{2}|\\d{1,2}\\s*(?:[ap]m\\b|[ap]\\.m\\.(?!\\w))|\\d+\\s*(?:s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)\\b)|(?:a|an)\\s+(?:minute|hour|day)\\b|\\d{4}-\\d{2}-\\d{2}(?:T|\\b)|\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?\\b|${resetMonth}\\s+\\d{1,2}\\b|\\d{1,2}\\s+${resetMonth}(?!\\w)|(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(?:day)?\\b[\\s,]+(?:at\\s+)?\\d|tomorrow\\b|today\\s+at\\b|noon\\b|midnight\\b`
+const quotaRe=new RegExp(`usage[ _-]?limit|limit\\s+reached|rate[ _-]?limit|\\btry\\s+again\\s+(?:in|at)\\b|^(?=[^\\r\\n]*(?<![a-z])limit(?![a-z]))[^\\r\\n]*\\bresets\\b|\\bresets(?::|\\s+(?:in|at|on))?\\s+(?:${resetTime})|\\b429\\b|quota|RESOURCE_EXHAUSTED`,'im')
 function tagQuota(e,p){
  if(e?.code==='QUOTA'){
    if(!e.provider)e.provider=p.runtime==='oauth'?'chatgpt':p.runtime
@@ -47,14 +49,16 @@ export function command({runtime,model,effort},system,input,workspace,permission
  if(runtime==='agy')return ['agy',[...controls,'--disable-slash-commands','--output-format','text',...opts,'-p',system+'\n完成一次独立的圆桌评议，数据如下：\n'+input],null]
  throw Error('未知运行环境')
 }
-// Room read-only calls keep 150 s. Scratch copies and write-capable modes get 600 s. ROUNDTABLE_CLI_TIMEOUT_MS (positive integer ms, capped at 30 min) overrides both; invalid values are ignored.
+// Room read-only calls keep 150 s, scratch review copies get 600 s, and workspace-writable modes get 1200 s. ROUNDTABLE_CLI_TIMEOUT_MS (positive integer ms, capped at 30 min) overrides all; invalid values are ignored.
 export function cliTimeout(workspace,permission,env=process.env){
  const raw=env?.ROUNDTABLE_CLI_TIMEOUT_MS
  if(typeof raw==='string'&&/^[1-9]\d*$/.test(raw.trim())){
   const ms=Number(raw.trim())
   if(Number.isSafeInteger(ms))return Math.min(ms,1800000)
  }
- return effectiveMode(workspace,permission)==='read'&&!(workspace&&permission==='scratch')?150000:600000
+ const mode=effectiveMode(workspace,permission)
+ if(mode!=='read')return 1200000
+ return workspace&&permission==='scratch'?600000:150000
 }
 async function runCLI(p,system,input,signal,workspace,permission){
  if(workspace!==undefined&&(!isAbsolute(workspace)||isRoot(workspace)||realpathSync(workspace)!==workspace||!statSync(workspace).isDirectory()))throw Error('原生工作区无效或已移动，请重新选择项目')
@@ -77,7 +81,7 @@ async function runCLI(p,system,input,signal,workspace,permission){
        const child=execFile(file,argv,{cwd,env,signal,timeout:cliTimeout(workspace,permission),maxBuffer:1024*1024,windowsHide:true},(err,out,stderr)=>{
          try{
            if(log)return resolve(agyResult({out,stderr,err,log}))
-           if(err?.killed)throw Error(bin+' 超时')
+           if(err?.killed&&err?.name!=='AbortError')throw Object.assign(Error(bin+' 超时'),{code:'TIMEOUT'})
            if(err){
              const detail=(stderr??'')+(stderr&&out&&!stderr.endsWith('\n')?'\n':'')+(out??'')
              if(quotaRe.test(detail))throw Object.assign(Error(bin+' 额度耗尽或限流'),{code:'QUOTA',provider:p.runtime,model:null,diagnostic:detail.slice(-4000)})

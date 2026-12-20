@@ -151,6 +151,107 @@ test('non-quota CLI failures and normal quota-mentioning replies keep original b
  })
 })
 
+test('agy stdout mentioning RESOURCE_EXHAUSTED is not misclassified as QUOTA when stderr and log are normal',async()=>{
+ await withFakePath(async dir=>{
+   fakeCli(dir,'agy',`
+     const fs=require('node:fs')
+     const idx=process.argv.indexOf('--log-file')
+     if(idx>=0&&process.argv[idx+1])fs.writeFileSync(process.argv[idx+1],'INFO completed normally\\n')
+     process.stdout.write('{"op":"say","body":"discussing RESOURCE_EXHAUSTED, quota exceeded, too many requests"}')
+   `)
+   const okReply=await researchCall({runtime:'agy',model:'gemini-2.5-pro'},'sys','hello')
+   assert.ok(okReply.includes('RESOURCE_EXHAUSTED'))
+
+   fakeCli(dir,'agy',`
+     const fs=require('node:fs')
+     const idx=process.argv.indexOf('--log-file')
+     if(idx>=0&&process.argv[idx+1])fs.writeFileSync(process.argv[idx+1],'ERROR unexpected tool failure\\n')
+     process.stderr.write('agy exited unexpectedly\\n')
+     process.stdout.write('partial output mentioning RESOURCE_EXHAUSTED, quota exceeded, and too many requests\\n')
+     process.exit(1)
+   `)
+   await assert.rejects(
+     ()=>researchCall({runtime:'agy',model:'gemini-2.5-pro'},'sys','hello'),
+     err=>err.message==='agy 调用失败，请检查本机登录、模型和权限'&&err.code===undefined
+   )
+ })
+ assert.throws(
+   ()=>agyResult({out:'RESOURCE_EXHAUSTED and too many requests',stderr:'plain failure',err:Error('exit 1'),log:''}),
+   err=>err.message==='agy 调用失败，请检查本机登录、模型和权限'&&err.code===undefined
+ )
+})
+
+test('codex and claude generic network try-again or bare resets errors are not QUOTA, while timed resets/try-again remain QUOTA',async()=>{
+ await withFakePath(async dir=>{
+   for(const runtime of ['codex','claude']){
+     fakeCli(dir,runtime,`
+       process.stderr.write('network error, please try again\\n')
+       process.exit(1)
+     `)
+     await assert.rejects(
+       ()=>researchCall({runtime,model:'test-model'},'sys','hello'),
+       err=>err.message===runtime+' 调用失败，请检查本机登录、模型和权限'&&err.code===undefined
+     )
+     fakeCli(dir,runtime,`
+       process.stderr.write('TCP connection resets during handshake\\n')
+       process.exit(1)
+     `)
+     await assert.rejects(
+       ()=>researchCall({runtime,model:'test-model'},'sys','hello'),
+       err=>err.message===runtime+' 调用失败，请检查本机登录、模型和权限'&&err.code===undefined
+     )
+   }
+   fakeCli(dir,'codex',`
+     process.stderr.write('Request throttled, please try again at 17:30\\n')
+     process.exit(1)
+   `)
+   await assert.rejects(
+     ()=>researchCall({runtime:'codex',model:'gpt-5.2-codex'},'sys','hello'),
+     err=>err.code==='QUOTA'&&err.provider==='codex'
+   )
+   fakeCli(dir,'claude',`
+     process.stderr.write('You hit your limit · resets tomorrow\\n')
+     process.exit(1)
+   `)
+   await assert.rejects(
+     ()=>researchCall({runtime:'claude',model:'claude-sonnet-4-6'},'sys','hello'),
+     err=>err.code==='QUOTA'&&err.provider==='claude'
+   )
+ })
+})
+
+test('CLI and agy timeout errors carry code TIMEOUT while preserving original messages',async()=>{
+ const prevTimeout=process.env.ROUNDTABLE_CLI_TIMEOUT_MS
+ process.env.ROUNDTABLE_CLI_TIMEOUT_MS='25'
+ try{
+   await withFakePath(async dir=>{
+     for(const runtime of ['codex','claude']){
+       fakeCli(dir,runtime,`setTimeout(()=>{},5000)`)
+       await assert.rejects(
+         ()=>researchCall({runtime,model:'test-model'},'sys','hello'),
+         err=>err.code==='TIMEOUT'&&err.message===runtime+' 超时'
+       )
+     }
+     fakeCli(dir,'agy',`setTimeout(()=>{},5000)`)
+     await assert.rejects(
+       ()=>researchCall({runtime:'agy',model:'gemini-2.5-pro'},'sys','hello'),
+       err=>err.code==='TIMEOUT'&&err.message==='agy 超时或输出过大，请缩小任务范围'
+     )
+   })
+ }finally{
+   if(prevTimeout===undefined)delete process.env.ROUNDTABLE_CLI_TIMEOUT_MS
+   else process.env.ROUNDTABLE_CLI_TIMEOUT_MS=prevTimeout
+ }
+ assert.throws(
+   ()=>agyResult({out:'',stderr:'',err:Object.assign(Error('killed'),{killed:true}),log:''}),
+   err=>err.code==='TIMEOUT'&&err.message==='agy 超时或输出过大，请缩小任务范围'
+ )
+ assert.throws(
+   ()=>agyResult({out:'',stderr:'',err:Object.assign(Error('maxBuffer'),{code:'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'}),log:''}),
+   err=>err.code===undefined&&err.message==='agy 超时或输出过大，请缩小任务范围'
+ )
+})
+
 test('oauth 429 throws QUOTA with retry-after and 2000-char body; other HTTP statuses stay unchanged',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'rt-quota-oauth-'))
  try{
