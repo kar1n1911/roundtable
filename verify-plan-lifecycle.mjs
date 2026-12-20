@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {registerHooks} from 'node:module'
+import {readFileSync} from 'node:fs'
 import {setImmediate as tick} from 'node:timers/promises'
 
 // Isolate the planner at its build boundary. No repository or model is needed.
@@ -21,13 +21,12 @@ const modules={
     }
   `
 }
-const target=new URL('./src/plans.mjs',import.meta.url).href
-const hooks=registerHooks({resolve(name,context,next){
-  if(context.parentURL===target&&Object.hasOwn(modules,name))
-    return {shortCircuit:true,url:'data:text/javascript,'+encodeURIComponent(modules[name])}
-  return next(name,context)
-}})
-const {planner}=await import(target).finally(()=>hooks.deregister())
+const dataUrl=code=>'data:text/javascript;base64,'+Buffer.from(code).toString('base64')
+const source=readFileSync(new URL('./src/plans.mjs',import.meta.url),'utf8').replace(
+  /from\s+(['"])([^'"]+)\1/g,
+  (all,quote,name)=>Object.hasOwn(modules,name)?`from ${quote}${dataUrl(modules[name])}${quote}`:all
+)
+const {planner}=await import(dataUrl(source))
 
 const people=[{who:'A'},{who:'B'}]
 const room='test',key='plan/test'

@@ -14,6 +14,14 @@ const bgFile=join(repoRoot,'background.mjs')
 const ISO_LINE=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z /m
 const START_LINE=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z serve start pid=(\d+) node=v/m
 const STOP_LINE=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z serve stop\b/m
+const UNCAUGHT_LINE=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z uncaughtException /m
+
+function extractUncaughtDetail(stderr){
+ const m=stderr.match(UNCAUGHT_LINE)
+ if(!m)return null
+ const rest=stderr.slice(m.index+m[0].length)
+ return rest.endsWith('\n')?rest.slice(0,-1):null
+}
 
 function makeEnv(home){
  const env={...process.env,HOME:home,USERPROFILE:home}
@@ -130,9 +138,11 @@ test('crash handlers log ISO timestamp and exit 1 for normal, broken-stack, and 
   const truncated=await runCrash("setTimeout(()=>{throw new Error('x'.repeat(10000))},0)",env)
   assert.equal(truncated.code,1)
   assert.match(truncated.stderr,ISO_LINE)
-  const m=truncated.stderr.match(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z uncaughtException ([\s\S]*)\n$/)
-  assert.ok(m,'should match uncaughtException log line')
-  assert.ok(Buffer.byteLength(m[1],'utf8')<=4000,'error stack should be truncated to <= 4000 bytes')
+  const detail=extractUncaughtDetail(truncated.stderr)
+  assert.notEqual(detail,null,'should match uncaughtException log line')
+  assert.ok(Buffer.byteLength(detail,'utf8')<=4000,'error stack should be truncated to <= 4000 bytes')
+  const withWarning=`(node:1234) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use \`node --trace-warnings ...\` to show where the warning was created)\n${truncated.stderr}`
+  assert.equal(extractUncaughtDetail(withWarning),detail,'should ignore leading warning lines before uncaughtException')
  }finally{
   rmSync(home,{recursive:true,force:true})
  }
