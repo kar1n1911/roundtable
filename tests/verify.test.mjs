@@ -14,6 +14,15 @@ const concurrency=Math.min(4,os.availableParallelism())
 const tail=text=>String(text||'').slice(-4000)
 
 function run(file,home){
+  const env={
+    ...process.env,
+    HOME:home,
+    USERPROFILE:home,
+    CI:'true',
+    GIT_CONFIG_NOSYSTEM:'1',
+    GIT_CONFIG_GLOBAL:os.devNull
+  }
+  delete env.NODE_TEST_CONTEXT
   return new Promise(done=>{
     execFile(process.execPath,[join(root,file)],{
       cwd:root,
@@ -21,14 +30,7 @@ function run(file,home){
       timeout:90000,
       killSignal:'SIGKILL',
       maxBuffer:16*1024*1024,
-      env:{
-        ...process.env,
-        HOME:home,
-        USERPROFILE:home,
-        CI:'true',
-        GIT_CONFIG_NOSYSTEM:'1',
-        GIT_CONFIG_GLOBAL:os.devNull
-      }
+      env
     },(error,stdout,stderr)=>done({error,stdout,stderr}))
   })
 }
