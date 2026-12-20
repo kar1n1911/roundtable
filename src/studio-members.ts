@@ -281,10 +281,16 @@ function teamView(content:HTMLElement,d:Room){
    const others=peers.filter(p=>!p.paused&&!rows.some(m=>m.who===p.who))
    const same=rows.length>0&&rows.every(m=>m.provider===rows[0].provider)
    const names=kit.box(section,'wf-grid')
-   input(names,'团队名称','t-title',team.title,name=>{team.title=name;if(name.trim())team.text=stringify({...current,name});team.selected='custom';team.notice=''})
+   input(names,'团队名称','t-title',team.title,name=>{team.title=name;if(name.trim())team.text=stringify({...current,name});team.selected='custom';team.notice=''},'','wide')
    if(same){
-     input(names,'统一模型 ID','t-uniform',team.uniform,v=>{team.uniform=v},'可选，留空保留预设')
-     kit.btn(names,'应用到全员',()=>{fill(stringify({...current,members:current.members.map(m=>({...m,model:team.uniform.trim()}))}));kit.rerender()},'line').disabled=busy||!team.uniform.trim()
+     const uniform=kit.box(names,'wide')
+     field(uniform,'统一模型 ID').setAttribute('for','t-uniform')
+     const bar=kit.box(uniform,'row wf-inline')
+     const i=document.createElement('input')
+     i.id='t-uniform';i.value=team.uniform;i.placeholder='可选，留空保留预设'
+     i.oninput=()=>{team.uniform=i.value;kit.rerender()}
+     bar.append(i)
+     kit.btn(bar,'应用到全员',()=>{fill(stringify({...current,members:current.members.map(m=>({...m,model:team.uniform.trim()}))}));kit.rerender()},'line').disabled=busy||!team.uniform.trim()
    }
    if(!team.title.trim())kit.el(section,'p','请填写团队名称','warn')
    kit.el(section,'h3','团队预览 · '+rows.length+' 人')
@@ -295,9 +301,12 @@ function teamView(content:HTMLElement,d:Room){
      const head=kit.box(row,'row spread wrap')
      kit.el(head,'strong',m.who)
      kit.el(head,'span',m.status,m.status==='重名冲突'?'warn':'muted')
-     kit.el(row,'small',[m.provider,m.port,m.model||'默认模型',roleNames[m.role as keyof typeof roleNames],effortLabel(m.effort)].filter(Boolean).join(' · '))
-     kit.btn(row,team.seat===m.who?'收起':'配置 · '+m.who,()=>{team={...team,seat:team.seat===m.who?'':m.who,seatModel:m.model,seatPort:String(m.port||''),seatError:''};kit.rerender()},'line').disabled=busy
-     if(team.seat===m.who){
+     const meta=kit.box(row,'row spread wrap member-row')
+     kit.el(meta,'small',[m.provider,m.port,m.model||'默认模型',roleNames[m.role as keyof typeof roleNames],effortLabel(m.effort)].filter(Boolean).join(' · '),'grow')
+     const open=team.seat===m.who,label=open?'收起 · '+m.who:'配置 · '+m.who
+     const b=kit.btn(meta,open?'收起':'配置',()=>{team={...team,seat:open?'':m.who,seatModel:m.model,seatPort:String(m.port||''),seatError:''};kit.rerender()},'line')
+     b.setAttribute('aria-label',label);b.title=label;b.disabled=busy
+     if(open){
        kit.el(row,'small',roles[m.role as keyof typeof roles])
        const g=kit.box(row,'wf-grid')
        input(g,'岗位模型 ID','t-seat-model',team.seatModel,v=>{team.seatModel=v},'留空使用入口默认模型')
