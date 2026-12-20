@@ -67,6 +67,13 @@ const tabs=['研究','讨论','任务','计划','历史','成员']
 const taskOps:Record<string,string>={claim:'领取',release:'退回',submit:'提交',approve:'通过',reject:'需修改',reclaim:'收回',close:'关闭'}
 const access:Record<string,string>={read:'只读。切换为工作区读写后，原生 CLI 可直接修改项目并运行沙箱命令。',workspace:'原生 CLI 可直接修改项目。agy 自动运行沙箱内命令。文本接口仍需应用编辑。',full:'原生 CLI 可直接读写项目外文件。文本接口仍需应用编辑。'}
 const planStates:Record<string,string>={consulting:'咨询中',waiting:'上游受阻',draft:'待批准',planning:'拆分中',running:'执行中',blocked:'受阻',cancelled:'已停止',done:'已交付',pending:'待依赖',claimed:'已领取',working:'实现中',testing:'测试中',review:'审查中',approved:'已通过',integrated:'已集成'}
+const quotaWindows:Record<string,string>={'five-hour':'五小时额度',weekly:'每周额度'}
+function quotaTime(until:string){
+ const d=new Date(until)
+ if(Number.isNaN(d.getTime()))return until
+ const now=new Date(),hm=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')
+ return d.getFullYear()===now.getFullYear()&&d.getMonth()===now.getMonth()&&d.getDate()===now.getDate()?hm:(d.getMonth()+1)+'月'+d.getDate()+'日 '+hm
+}
 const runners=['node','python','npm']
 const approval='批准后将向对应模型发送所列源码、改动和测试日志。成员可在批准范围内拆分任务、调整依赖并相互咨询，共享模块信息和消息，可能增加调用量。测试会以你的本机权限运行新代码，可访问本机和网络。仅在可信环境执行。系统不会自动推送或合并至原仓库。'
 const fullAccess='本房间所有成员都能读取并向模型发送项目外文件。原生 CLI 可直接写入项目外文件，Codex 将解除命令沙箱，可能访问网络。仅在可信环境开启。后台重启恢复只读。'
@@ -407,6 +414,7 @@ function planView(d:Room,study:boolean){
  }
  if(study&&!busy){el(content,'p','独立研究结束后可生成或修订计划。','muted');return}
  if(x?.error)el(content,'p',x.error,'warn copy')
+ if(x?.status==='running'&&x.quota)el(content,'p','额度耗尽 · 约 '+quotaTime(x.quota.until)+' 自动继续（'+(quotaWindows[x.quota.window]||'额度')+'）','warn copy')
  if(x?.status==='blocked'&&x.raw)el(content,'p','架构师草案未通过校验，可修订后提交','muted copy')
  if(busy){
    el(content,'p',x?.status==='planning'?'架构师正在拆分任务，完成后生成待批准的草案。':'计划执行中，可随时停止。已完成的任务保留在运行目录。','muted')
@@ -473,7 +481,7 @@ function planView(d:Room,study:boolean){
    el(item,'div',(t.owner||'待认领')+' · 依赖 '+(t.deps.join(', ')||'无'),'muted')
    el(item,'div','读入 '+(t.inputs.join(', ')||'无')+' · 读写 '+t.files.join(', '),'muted copy')
    el(item,'div','验收 · '+t.acceptance,'copy')
-   if(r)el(item,'div',[planStates[r.state]||r.state,r.worker,r.reviewer?'→ '+r.reviewer:'',r.commit?.slice(0,10)].filter(Boolean).join(' · '),'good')
+   if(r)el(item,'div',[planStates[r.state]||r.state,r.worker,r.reviewer?'→ '+r.reviewer:'',r.commit?.slice(0,10),r.quota?'等待额度':''].filter(Boolean).join(' · '),'good')
    if(r?.review)el(item,'div',r.review,'copy')
    if(r?.error)el(item,'div',r.error,'warn copy')
    if(r?.feedback&&r.state!=='integrated'&&r.state!=='approved'){

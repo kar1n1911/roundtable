@@ -47,3 +47,32 @@ test('team templates saved in the old sidebar move to shared storage',async()=>{
    assert.deepEqual(v.persisted.plugin['team-presets-v1'],[])
  }finally{await v.unmount()}
 })
+
+test('the sidebar shows quota reset time under plan progress',async()=>{
+ const today=new Date()
+ today.setHours(15,5,0,0)
+ const future=new Date(today.getFullYear(),today.getMonth(),today.getDate()+2,9,30,0,0)
+ const roomData=(room:string)=>{
+   const until=room==='weekly'?future.toISOString():today.toISOString()
+   const window=room==='weekly'?'weekly':'five-hour'
+   return {
+     ...busyRoom(room),
+     plan:{
+       version:3,status:'running',hash:'h',
+       quota:{until,window,source:'agy usage',task:'T2'},
+       spec:{repo:'/tmp/demo',base:'abc',people:[],command:['node','--test'],plan:{goal:'计划目标',constraints:'',coordinator:'',tasks:[]}},
+       tasks:[
+         {id:'T1',title:'done',owner:'claude',inputs:[],files:['a.js'],deps:[],acceptance:'ok',state:'integrated'},
+         {id:'T2',title:'wait',owner:'codex',inputs:[],files:['b.js'],deps:['T1'],acceptance:'ok',state:'working',quota:{until,window,source:'agy usage'}}
+       ]
+     }
+   }
+ }
+ const v=await mount(panel,{host:mockHost({requests:{'studio-list':{rooms:[]},room:({room})=>roomData(room)}})})
+ try{
+   assert.ok(v.find({text:'1 / 2 项已集成'}))
+   assert.ok(v.find({text:'等待额度至 15:05'}))
+   await v.post('studio.panel',{room:'weekly'})
+   assert.ok(v.find({text:'等待额度至 '+(future.getMonth()+1)+'月'+future.getDate()+'日 09:30'}))
+ }finally{await v.unmount()}
+})

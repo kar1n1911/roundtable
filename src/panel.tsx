@@ -21,6 +21,12 @@ const plans:Record<string,string>={draft:'待批准',planning:'拆分中',runnin
 const ops:Record<string,string>={say:'发言',task:'新任务',claim:'领取',release:'退回',submit:'提交',approve:'通过',reject:'需修改',close:'关闭',question:'研究题目',answer:'独立作答',review:'交叉审查',verify:'分歧复核',summary:'综合结论'}
 const access:Record<string,string>={read:'只读',workspace:'工作区读写',full:'完全访问'}
 const short=(v:string,n:number)=>v.length>n?v.slice(0,n)+'…':v
+function quotaTime(until:string){
+ const d=new Date(until)
+ if(Number.isNaN(d.getTime()))return until
+ const now=new Date(),hm=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')
+ return d.getFullYear()===now.getFullYear()&&d.getMonth()===now.getMonth()&&d.getDate()===now.getDate()?hm:(d.getMonth()+1)+'月'+d.getDate()+'日 '+hm
+}
 
 async function refresh(room=read(name)){
  if(read(busy))return
@@ -67,6 +73,7 @@ export default function Panel(){
  const open=d?.tasks.filter(t=>t.state!=='done').length??0
  const study=d?.study,running=!!study&&!['done','cancelled'].includes(study.phase)
  const plan=d?.plan,progress=plan?.tasks?plan.tasks.filter(t=>t.state==='integrated').length+' / '+plan.tasks.length+' 项已集成':''
+ const quota=plan?.quota??plan?.tasks?.find(t=>t.quota)?.quota
  const notices=d?alerts(d):[]
  const feed=[...(d?.events??[])].reverse().slice(0,6)
  return <Stack gap="sm">
@@ -94,6 +101,7 @@ export default function Panel(){
    <Row justify="between" wrap><Text weight="semibold">{'计划 v'+plan.version}</Text><Badge tone={['running','planning'].includes(plan.status)?'accent':'neutral'}>{plans[plan.status]||plan.status}</Badge></Row>
    {!!plan.spec?.plan.goal&&<Text>{short(plan.spec.plan.goal,120)}</Text>}
    {!!progress&&<Text size="xs" muted>{progress}</Text>}
+   {!!quota&&<Text size="xs" tone="warning">{'等待额度至 '+quotaTime(quota.until)}</Text>}
    {!!plan.error&&<Text tone="warning">{plan.error}</Text>}
   </Box>}
   {d&&<Stack gap="xs">
