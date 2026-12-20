@@ -415,7 +415,7 @@ try{
   assert.ok(!r.run.patch)
   console.log('PASS protocol format error corrected once in place, two consecutive format errors fail the attempt')
 
-  // 13. Native implement calls cap embedded sources at 60000 bytes (task.files first, then task.inputs) and truncate priorDiff > 20000 bytes to the tail; non-native members keep existing checks.
+  // 13. Native source and retry budgets depend on the worker runtime. Non-native checks stay unchanged.
   const inputs12=Array.from({length:12},(_,i)=>'doc-'+String(i+1).padStart(2,'0')+'.md')
   const makeDoc=tag=>('# '+tag+'\n')+('Line of '+tag+': '+'x'.repeat(70)+'\n').repeat(100)
   const docFiles=Object.fromEntries(inputs12.map(k=>[k,makeDoc(k)]))
@@ -512,14 +512,16 @@ try{
   const failingTest="import test from 'node:test'\nimport assert from 'node:assert/strict'\ntest('fail',()=>{assert.fail('boom')})\n"
   const passingTest="import test from 'node:test'\ntest('ok',()=>{})\n"
   const largeUtf8=Array.from({length:600},(_,i)=>'文档段落-'+String(i).padStart(4,'0')+'：圆桌第五轮收尾验证内容，确保多字节字符边界安全。\n').join('')
-  r=await budgetScenario('budget-native-priordiff',{
+  const retryScenario=(name,worker)=>budgetScenario(name,{
     seed:docFiles,
-    tasks:[task('T1',['check.test.mjs','summary.md'],'codex',inputs12)],
+    members:[worker,people[1]],
+    tasks:[task('T1',['check.test.mjs','summary.md'],worker.who,inputs12)],
     script:{T1:[
       {write:{'check.test.mjs':failingTest,'summary.md':largeUtf8}},
       {write:{'check.test.mjs':passingTest,'summary.md':good}}
     ]}
   })
+  r=await retryScenario('budget-native-priordiff',people[0])
   assert.equal(r.run.status,'done',r.run.error)
   assert.equal(r.run.tasks[0].attempt,2)
   assert.equal(r.dispatchedImplement.length,2)
@@ -531,6 +533,33 @@ try{
   assert.ok(tailBytes<=20000&&tailBytes>=19997,`expected tail UTF-8 bytes in [19997,20000], got ${tailBytes}`)
   assert.ok(!tailBody.includes('\uFFFD'),'UTF-8 multi-byte character boundary preserved')
   assert.ok(tailBody.includes('文档段落-0599')&&!tailBody.includes('文档段落-0000'))
+
+  const codexPrompt=r.implement[0]
+  assert.equal(codexPrompt.sources['check.test.mjs'],passingTest)
+  assert.equal(codexPrompt.sources[inputs12[0]],docFiles[inputs12[0]])
+  r=await retryScenario('budget-agy-priordiff',{...people[0],who:'agy-eng',runtime:'agy'})
+  assert.equal(r.run.status,'done',r.run.error)
+  assert.equal(r.run.tasks[0].attempt,2)
+  assert.equal(r.implement.length,2)
+  const placeholders={
+    'check.test.mjs':'请在工作目录中读取并直接编辑',
+    'summary.md':'请在工作目录中读取并直接编辑',
+    ...Object.fromEntries(inputs12.map(k=>[k,'请在工作目录中读取原始文件']))
+  }
+  for(const call of r.implement){
+    assert.equal(call.who,'agy')
+    assert.deepEqual(call.sources,placeholders)
+    assert.deepEqual(call.listing,codexPrompt.listing)
+  }
+  assert.ok(r.implement[0].size<codexPrompt.size/2,'agy prompt should omit the embedded documents')
+  const agyRetry=r.dispatchedImplement[1].data
+  assert.ok(agyRetry.feedback)
+  const notice='…[前文改动已截断，仅保留末尾 8000 字节]…\n'
+  assert.ok(agyRetry.priorDiff.startsWith(notice))
+  const agyTail=agyRetry.priorDiff.slice(notice.length)
+  const agyBytes=Buffer.byteLength(agyTail)
+  assert.ok(agyBytes>=7997&&agyBytes<=8000,`expected agy UTF-8 tail of 7997–8000 bytes, got ${agyBytes}`)
+  assert.ok(!agyTail.includes('\uFFFD')&&tailBody.endsWith(agyTail))
 
   r=await budgetScenario('budget-non-native-priordiff',{
     members:[{who:'local-eng',role:'engineer',model:'qwen',runtime:'local'},{who:'claude',role:'reviewer',model:'',runtime:'claude'}],
@@ -546,7 +575,7 @@ try{
   assert.ok(r.dispatchedImplement[1].data.priorDiff.startsWith('diff --git '))
   assert.ok(!r.dispatchedImplement[1].data.priorDiff.includes('已截断'))
   assert.ok(!r.dispatchedImplement[1].data.priorDiff.includes('TAIL_ONLY_MARKER'))
-  console.log('PASS native sources obey 60000-byte total budget, priorDiff > 20000 bytes keeps UTF-8 tail, non-native unchanged')
+  console.log('PASS codex and agy source/retry budgets (60000/20000 and 0/8000 bytes), non-native unchanged')
 }finally{
   for(const [k,v] of Object.entries(saved))v===undefined?delete process.env[k]:process.env[k]=v
   rmSync(base,{recursive:true,force:true})

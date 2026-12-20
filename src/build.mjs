@@ -131,8 +131,11 @@ export async function withInputs(tree,task,invoke){
 const editLimit=2*1024*1024
 // A whole-file edit can produce a diff far beyond the 105000-byte call limit. The reviewer also gets the files themselves in its working directory.
 const reviewDiff=diff=>diff.length<=24000?diff:diff.slice(0,16000)+'\n…[中间改动已省略，请在工作目录中对照文件审查]…\n'+diff.slice(-8000)
-const sourceBudgetLimit=60000,priorDiffLimit=20000
-function nativePriorDiff(diff){
+const nativeBudgets={
+  default:{sourceBudgetLimit:60000,priorDiffLimit:20000},
+  agy:{sourceBudgetLimit:0,priorDiffLimit:8000}
+}
+function nativePriorDiff(diff,priorDiffLimit){
   const buf=Buffer.from(diff,'utf8')
   if(buf.length<=priorDiffLimit)return diff
   let start=buf.length-priorDiffLimit
@@ -515,7 +518,9 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    async function implement(t){
      t.reviewer=pickReviewer(people,t.worker)
      const task=specTask(t)
-     const native=nativeCLI(people.find(p=>p.who===t.worker))
+     const member=people.find(p=>p.who===t.worker)
+     const native=nativeCLI(member)
+     const {sourceBudgetLimit,priorDiffLimit}=nativeBudgets[member.runtime]??nativeBudgets.default
      async function interact(who,op,hint,input,tree,edit){
        for(;;){
          t.state=op==='review'?'review':'working'
@@ -536,13 +541,17 @@ export async function build(run,save,signal,ask=dispatch,options={}){
        const names=native?[...new Set([...t.files,...t.inputs])]:[...new Set([...t.inputs,...t.files])]
        const sources=Object.fromEntries(names.map(name=>{
          const path=file(tree,name)
-         if(!existsSync(path)){check(!t.inputs.includes(name),'缺少输入文件 '+name);return [name,null]}
-         check(lstatSync(path).isFile(),'需要常规输入文件')
+         const editable=t.files.includes(name)
+         const placeholder=editable?'请在工作目录中读取并直接编辑':'请在工作目录中读取原始文件'
+         if(!existsSync(path)){
+           check(!t.inputs.includes(name),'缺少输入文件 '+name)
+           return [name,native&&sourceBudgetLimit===0?placeholder:null]
+         }
+         const stat=lstatSync(path)
+         check(stat.isFile(),'需要常规输入文件')
          if(native){
-           const editable=t.files.includes(name)
-           const placeholder=editable?'请在工作目录中读取并直接编辑':'请在工作目录中读取原始文件'
            // The member edits or reads files in its own copy, so only small text files within the total budget are embedded.
-           if(lstatSync(path).size>=(editable?20000:80000))return [name,placeholder]
+           if(budget===0||stat.size>=(editable?20000:80000))return [name,placeholder]
            const text=readFileSync(path,'utf8')
            if(/[\0\uFFFD]/.test(text))return [name,placeholder]
            const cost=Buffer.byteLength(JSON.stringify(text))
@@ -550,7 +559,7 @@ export async function build(run,save,signal,ask=dispatch,options={}){
            budget-=cost
            return [name,text]
          }
-         check(lstatSync(path).size<80000,'当前入口需要小型文本，较大或二进制输入请分配给原生 CLI')
+         check(stat.size<80000,'当前入口需要小型文本，较大或二进制输入请分配给原生 CLI')
          const content=readFileSync(path,'utf8')
          check(!content.includes('\0')&&!content.includes('\uFFFD'),'输出仅支持 UTF-8 文本，二进制输入请分配给原生 CLI')
          return [name,content]
@@ -594,7 +603,7 @@ export async function build(run,save,signal,ask=dispatch,options={}){
          signal.throwIfAborted()
          if(run.proposals.some(p=>p.task===t.id)||t.state==='consulting'||e?.transient===false||isQuotaError(e)||e?.code==='TIMEOUT')throw e
          feedback=e.message.slice(-1500)
-         priorDiff=native?nativePriorDiff(diff):diff.slice(0,12000);t.feedback=feedback;update()
+         priorDiff=native?nativePriorDiff(diff,priorDiffLimit):diff.slice(0,12000);t.feedback=feedback;update()
          if(i===2)throw e
        }
      }
