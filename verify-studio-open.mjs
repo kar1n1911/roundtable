@@ -1,0 +1,401 @@
+import assert from 'node:assert/strict'
+import {execFile} from 'node:child_process'
+import {existsSync,mkdtempSync,mkdirSync,readFileSync,realpathSync,rmSync,writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join,resolve} from 'node:path'
+import {test} from 'node:test'
+import {fileURLToPath} from 'node:url'
+import {promisify} from 'node:util'
+import {act} from './src/core.mjs'
+import {USER} from './src/identity.mjs'
+import {resolveCommand,searchPath,withEnv} from './src/platform.mjs'
+import {
+ ENTRY_REL_PATH,
+ openFallbackStudio,
+ openStudio,
+ projectRoomId,
+ summarizePending,
+ updateStatusBar
+} from './src/studio-open.mjs'
+
+const execFileAsync=promisify(execFile)
+const rootDir=fileURLToPath(new URL('.',import.meta.url))
+const mainRoundtableContent=readFileSync(join(rootDir,'main.roundtable'),'utf8')
+
+async function runGit(cwd,home,args){
+ const path=searchPath()
+ const [file,argv]=resolveCommand('git',[
+   '-c','user.name=Roundtable',
+   '-c','user.email=roundtable@localhost',
+   '-c','commit.gpgsign=false',
+   ...args
+ ],path)
+ const env=withEnv(process.env,{
+   PATH:path,
+   HOME:home,
+   USERPROFILE:home,
+   GIT_CONFIG_NOSYSTEM:'1'
+ })
+ const {stdout}=await execFileAsync(file,argv,{cwd,env,timeout:10000,windowsHide:true})
+ return stdout
+}
+
+function makeHost({workspaceId,workspaces=[],onOpen}={}){
+ const opened=[]
+ return {
+   opened,
+   call:async(method,params)=>{
+     if(method==='workspace.readContext')return workspaceId?{workspaceId}:null
+     if(method==='workspace.list')return {workspaces}
+     if(method==='editor.open'){
+       opened.push(params)
+       if(onOpen)await onOpen(params)
+       return {}
+     }
+     throw Error('unexpected host call: '+method)
+   }
+ }
+}
+
+test('focused local workspace creates .orca/roundtable.roundtable and .orca/.gitignore with clean git status',async()=>{
+ const tmp=mkdtempSync(join(tmpdir(),'roundtable-studio-'))
+ try{
+   const home=join(tmp,'home'),repo=join(tmp,'repo')
+   mkdirSync(home);mkdirSync(repo)
+   await runGit(repo,home,['init','--template=','-q','-b','main'])
+   await runGit(repo,home,['commit','--allow-empty','-qm','init'])
+
+   let fallbackCount=0
+   const host=makeHost({
+     workspaceId:'ws-local',
+     workspaces:[{id:'ws-local',kind:'folder',path:repo,hostId:'local'}]
+   })
+   const room=await openStudio({
+     host,
+     room:'main',
+     fallback:async()=>{fallbackCount++}
+   })
+
+   assert.equal(room,'main')
+   assert.equal(fallbackCount,0)
+   assert.equal(readFileSync(join(repo,'.orca','roundtable.roundtable'),'utf8'),mainRoundtableContent)
+   assert.equal(readFileSync(join(repo,'.orca','.gitignore'),'utf8').trim(),'*')
+   assert.deepEqual(host.opened,[{workspaceId:'ws-local',path:ENTRY_REL_PATH}])
+   assert.equal((await runGit(repo,home,['status','--porcelain'])).trim(),'')
+
+   // Existing entry file is preserved without overwriting.
+   writeFileSync(join(repo,'.orca','roundtable.roundtable'),'custom-marker\n')
+   await openStudio({host,room:'main',fallback:async()=>{fallbackCount++}})
+   assert.equal(readFileSync(join(repo,'.orca','roundtable.roundtable'),'utf8'),'custom-marker\n')
+   assert.equal(fallbackCount,0)
+ }finally{
+   rmSync(tmp,{recursive:true,force:true})
+ }
+})
+
+test('existing .orca preserves user files, writes info/exclude once, and keeps git status clean',async()=>{
+ const tmp=mkdtempSync(join(tmpdir(),'roundtable-studio-'))
+ try{
+   const home=join(tmp,'home'),repo=join(tmp,'repo')
+   mkdirSync(home);mkdirSync(repo)
+   await runGit(repo,home,['init','--template=','-q','-b','main'])
+   mkdirSync(join(repo,'.orca'))
+   const userFile=join(repo,'.orca','workspace.json')
+   const userContent='{"custom":true}\n'
+   writeFileSync(userFile,userContent)
+   await runGit(repo,home,['add','.orca/workspace.json'])
+   await runGit(repo,home,['commit','-qm','track user orca file'])
+
+   let fallbackCount=0
+   const host=makeHost({
+     workspaceId:'ws-existing',
+     workspaces:[{id:'ws-existing',kind:'folder',path:repo,hostId:null}]
+   })
+
+   await openStudio({host,room:'main',fallback:async()=>{fallbackCount++}})
+   assert.equal(fallbackCount,0)
+   assert.equal(readFileSync(userFile,'utf8'),userContent)
+   assert.equal(existsSync(join(repo,'.orca','.gitignore')),false)
+   assert.equal(readFileSync(join(repo,'.orca','roundtable.roundtable'),'utf8'),mainRoundtableContent)
+
+   const relExclude=(await runGit(repo,home,['rev-parse','--git-path','info/exclude'])).replace(/[\r\n]+$/,'')
+   const excludeFile=resolve(repo,relExclude)
+   const linesFirst=readFileSync(excludeFile,'utf8').split(/\r?\n/).filter(l=>l===ENTRY_REL_PATH)
+   assert.equal(linesFirst.length,1)
+   assert.equal((await runGit(repo,home,['status','--porcelain'])).trim(),'')
+
+   // Repeated calls do not duplicate the exclude entry even if check-ignore were re-run.
+   await openStudio({host,room:'main',fallback:async()=>{fallbackCount++}})
+   await openStudio({
+     host,
+     room:'main',
+     fallback:async()=>{fallbackCount++},
+     git:async(_cwd,args)=>{
+       if(args[0]==='rev-parse'&&args[1]==='--is-inside-work-tree')return {code:0,stdout:'true\n',stderr:''}
+       if(args[0]==='check-ignore')return {code:1,stdout:'',stderr:''}
+       if(args[0]==='rev-parse'&&args[1]==='--git-path')return {code:0,stdout:relExclude+'\n',stderr:''}
+       return {code:1,stdout:'',stderr:''}
+     }
+   })
+   const linesAfter=readFileSync(excludeFile,'utf8').split(/\r?\n/).filter(l=>l===ENTRY_REL_PATH)
+   assert.equal(linesAfter.length,1)
+   assert.equal(readFileSync(userFile,'utf8'),userContent)
+   assert.equal((await runGit(repo,home,['status','--porcelain'])).trim(),'')
+
+   // Non-git folder with existing .orca leaves user files untouched without ignore handling.
+   const plain=join(tmp,'plain')
+   mkdirSync(join(plain,'.orca'),{recursive:true})
+   writeFileSync(join(plain,'.orca','notes.txt'),'keep')
+   const plainHost=makeHost({
+     workspaceId:'ws-plain',
+     workspaces:[{id:'ws-plain',kind:'folder',path:plain,hostId:'local'}]
+   })
+   await openStudio({host:plainHost,room:'main',fallback:async()=>{fallbackCount++}})
+   assert.equal(fallbackCount,0)
+   assert.equal(readFileSync(join(plain,'.orca','notes.txt'),'utf8'),'keep')
+   assert.equal(existsSync(join(plain,'.orca','.gitignore')),false)
+   assert.deepEqual(plainHost.opened,[{workspaceId:'ws-plain',path:ENTRY_REL_PATH}])
+ }finally{
+   rmSync(tmp,{recursive:true,force:true})
+ }
+})
+
+test('unfocused workspace, remote workspace, and write failure call fallback without editor.open',async()=>{
+ const tmp=mkdtempSync(join(tmpdir(),'roundtable-studio-'))
+ try{
+   const dir=join(tmp,'ws')
+   mkdirSync(dir)
+
+   // 1. No focused workspace
+   let fallbackCount=0
+   const unfocusedHost=makeHost({
+     workspaceId:null,
+     workspaces:[{id:'ws-1',kind:'folder',path:dir,hostId:'local'}]
+   })
+   assert.equal(await openStudio({host:unfocusedHost,room:'lounge_1',fallback:async()=>{fallbackCount++}}),'lounge_1')
+   assert.equal(fallbackCount,1)
+   assert.equal(unfocusedHost.opened.length,0)
+
+   // 2. Remote workspace (hostId !== 'local' and hostId != null)
+   const remoteHost=makeHost({
+     workspaceId:'ws-remote',
+     workspaces:[{id:'ws-remote',kind:'folder',path:dir,hostId:'ssh-prod'}]
+   })
+   assert.equal(await openStudio({host:remoteHost,room:'main',fallback:async()=>{fallbackCount++}}),'main')
+   assert.equal(fallbackCount,2)
+   assert.equal(remoteHost.opened.length,0)
+
+   // 3. Relative (non-absolute) workspace path
+   const relativeHost=makeHost({
+     workspaceId:'ws-rel',
+     workspaces:[{id:'ws-rel',kind:'folder',path:'relative-dir',hostId:'local'}]
+   })
+   await openStudio({host:relativeHost,room:'main',fallback:async()=>{fallbackCount++}})
+   assert.equal(fallbackCount,3)
+   assert.equal(relativeHost.opened.length,0)
+
+   // 4. Write failure
+   const writeFailHost=makeHost({
+     workspaceId:'ws-ro',
+     workspaces:[{id:'ws-ro',kind:'folder',path:dir,hostId:'local'}]
+   })
+   await openStudio({
+     host:writeFailHost,
+     room:'main',
+     fallback:async()=>{fallbackCount++},
+     fs:{
+       writeFileSync:()=>{throw Object.assign(Error('read-only'),{code:'EROFS'})}
+     }
+   })
+   assert.equal(fallbackCount,4)
+   assert.equal(writeFailHost.opened.length,0)
+
+   // 5. Fallback copies main.roundtable into <dataRoot>/studio/main.roundtable and skips rewrite when unchanged
+   const dataRoot=join(tmp,'data')
+   let writes=0
+   const openedFiles=[]
+   const target1=await openFallbackStudio({
+     dataRoot,
+     fs:{
+       writeFileSync:(f,c)=>{writes++;writeFileSync(f,c)}
+     },
+     openEditor:async f=>{openedFiles.push(f)}
+   })
+   assert.equal(target1,join(dataRoot,'studio','main.roundtable'))
+   assert.equal(readFileSync(target1,'utf8'),mainRoundtableContent)
+   assert.equal(writes,1)
+
+   const target2=await openFallbackStudio({
+     dataRoot,
+     fs:{
+       writeFileSync:(f,c)=>{writes++;writeFileSync(f,c)}
+     },
+     openEditor:async f=>{openedFiles.push(f)}
+   })
+   assert.equal(target2,target1)
+   assert.equal(writes,1)
+   assert.deepEqual(openedFiles,[target1,target1])
+ }finally{
+   rmSync(tmp,{recursive:true,force:true})
+ }
+})
+
+test('returns existing project room matching workspace realpath when recorded in db',async()=>{
+ const tmp=mkdtempSync(join(tmpdir(),'roundtable-studio-'))
+ try{
+   const repo=join(tmp,'project-a')
+   mkdirSync(repo)
+   const real=realpathSync(repo)
+   const expectedRoom=projectRoomId(real)
+   const store=new Map([[`project/${expectedRoom}`,{path:real}]])
+   const db={get:k=>store.get(k)??null}
+   const host=makeHost({
+     workspaceId:'ws-proj',
+     workspaces:[{id:'ws-proj',kind:'folder',path:repo,hostId:'local'}]
+   })
+
+   const used=await openStudio({host,db,room:'main',fallback:async()=>{throw Error('unexpected fallback')}})
+   assert.equal(used,expectedRoom)
+
+   const emptyDb={get:()=>null}
+   const fallbackRoom=await openStudio({host,db:emptyDb,room:'lounge_3',fallback:async()=>{throw Error('unexpected fallback')}})
+   assert.equal(fallbackRoom,'lounge_3')
+ }finally{
+   rmSync(tmp,{recursive:true,force:true})
+ }
+})
+
+test('summarizePending and updateStatusBar count edits, draft plans, and non-user review tasks and return 0 on errors',async()=>{
+ const tmp=mkdtempSync(join(tmpdir(),'roundtable-studio-'))
+ try{
+   // Online aggregation across members-v3, main, and studio-room
+   const kv=new Map([
+     ['members-v3',[{room:'room_a'},{room:'room_b'},{room:'room_a'}]],
+     ['studio-room','room_c'],
+     ['plan/room_a',{status:'draft',version:1}],
+     ['plan/room_b',{status:'running',version:2}],
+     ['plan/room_c',{status:'draft',version:1}]
+   ])
+   const boards={
+     room_a:{
+       edits:[{id:'e1'},{id:'e2'}],
+       tasks:[
+         {id:1,state:'review',owner:'A-工程师'},
+         {id:2,state:'review',owner:USER},
+         {id:3,state:'working',owner:'A-工程师'}
+       ]
+     },
+     room_b:{
+       edits:[{id:'e3'}],
+       tasks:[
+         {id:4,state:'review',owner:'A-审查员'},
+         {id:5,state:'review',owner:'A-架构师'},
+         {id:6,state:'done',owner:'A-审查员'}
+       ]
+     },
+     room_c:{edits:[],tasks:[]},
+     main:{edits:[],tasks:[]}
+   }
+   const onlineDb={
+     get:k=>kv.get(k)??null,
+     online:()=>true,
+     send:async({op,room})=>{
+       assert.equal(op,'read')
+       return boards[room]??{edits:[],tasks:[]}
+     }
+   }
+   const statusCalls=[]
+   const summary=await updateStatusBar({
+     db:onlineDb,
+     host:{call:async(method,params)=>{if(method==='statusBar.update')statusCalls.push(params)}}
+   })
+   assert.equal(summary.edits,3)
+   assert.equal(summary.plans,2)
+   assert.equal(summary.tasks,3)
+   assert.equal(summary.total,8)
+   assert.equal(statusCalls.length,1)
+   assert.equal(statusCalls[0].id,'roundtable')
+   assert.equal(statusCalls[0].text,'圆桌 · 8 项待处理')
+   assert.equal(statusCalls[0].tone,'warning')
+   assert.ok(statusCalls[0].tooltip.includes('3'))
+   assert.ok(statusCalls[0].tooltip.includes('2'))
+
+   // Zero pending items -> neutral tone and text '圆桌'
+   const zeroCalls=[]
+   const zeroSummary=await updateStatusBar({
+     db:{get:()=>null,online:()=>false},
+     dir:join(tmp,'empty-data'),
+     host:{call:async(_m,p)=>{zeroCalls.push(p)}}
+   })
+   assert.equal(zeroSummary.total,0)
+   assert.equal(zeroCalls[0].text,'圆桌')
+   assert.equal(zeroCalls[0].tone,'neutral')
+
+   // Offline mode reads tasks via core act() and counts edits as 0
+   const offlineData=join(tmp,'offline-data')
+   const t1=act({room:'main',who:'A-工程师',op:'task',body:'实现入口'},offlineData).tasks[0].id
+   act({room:'main',who:'A-工程师',op:'claim',id:t1},offlineData)
+   act({room:'main',who:'A-工程师',op:'submit',id:t1,body:'已完成'},offlineData)
+   const t2=act({room:'main',who:USER,op:'task',body:'用户自测'},offlineData).tasks[0].id
+   act({room:'main',who:USER,op:'claim',id:t2},offlineData)
+   act({room:'main',who:USER,op:'submit',id:t2,body:'用户提交'},offlineData)
+
+   const offlineSummary=await summarizePending({
+     db:{
+       get:k=>k==='plan/main'?{status:'draft'}:null,
+       online:()=>false,
+       send:async()=>{throw Error('should not call send when offline')}
+     },
+     dir:offlineData
+   })
+   assert.equal(offlineSummary.edits,0)
+   assert.equal(offlineSummary.plans,1)
+   assert.equal(offlineSummary.tasks,1)
+   assert.equal(offlineSummary.total,2)
+   assert.equal(offlineSummary.text,'圆桌 · 2 项待处理')
+   assert.equal(offlineSummary.tone,'warning')
+
+   // Error resilience: never throws, returns 0
+   const brokenDbSummary=await summarizePending({
+     db:{get:()=>{throw Error('db closed')},online:()=>{throw Error('db closed')}}
+   })
+   assert.equal(brokenDbSummary.total,0)
+   assert.equal(brokenDbSummary.edits,0)
+   assert.equal(brokenDbSummary.plans,0)
+   assert.equal(brokenDbSummary.tasks,0)
+   assert.equal(brokenDbSummary.text,'圆桌')
+   assert.equal(brokenDbSummary.tone,'neutral')
+
+   const brokenSendSummary=await summarizePending({
+     db:{get:()=>null,online:()=>true,send:async()=>{throw Error('rpc timeout')}}
+   })
+   assert.equal(brokenSendSummary.total,0)
+
+   const brokenHostSummary=await updateStatusBar({
+     db:{get:()=>null,online:()=>false},
+     readBoard:()=>{throw Error('disk error')},
+     host:{call:async()=>{throw Error('host unavailable')}}
+   })
+   assert.equal(brokenHostSummary.total,0)
+ }finally{
+   rmSync(tmp,{recursive:true,force:true})
+ }
+})
+
+test('orca-plugin.json declares workspace:write, commands, keybindings, and statusBarItems without altering mcpServers',()=>{
+ const manifest=JSON.parse(readFileSync(join(rootDir,'orca-plugin.json'),'utf8'))
+ assert.equal(manifest.version,'1.3.0')
+ assert.ok(manifest.capabilities.some(c=>c.kind==='workspace:write'))
+ assert.deepEqual(manifest.contributes.commands,[
+   {id:'roundtable.openStudio',title:'圆桌：打开主页面',when:'global'},
+   {id:'roundtable.showPanel',title:'圆桌：显示侧栏',when:'global'}
+ ])
+ assert.deepEqual(manifest.contributes.keybindings,[
+   {command:'roundtable.openStudio',key:'Mod+Alt+R'}
+ ])
+ assert.deepEqual(manifest.contributes.statusBarItems,[
+   {id:'roundtable',text:'圆桌',icon:'layers',tooltip:'打开圆桌主页面',command:'roundtable.openStudio'}
+ ])
+ assert.equal(manifest.contributes.mcpServers?.[0]?.name,'roundtable')
+ assert.equal(manifest.contributes.mcpServers?.[0]?.command,'node')
+})

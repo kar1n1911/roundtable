@@ -16,7 +16,8 @@ import {nodePath,servicePath} from './paths.mjs'
 import {projects,projectFor} from './projects.mjs'
 import {USER} from './identity.mjs'
 import {nodeCandidates,orcaCommand} from './platform.mjs'
-let client,auth
+import {listStudioRooms,openFallbackStudio,openStudio,summarizePending} from './studio-open.mjs'
+let client,auth,stopStatus=()=>{}
 /**
  * Orca installs each plugin under plugins/<key>/<version hash>/, with a key such as
  * kar1n1911.roundtable that follows the repository owner, so forks get their own key.
@@ -27,18 +28,40 @@ export function pluginKey(url=import.meta.url){
  return basename(dirname(key))==='plugins'?basename(key):'local.roundtable'
 }
 export default async function activate(orca){
- client=bus()
+ stopStatus()
+ const currentClient=client=bus()
  auth=signin(undefined,undefined,state=>orca.panels.post('oauth.changed',state))
- orca.panels.handle('workflows',workflowStore(client))
- orca.panels.handle('material',materialReader())
- orca.panels.handle('studio',async ({room,show})=>{
-   const args=show==='panel'?['--panel','roundtable']:['--editor',fileURLToPath(new URL('../main.roundtable',import.meta.url))]
-   if(show!=='panel')client.set('studio-room',room)
+ const openCli=async args=>{
    const [cli,argv,env]=orcaCommand(['plugin','open',pluginKey(),...args,'--json'])
    await promisify(execFile)(cli,argv,{env,timeout:15000,windowsHide:true})
-   if(show!=='panel')orca.panels.post('studio.open',{room})
-   else orca.panels.post('studio.panel',{room})
+ }
+ const fallback=()=>openFallbackStudio({openEditor:file=>openCli(['--editor',file])})
+ const launchStudio=async requested=>{
+   const room=await openStudio({host:orca.host,db:client,room:requested||client.get('studio-room')||'main',fallback})
+   client.set('studio-room',room)
+   orca.panels.post('studio.open',{room})
+   return room
+ }
+ const showPanel=async requested=>{
+   const room=requested||client.get('studio-room')||'main'
+   await openCli(['--panel','roundtable'])
+   orca.panels.post('studio.panel',{room})
+   return room
+ }
+ orca.panels.handle('workflows',workflowStore(client))
+ orca.panels.handle('material',materialReader())
+ orca.panels.handle('studio',async ({room,show}={})=>{
+   if(show==='panel')await showPanel(room)
+   else await launchStudio(room)
    return {}
+ })
+ orca.commands?.register('roundtable.openStudio',async()=>{
+   await launchStudio()
+   return '已打开圆桌主页面'
+ })
+ orca.commands?.register('roundtable.showPanel',async()=>{
+   await showPanel()
+   return '已显示圆桌侧栏'
  })
  // The main page reports the room it shows, so the sidebar can follow it.
  orca.panels.handle('studio-focus',({room})=>{
@@ -48,11 +71,8 @@ export default async function activate(orca){
    return {}
  })
  orca.panels.handle('studio-list',()=>{
-   const ids=new Set((client.get('members-v3')??[]).map(p=>p.room))
-   ids.add('main')
    const current=client.get('studio-room')
-   if(current)ids.add(current)
-   return {current,rooms:[...ids].map(room=>({room,project:projectFor(client,room)}))}
+   return {current,rooms:listStudioRooms(client).map(room=>({room,project:projectFor(client,room)}))}
  })
  orca.panels.handle('studio-history',({room})=>{
    const items=new Map()
@@ -130,5 +150,36 @@ export default async function activate(orca){
    const study=view(client.get('research/v1/'+input.room))
    return JSON.parse(JSON.stringify({...board,project,oauth:auth.request('status'),former:former(),plan:client.get('plan/'+input.room),study,online:false,peers:(client.get('members-v3')??[]).filter(p=>p.room===input.room)}))
  })
+ let stopped=false,statusBusy=false
+ const refreshStatus=async()=>{
+   if(stopped||statusBusy)return
+   statusBusy=true
+   try{
+     const summary=await summarizePending({
+       db:{
+         get:k=>stopped?null:currentClient.get(k),
+         online:()=>!stopped&&currentClient.online(),
+         send:req=>currentClient.send(req)
+       }
+     })
+     if(!stopped)await orca.host.call('statusBar.update',{
+       id:summary.id,
+       text:summary.text,
+       tone:summary.tone,
+       tooltip:summary.tooltip,
+       visible:summary.visible
+     })
+   }catch{}finally{statusBusy=false}
+ }
+ const timer=setInterval(()=>{void refreshStatus()},15000)
+ timer.unref?.()
+ stopStatus=()=>{stopped=true;clearInterval(timer)}
+ if(currentClient.online())void refreshStatus()
+ else await refreshStatus()
 }
-export async function deactivate(){client?.db.close();await auth?.close()}
+export async function deactivate(){
+ stopStatus()
+ stopStatus=()=>{}
+ client?.db.close()
+ await auth?.close()
+}
