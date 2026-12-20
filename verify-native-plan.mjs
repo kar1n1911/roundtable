@@ -411,6 +411,139 @@ try{
   assert.equal(commits(r),1)
   assert.ok(!r.run.patch)
   console.log('PASS protocol format error corrected once in place, two consecutive format errors fail the attempt')
+
+  // 13. Native implement calls cap embedded sources at 60000 bytes (task.files first, then task.inputs) and truncate priorDiff > 20000 bytes to the tail; non-native members keep existing checks.
+  const inputs12=Array.from({length:12},(_,i)=>'doc-'+String(i+1).padStart(2,'0')+'.md')
+  const makeDoc=tag=>('# '+tag+'\n')+('Line of '+tag+': '+'x'.repeat(70)+'\n').repeat(100)
+  const docFiles=Object.fromEntries(inputs12.map(k=>[k,makeDoc(k)]))
+  async function budgetScenario(name,{seed={},tasks,script={},members=people,legacyReplies}){
+    const repo=repository(name)
+    for(const [k,v] of Object.entries(seed))writeFileSync(join(repo,k),v)
+    if(Object.keys(seed).length){git(repo,'add','.');git(repo,'commit','--amend','-qm','base')}
+    rmSync(ctl,{recursive:true,force:true});mkdirSync(ctl)
+    writeFileSync(join(ctl,'script.json'),JSON.stringify(script))
+    const source=await snapshot(repo)
+    const spec={...source,command:commandFor('node'),people:members,plan:normalize({goal:name,tasks},members)}
+    const dir=join(base,name,'out','runs','run-1')
+    mkdirSync(dir,{recursive:true,mode:0o700})
+    const run={room:name,version:1,status:'running',spec,hash:digest(spec),dir,approvedAt:new Date().toISOString(),calls:0,messages:[],proposals:[],tasks:structuredClone(spec.plan.tasks).map(t=>({...t,state:'pending'}))}
+    const dispatched=[]
+    const controller=new AbortController()
+    let legacyIdx=0
+    const ask=async(...a)=>{
+      const [member,,payload]=a
+      const bytes=Buffer.byteLength(JSON.stringify(payload))
+      dispatched.push({who:member.who,runtime:member.runtime,op:payload.op,bytes,data:structuredClone(payload)})
+      if(legacyReplies&&!['codex','claude','agy'].includes(member.runtime)&&bytes<105000){
+        return legacyReplies[Math.min(legacyIdx++,legacyReplies.length-1)]
+      }
+      const res=await dispatch(...a)
+      if(res?.__fail)throw Error(res.__fail)
+      return res
+    }
+    try{
+      await build(run,()=>{},controller.signal,ask)
+    }catch(e){
+      run.status='blocked';run.error=(e?.message??String(e)).slice(-1500)
+    }
+    const all=calls()
+    assert.deepEqual(readdirSync(temp).filter(x=>/^roundtable-(edit|inputs)-/.test(x)),[],name+': temporary directories were not cleaned up')
+    assert.equal(git(repo,'status','--porcelain'),'')
+    assert.equal(git(repo,'rev-list','--count','HEAD'),'1')
+    return {run,dispatched,dispatchedImplement:dispatched.filter(c=>c.op==='implement'),all,implement:all.filter(c=>c.op==='implement'),review:all.filter(c=>c.op==='review'),integration:join(run.dir,'integration'),repo}
+  }
+
+  r=await budgetScenario('budget-native-12-inputs',{
+    seed:docFiles,
+    tasks:[task('T1',['keep.txt','summary.md'],'codex',inputs12)],
+    script:{T1:[{write:{'keep.txt':'keep updated\n','summary.md':good}}]}
+  })
+  assert.equal(r.run.status,'done',r.run.error)
+  assert.equal(r.dispatchedImplement.length,1)
+  const [native12]=r.dispatchedImplement
+  assert.ok(native12.bytes<105000,`expected implement payload < 105000 bytes, got ${native12.bytes}`)
+  assert.deepEqual(Object.keys(native12.data.sources),['keep.txt','summary.md',...inputs12],'task.files are processed before task.inputs')
+  assert.equal(native12.data.sources['keep.txt'],'keep\n')
+  assert.equal(native12.data.sources['summary.md'],null)
+  const embeddedInputs=inputs12.filter(k=>native12.data.sources[k]===docFiles[k])
+  const placeholderInputs=inputs12.filter(k=>native12.data.sources[k]==='请在工作目录中读取原始文件')
+  assert.equal(embeddedInputs.length,6)
+  assert.deepEqual(embeddedInputs,inputs12.slice(0,6))
+  assert.deepEqual(placeholderInputs,inputs12.slice(6))
+  const embeddedBytes=Object.entries(native12.data.sources)
+    .filter(([k,v])=>typeof v==='string'&&v!=='请在工作目录中读取并直接编辑'&&v!=='请在工作目录中读取原始文件')
+    .reduce((sum,[,v])=>sum+Buffer.byteLength(JSON.stringify(v)),0)
+  assert.ok(embeddedBytes<=60000,`embedded sources ${embeddedBytes} exceeded 60000 budget`)
+  assert.deepEqual(r.implement[0].listing,[...inputs12,'keep.txt'].sort(),'all 12 input files are available in the working directory')
+
+  const editableFiles=['f1.mjs','f2.mjs','f3.mjs','f4.mjs']
+  const makeEditable=tag=>'// '+tag+'\nexport const text = "'+'y'.repeat(18000)+'"\n'
+  const editableSeed=Object.fromEntries(editableFiles.map(k=>[k,makeEditable(k)]))
+  r=await budgetScenario('budget-files-before-inputs',{
+    seed:{...editableSeed,'doc-01.md':docFiles['doc-01.md']},
+    tasks:[task('T1',editableFiles,'codex',['doc-01.md'])],
+    script:{T1:[{write:{'f4.mjs':good}}]}
+  })
+  assert.equal(r.run.status,'done',r.run.error)
+  const [filesFirst]=r.dispatchedImplement
+  assert.ok(filesFirst.bytes<105000)
+  assert.deepEqual(Object.keys(filesFirst.data.sources),[...editableFiles,'doc-01.md'])
+  for(const k of editableFiles.slice(0,3))assert.equal(filesFirst.data.sources[k],editableSeed[k])
+  assert.equal(filesFirst.data.sources['f4.mjs'],'请在工作目录中读取并直接编辑')
+  assert.equal(filesFirst.data.sources['doc-01.md'],'请在工作目录中读取原始文件')
+
+  for(const nonNative of [{who:'oauth-eng',role:'engineer',model:'gpt-5',runtime:'oauth'},{who:'local-eng',role:'engineer',model:'qwen',runtime:'local'}]){
+    r=await budgetScenario('budget-non-native-'+nonNative.runtime,{
+      seed:docFiles,
+      members:[nonNative,{who:'claude',role:'reviewer',model:'',runtime:'claude'}],
+      tasks:[task('T1',['keep.txt','summary.md'],nonNative.who,inputs12)]
+    })
+    assert.equal(r.run.status,'blocked')
+    assert.match(r.run.error,/上下文太大，请拆分任务/)
+    assert.equal(r.dispatchedImplement.length,1)
+    assert.ok(r.dispatchedImplement[0].bytes>=105000)
+    assert.deepEqual(Object.keys(r.dispatchedImplement[0].data.sources),[...inputs12,'keep.txt','summary.md'])
+    for(const k of inputs12)assert.equal(r.dispatchedImplement[0].data.sources[k],docFiles[k])
+  }
+
+  const failingTest="import test from 'node:test'\nimport assert from 'node:assert/strict'\ntest('fail',()=>{assert.fail('boom')})\n"
+  const passingTest="import test from 'node:test'\ntest('ok',()=>{})\n"
+  const largeUtf8=Array.from({length:600},(_,i)=>'文档段落-'+String(i).padStart(4,'0')+'：圆桌第五轮收尾验证内容，确保多字节字符边界安全。\n').join('')
+  r=await budgetScenario('budget-native-priordiff',{
+    seed:docFiles,
+    tasks:[task('T1',['check.test.mjs','summary.md'],'codex',inputs12)],
+    script:{T1:[
+      {write:{'check.test.mjs':failingTest,'summary.md':largeUtf8}},
+      {write:{'check.test.mjs':passingTest,'summary.md':good}}
+    ]}
+  })
+  assert.equal(r.run.status,'done',r.run.error)
+  assert.equal(r.run.tasks[0].attempt,2)
+  assert.equal(r.dispatchedImplement.length,2)
+  const retryNative=r.dispatchedImplement[1]
+  assert.ok(retryNative.bytes<105000,`retry payload with 60KB sources + truncated priorDiff should stay < 105000, got ${retryNative.bytes}`)
+  assert.match(retryNative.data.priorDiff,/^…\[.*已截断.*20000.*\n/)
+  const tailBody=retryNative.data.priorDiff.slice(retryNative.data.priorDiff.indexOf('\n')+1)
+  const tailBytes=Buffer.byteLength(tailBody,'utf8')
+  assert.ok(tailBytes<=20000&&tailBytes>=19997,`expected tail UTF-8 bytes in [19997,20000], got ${tailBytes}`)
+  assert.ok(!tailBody.includes('\uFFFD'),'UTF-8 multi-byte character boundary preserved')
+  assert.ok(tailBody.includes('文档段落-0599')&&!tailBody.includes('文档段落-0000'))
+
+  r=await budgetScenario('budget-non-native-priordiff',{
+    members:[{who:'local-eng',role:'engineer',model:'qwen',runtime:'local'},{who:'claude',role:'reviewer',model:'',runtime:'claude'}],
+    tasks:[task('T1',['check.test.mjs','notes.md'],'local-eng')],
+    legacyReplies:[
+      {files:[{path:'check.test.mjs',content:failingTest},{path:'notes.md',content:('HEAD_LINE_'+'a'.repeat(50)+'\n').repeat(450)+'TAIL_ONLY_MARKER\n'}]},
+      {files:[{path:'check.test.mjs',content:passingTest},{path:'notes.md',content:'ok\n'}]}
+    ]
+  })
+  assert.equal(r.run.status,'done',r.run.error)
+  assert.equal(r.dispatchedImplement.length,2)
+  assert.equal(r.dispatchedImplement[1].data.priorDiff.length,12000)
+  assert.ok(r.dispatchedImplement[1].data.priorDiff.startsWith('diff --git '))
+  assert.ok(!r.dispatchedImplement[1].data.priorDiff.includes('已截断'))
+  assert.ok(!r.dispatchedImplement[1].data.priorDiff.includes('TAIL_ONLY_MARKER'))
+  console.log('PASS native sources obey 60000-byte total budget, priorDiff > 20000 bytes keeps UTF-8 tail, non-native unchanged')
 }finally{
   for(const [k,v] of Object.entries(saved))v===undefined?delete process.env[k]:process.env[k]=v
   rmSync(base,{recursive:true,force:true})
