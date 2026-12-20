@@ -462,7 +462,297 @@ async function check(){
    await page.getByRole('button',{name:'新建空目录'}).click()
    await page.locator('#notice').filter({hasText:'请填写项目目录'}).waitFor()
    await page.getByRole('button',{name:'收起'}).click()
+   await checkSwitches(browser)
    console.log('PASS 24 studio layouts: scroll containment, rail, footer and offline controls; edits, task actions, permission, plans, members and projects on the main page')
  }finally{await browser.close()}
+}
+
+// Keep the layout fixture's action-only log intact. Here every request records its
+// input and takes a snapshot BEFORE waiting, so late replies really are stale.
+function raceHost(initial){
+ const calls=[],handlers={},queue=[],holds=[],versions={},histories={}
+ const q=s=>document.querySelector(s)
+ function hold(name,room){
+   const h={name,room}
+   queue.push(h);holds.push(h)
+   return h
+ }
+ window.gate=(name,input,snapshot)=>{
+   calls.push({name,...input})
+   const i=queue.findIndex(h=>h.name===name&&h.room===input.room)
+   if(i<0)return Promise.resolve(snapshot)
+   const [h]=queue.splice(i,1)
+   return new Promise((resolve,reject)=>{
+     h.resolve=()=>resolve(snapshot)
+     h.reject=()=>reject(Error('失败-'+name+'-'+input.room))
+   })
+ }
+ function snapshot(name,{room:r,op,mode}){
+   if(name==='studio-list')return {current:'A',rooms:['A','M','B','C'].map(room=>({room}))}
+   if(name==='project')return mode==='list'?{paths:[]}:{room:r}
+   if(name==='workflows')return {items:[{id:r,name:'模板'+r,builtin:true}]}
+   if(name==='studio-history')return {items:[{round:r,question:'历史'+r+(histories[r]=(histories[r]||0)+1),phases:[]}]}
+   if(name==='report')return {documents:[{label:'公开',who:'成员',body:'报告'+r}]}
+   if(name==='message-page')return {text:'全文'+r,pages:1}
+   if(name==='oauth')return {authorized:true,pending:false,notice:''}
+   if(name==='models')return {ids:[],source:''}
+   if(name!=='room')return {}
+   if(op==='approve')versions[r]=(versions[r]||0)+1
+   const v=versions[r]||0
+   return {room:r,online:true,cursor:v,project:{name:r,path:r},projectRead:true,peers:[],
+     tasks:[{id:3,title:'任务'+r+v,state:'review',owner:'成员',result:'完成'}],
+     events:[{seq:1,who:'成员',op:'say',at:'',body:'摘要'+r,detail:'k'}],
+     study:window.studies[r],plan:window.testPlan}
+ }
+ window.studies={}
+ window.calls=calls
+ window.orca={
+   document:{get:()=>window.gate('init',{}, {})},
+   storage:{get:async()=>null,set:async()=>{},onDidChange:()=>({dispose(){}})},
+   plugin:{on:(name,fn)=>{handlers[name]=fn;return {dispose(){}}},
+     request:(name,input)=>window.gate(name,input,snapshot(name,input))}
+ }
+ function pick(id){q('#project').value=id;q('#project').dispatchEvent(new Event('change'))}
+ function button(label){
+   const b=[...document.querySelectorAll('button')].find(x=>x.textContent===label)
+   if(!b||b.disabled)throw Error('不可点击 '+label)
+   b.click()
+ }
+ Object.assign(window,{
+   hold,holds,hostOpen:room=>handlers['studio.open']({room}),pick,button,
+   go:n=>document.querySelectorAll('nav button')[n].click(),
+   enterM:()=>{pick('+');q('#room-name').value='M';q('#enter').click()},
+   refreshPage:()=>q('#refresh').click(),
+   inspectRoom:()=>({
+     id:q('#project').value,title:q('h1').textContent,notice:q('#notice').textContent,
+     content:q('#content').textContent,flows:q('#flow').textContent,
+     approvals:calls.filter(c=>c.op==='approve').map(c=>[c.room,c.id]),
+     reads:calls.filter(c=>c.name==='room'&&c.op==='read'&&!c.action).length,
+     calls:calls.length,draft:q('textarea').value
+   })
+ })
+ if(initial)hold(initial,['init','studio-list'].includes(initial)?undefined:'A')
+}
+async function checkSwitches(browser){
+ const script=bundle('src/studio.ts')
+ const page=await browser.newPage()
+ const errors=[]
+ page.on('pageerror',e=>errors.push(e.message))
+ await page.clock.install({time:new Date('2026-01-01T00:00:00Z')})
+ await page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'))
+ const run=(fn,arg)=>page.evaluate(fn,arg)
+ const state=()=>run(()=>inspectRoom())
+ const tick=()=>page.clock.runFor(4000)
+ const release=(i,fail=false)=>run(([i,fail])=>holds[i][fail?'reject':'resolve'](),[i,fail])
+ const start=async(initial=null)=>{
+   await page.reload()
+   await run(raceHost,initial)
+   await page.addScriptTag({content:script})
+   if(!initial)await page.locator('nav button').first().waitFor({timeout:4000})
+ }
+ const checkRoom=async id=>{
+   const s=await state()
+   assert.equal(s.id,id)
+   assert.ok(s.title.endsWith(' · '+id),s.title)
+   assert.equal(await run(()=>calls.filter(c=>c.name==='studio-focus').at(-1)?.room),id)
+ }
+ const approve=async id=>{
+   await run(()=>{go(2);button('通过')})
+   assert.deepEqual((await state()).approvals.at(-1),[id,3])
+ }
+ const slowA=async()=>{
+   await start()
+   await run(()=>{go(2);hold('room','A')})
+   await tick()
+ }
+ // 1. Neither order may replay the approval on the eventual destination.
+ for(const order of [[0,1],[1,0]]){
+   await slowA()
+   await run(()=>{hold('studio-list');hostOpen('B');button('通过')})
+   const pending=await state()
+   assert.equal(pending.id,'B')
+   assert.equal(pending.title,'切换中→B')
+   assert.equal(pending.notice,'正在切换，未发送')
+   await tick()
+   assert.equal((await state()).calls,pending.calls)
+   for(const i of order)await release(i)
+   await checkRoom('B')
+   assert.deepEqual((await state()).approvals,[])
+ }
+ // 1b. A write already dispatched stays with A.
+ await start()
+ await run(()=>{go(2);hold('room','A');button('通过');hostOpen('B')})
+ await release(0)
+ await checkRoom('B')
+ await run(()=>go(2))
+ assert.match((await state()).content,/任务B0/)
+ assert.deepEqual((await state()).approvals,[['A',3]])
+ // 2, 9. Project resolution and rejection are equally stale.
+ for(const fail of [false,true]){
+   await slowA()
+   await run(()=>{hold('project','M');enterM()})
+   assert.equal((await state()).title,'切换中→M')
+   await run(()=>hostOpen('B'))
+   await checkRoom('B')
+   await release(1,fail);await release(0)
+   await checkRoom('B')
+   assert.doesNotMatch((await state()).notice,/失败/)
+ }
+ // 3. Known selection commits in the original event, before the next open.
+ await slowA()
+ await run(()=>{pick('M');hold('studio-list');hostOpen('B')})
+ await release(1,true);await release(0)
+ await checkRoom('M')
+ assert.match((await state()).notice,/失败-studio-list/)
+ await approve('M')
+ // 4. Directory UI does not cancel navigation. Opening the committed room does.
+ await slowA()
+ await run(()=>{hold('studio-list');hostOpen('B');pick('+');document.querySelector('#close-switch').click()})
+ assert.equal((await state()).id,'B')
+ await run(()=>hostOpen('A'))
+ await release(1);await release(0)
+ await checkRoom('A');await approve('A')
+ // 5. A failed navigation leaves B's outstanding template read valid.
+ await start()
+ await run(()=>{hold('workflows','B');hostOpen('B')})
+ await run(()=>{hold('studio-list');hostOpen('A')})
+ await release(1,true);await release(0)
+ await checkRoom('B')
+ assert.match((await state()).flows,/模板B/)
+ const reads=(await state()).reads
+ await run(()=>refreshPage())
+ assert.equal((await state()).reads,reads+1)
+ // 6. History stays selected, with only C's results and errors.
+ await start()
+ await run(()=>{hold('workflows','B');hold('studio-history','B');hostOpen('B')})
+ await run(()=>{go(4);hostOpen('C')})
+ await release(0,true);await release(1,true)
+ await checkRoom('C')
+ assert.match((await state()).content,/历史C1/)
+ assert.doesNotMatch((await state()).notice,/失败/)
+ // 7. Both host callbacks run in the same stack.
+ await start()
+ await run(()=>{hostOpen('A');hostOpen('B')})
+ await checkRoom('B');await approve('B')
+ // 8, 19. Each resource fails independently, with both recovery paths.
+ for(const resource of ['studio-list','room','workflows'])for(const manual of [true,false]){
+   await start(resource)
+   await release(0,true)
+   assert.match((await state()).notice,new RegExp('失败-'+resource))
+   if(manual)await run(()=>refreshPage())
+   else await tick()
+   await checkRoom('A')
+   assert.equal(await run(name=>calls.filter(c=>c.name===name).length,resource),2)
+   assert.match((await state()).flows,/模板A/)
+   await run(()=>go(2))
+   assert.match((await state()).content,/任务A0/)
+ }
+ // 10. A command overtakes a poll, and its follow-up read wins.
+ await slowA()
+ await run(()=>button('通过'))
+ assert.match((await state()).content,/任务A1/)
+ assert.equal((await state()).reads,3)
+ await release(0)
+ assert.match((await state()).content,/任务A1/)
+ // 11. The two B requests must have distinct identities.
+ await start()
+ await run(()=>{for(const r of ['B','C','B']){hold('studio-list');hostOpen(r)}})
+ await release(2);await release(0);await release(1)
+ await checkRoom('B')
+ assert.deepEqual(await run(()=>calls.filter(c=>c.name==='studio-focus').map(c=>c.room)),['A','B'])
+ // 12. Reuse a round and a message key across rooms.
+ for(const fail of [false,true]){
+   await start()
+   await run(()=>{
+     studies.A=studies.B={round:'shared',phase:'done',question:'问题',revealed:['summary'],status:[]}
+     hold('report','A');refreshPage()
+   })
+   await run(()=>{go(1);hold('message-page','A');button('展开全文');hostOpen('B')})
+   await release(0,fail);await release(1,fail)
+   assert.doesNotMatch((await state()).notice,/失败/)
+   assert.match((await state()).content,/报告B/)
+   assert.doesNotMatch((await state()).content,/报告A|全文A/)
+   await run(()=>{go(1);button('展开全文')})
+   assert.match((await state()).content,/全文B/)
+ }
+ // 13. The first asynchronous initialization step is still suspended.
+ await start('init')
+ await run(()=>hostOpen('B'))
+ await checkRoom('B')
+ const initReads=(await state()).reads
+ await tick()
+ assert.equal((await state()).reads,initReads+1)
+ await release(0)
+ await checkRoom('B')
+ // 14. Even whitespace in an unsent draft survives.
+ await start()
+ await run(()=>{go(1);hold('studio-list');hostOpen('B')})
+ const before=(await state()).calls
+ await run(()=>{
+   const input=document.querySelector('textarea')
+   input.value=' 草稿 '
+   input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',ctrlKey:true}))
+ })
+ assert.equal((await state()).calls,before)
+ assert.equal((await state()).draft,' 草稿 ')
+ await release(0)
+ await run(()=>hostOpen('A'))
+ await run(()=>go(1))
+ assert.equal((await state()).draft,' 草稿 ')
+ // 15. Research controls also share the write guard.
+ await start()
+ await run(()=>{
+   studies.A={phase:'answer',total:3,round:'r',question:'问题',revealed:[],status:[{who:'成员',state:'需重试'}]}
+   refreshPage()
+ })
+ await run(()=>{hold('studio-list');hostOpen('B')})
+ const research=(await state()).calls
+ await run(()=>{button('重试');button('跳过');button('取消研究')})
+ assert.equal((await state()).calls,research)
+ assert.equal((await state()).notice,'正在切换，未发送')
+ await release(0)
+ // 16. Later history wins within the same room.
+ await start()
+ await run(()=>{hold('studio-history','A');go(4);refreshPage()})
+ await release(0)
+ assert.match((await state()).content,/历史A2/)
+ assert.doesNotMatch((await state()).content,/历史A1/)
+ // 17. A's finally cannot unlock B.
+ await start()
+ await run(()=>{go(2);hold('room','A');button('通过');hostOpen('B')})
+ await run(()=>{go(2);hold('room','B');button('通过')})
+ await release(0)
+ await run(()=>button('通过'))
+ assert.deepEqual((await state()).approvals,[['A',3],['B',3]])
+ await release(1)
+ assert.match((await state()).content,/任务B1/)
+ // 18. Suppress ticks during approval as well as an older in-flight snapshot.
+ await slowA()
+ await run(()=>{hold('room','A');button('通过')})
+ const during=(await state()).reads
+ await tick()
+ assert.equal((await state()).reads,during)
+ await release(1);await release(0)
+ assert.equal((await state()).reads,during+1)
+ assert.match((await state()).content,/任务A1/)
+ await start()
+ await run(()=>go(3))
+ // Execute the sidebar's actual formatter without a JSX runtime.
+ const panel=readFileSync('src/panel.tsx','utf8')
+ const formatter=['quotaTime','quotaNotice'].map(name=>panel.match(new RegExp('function '+name+'\\([^]*?\\n}'))[0]).join('\n')
+ const sidebar=new Function(stripTypeScriptTypes(formatter)+'\nreturn quotaNotice')()
+ for(const status of ['running','cancelled','blocked'])for(const taskLevel of [true,false]){
+   const quota={until:new Date().toISOString(),window:'weekly',source:'test'}
+   const task={id:'T1',title:'任务',owner:'成员',inputs:[],files:[],deps:[],acceptance:'完成',state:'working'}
+   const plan={status,version:1,spec:{repo:'repo',base:'base',people:[],command:[],plan:{goal:'目标',tasks:[task]}},
+     tasks:[taskLevel?{...task,quota}:task],quota:taskLevel?undefined:quota}
+   await run(p=>{window.testPlan=p;refreshPage()},plan)
+   const text=(await state()).content
+   assert.equal(text.includes('等待额度'),taskLevel&&status==='running')
+   assert.equal(text.includes('额度耗尽'),!taskLevel&&status==='running')
+   assert.equal(sidebar(plan).includes('等待额度至'),status==='running')
+ }
+ assert.deepEqual(errors,[])
+ await page.close()
 }
 check().catch(e=>{console.error(e);process.exitCode=1})
