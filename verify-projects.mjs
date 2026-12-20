@@ -1,6 +1,6 @@
-import {projects,projectFor} from './src/projects.mjs'
+import {projects,projectFor,registerProject} from './src/projects.mjs'
 import {snapshot} from './src/build.mjs'
-import {mkdtempSync,realpathSync,rmSync,readdirSync,symlinkSync} from 'node:fs'
+import {mkdirSync,mkdtempSync,realpathSync,rmSync,readdirSync,symlinkSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import assert from 'node:assert/strict'
@@ -30,5 +30,30 @@ try{
  db.set('plan/main',{spec:{repo:git}})
  assert.equal(projectFor(db,'main').path,git)
  assert.equal(projectFor(db,(await go('none')).room),null)
+ const extra=join(dir,'extra')
+ mkdirSync(extra)
+ const regDb=new Map()
+ const regId=registerProject(regDb,extra)
+ const openDb=new Map()
+ const opened=await projects(openDb,host,{mode:'open',path:extra})
+ assert.equal(regId,opened.room)
+ assert.deepEqual(regDb.get('project/'+regId),{path:extra})
+ assert.deepEqual(regDb.get('recent-projects'),[extra])
+ const removed=join(dir,'removed'),notDir=join(dir,'not-a-dir'),orcaOnly=join(dir,'orca-uncreated')
+ const removedRoom=(await go('folder',removed)).room
+ writeFileSync(notDir,'file')
+ assert.deepEqual((await go('list')).paths,[plain,removed,git])
+ rmSync(removed,{recursive:true,force:true})
+ db.set('recent-projects',[removed,notDir,git,plain])
+ const listed=await projects(db,{
+  call:async op=>op==='workspace.readContext'?{workspaceId:'a'}:{workspaces:[
+   {id:'a',path:plain,hostId:'local'},
+   {id:'b',path:orcaOnly,hostId:'local'},
+   {id:'r',path:'/remote',hostId:'ssh:test'}
+  ]}
+ },{mode:'list'})
+ assert.deepEqual(listed.paths,[plain,git,orcaOnly])
+ assert.deepEqual(db.get('recent-projects'),[git,plain])
+ assert.equal(projectFor(db,removedRoom)?.path,removed)
  console.log('PASS folder, Git init, deduplication, workspace filtering, legacy plan, no-project mode')
 }finally{rmSync(dir,{recursive:true,force:true})}

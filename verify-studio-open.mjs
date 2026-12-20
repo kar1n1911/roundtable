@@ -168,22 +168,25 @@ test('unfocused workspace, remote workspace, and write failure call fallback wit
 
    // 1. No focused workspace
    let fallbackCount=0
+   const fallbackDb=new Map()
    const unfocusedHost=makeHost({
      workspaceId:null,
      workspaces:[{id:'ws-1',kind:'folder',path:dir,hostId:'local'}]
    })
-   assert.equal(await openStudio({host:unfocusedHost,room:'lounge_1',fallback:async()=>{fallbackCount++}}),'lounge_1')
+   assert.equal(await openStudio({host:unfocusedHost,db:fallbackDb,room:'lounge_1',fallback:async()=>{fallbackCount++}}),'lounge_1')
    assert.equal(fallbackCount,1)
    assert.equal(unfocusedHost.opened.length,0)
+   assert.equal(fallbackDb.size,0)
 
    // 2. Remote workspace (hostId !== 'local' and hostId != null)
    const remoteHost=makeHost({
      workspaceId:'ws-remote',
      workspaces:[{id:'ws-remote',kind:'folder',path:dir,hostId:'ssh-prod'}]
    })
-   assert.equal(await openStudio({host:remoteHost,room:'main',fallback:async()=>{fallbackCount++}}),'main')
+   assert.equal(await openStudio({host:remoteHost,db:fallbackDb,room:'main',fallback:async()=>{fallbackCount++}}),'main')
    assert.equal(fallbackCount,2)
    assert.equal(remoteHost.opened.length,0)
+   assert.equal(fallbackDb.size,0)
 
    // 3. Relative (non-absolute) workspace path
    const relativeHost=makeHost({
@@ -240,26 +243,66 @@ test('unfocused workspace, remote workspace, and write failure call fallback wit
  }
 })
 
-test('returns existing project room matching workspace realpath when recorded in db',async()=>{
+test('registers unregistered focused local project, reuses existing project room, and returns passed room without db',async()=>{
  const tmp=mkdtempSync(join(tmpdir(),'roundtable-studio-'))
  try{
    const repo=join(tmp,'project-a')
+   const other=join(tmp,'project-b')
    mkdirSync(repo)
+   mkdirSync(other)
    const real=realpathSync(repo)
+   const realOther=realpathSync(other)
    const expectedRoom=projectRoomId(real)
-   const store=new Map([[`project/${expectedRoom}`,{path:real}]])
-   const db={get:k=>store.get(k)??null}
    const host=makeHost({
      workspaceId:'ws-proj',
      workspaces:[{id:'ws-proj',kind:'folder',path:repo,hostId:'local'}]
    })
 
+   // 1. Without db, returns passed room unchanged.
+   const withoutDb=await openStudio({host,room:'lounge_3',fallback:async()=>{throw Error('unexpected fallback')}})
+   assert.equal(withoutDb,'lounge_3')
+
+   // 2. Unregistered focused project registers project/<id> and recent-projects and returns project room.
+   const emptyStore=new Map()
+   const emptyWrites=[]
+   const emptyDb={
+     get:k=>emptyStore.get(k)??null,
+     set:(k,v)=>{emptyWrites.push(k);emptyStore.set(k,v)}
+   }
+   const registeredRoom=await openStudio({host,db:emptyDb,room:'lounge_3',fallback:async()=>{throw Error('unexpected fallback')}})
+   assert.equal(registeredRoom,expectedRoom)
+   assert.deepEqual(emptyStore.get(`project/${expectedRoom}`),{path:real})
+   assert.deepEqual(emptyStore.get('recent-projects'),[real])
+   assert.deepEqual([...emptyStore.keys()].sort(),[`project/${expectedRoom}`,'recent-projects'].sort())
+
+   // 3. Already-registered project returns project room and does not write anything outside recent-projects.
+   const store=new Map([
+     [`project/${expectedRoom}`,{path:real}],
+     ['recent-projects',[realOther,real]]
+   ])
+   const writes=[]
+   const db={
+     get:k=>store.get(k)??null,
+     set:(k,v)=>{writes.push(k);store.set(k,v)}
+   }
    const used=await openStudio({host,db,room:'main',fallback:async()=>{throw Error('unexpected fallback')}})
    assert.equal(used,expectedRoom)
+   assert.deepEqual(writes.filter(k=>k!=='recent-projects'),[])
+   assert.deepEqual(store.get('recent-projects'),[real,realOther])
+   assert.deepEqual([...store.keys()].sort(),[`project/${expectedRoom}`,'recent-projects'].sort())
 
-   const emptyDb={get:()=>null}
-   const fallbackRoom=await openStudio({host,db:emptyDb,room:'lounge_3',fallback:async()=>{throw Error('unexpected fallback')}})
-   assert.equal(fallbackRoom,'lounge_3')
+   writes.length=0
+   const usedAgain=await openStudio({host,db,room:'main',fallback:async()=>{throw Error('unexpected fallback')}})
+   assert.equal(usedAgain,expectedRoom)
+   assert.deepEqual(writes,[])
+   assert.deepEqual(store.get('recent-projects'),[real,realOther])
+
+   // 4. recent-projects keeps at most 8 items with the newly opened project first.
+   const prior=Array.from({length:8},(_,i)=>join(tmp,'old-'+i))
+   const capStore=new Map([['recent-projects',prior]])
+   const cappedRoom=await openStudio({host,db:capStore,room:'main',fallback:async()=>{throw Error('unexpected fallback')}})
+   assert.equal(cappedRoom,expectedRoom)
+   assert.deepEqual(capStore.get('recent-projects'),[real,...prior.slice(0,7)])
  }finally{
    rmSync(tmp,{recursive:true,force:true})
  }
