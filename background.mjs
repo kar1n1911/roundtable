@@ -43,6 +43,28 @@ export function installCrashHandlers(){
  process.on('uncaughtException',err=>fail('uncaughtException',err))
  process.on('unhandledRejection',err=>fail('unhandledRejection',err))
 }
+let nextBusyLog=0
+function handleBusy(err,operation){
+ // Extended SQLite result codes retain the primary code in the low byte.
+ const code=err?.errcode&255
+ if(err?.code!=='ERR_SQLITE_ERROR'||(code!==5&&code!==6&&!/^database(?: table| schema)? is (?:locked|busy)\b/i.test(err.message)))throw err
+ const now=Date.now()
+ if(now>=nextBusyLog){
+   nextBusyLog=now+60000
+   writeLog(`sqlite busy during ${operation}`)
+ }
+}
+async function saveReply(db,row,reply){
+ const payload=JSON.stringify(reply)
+ // Retry only the write, even for a stop request. Never replay the action.
+ do{
+   try{
+     db.prepare('UPDATE queue SET reply=? WHERE id=?').run(payload,row.id)
+     return
+   }catch(e){handleBusy(e,'reply')}
+   await delay(200)
+ }while(Date.now()<row.stamp+30000)
+}
 async function serve(b){
  // The OS releases this separate SQLite writer lock even after a crash.
  const lock=new DatabaseSync(join(root,'owner.db'))
@@ -54,12 +76,10 @@ async function serve(b){
  process.once('SIGINT',()=>quit('SIGINT'));process.once('SIGTERM',()=>quit('SIGTERM'))
  const team=manager({storage:b},(room,after=0,input={})=>act({who:USER,...input,room,after}))
  let last=0
- // Lets tests and diagnostics wait for the process itself, which outlives its last heartbeat.
- b.set('pid',process.pid)
- const heartbeat=setInterval(()=>b.set('beat',Date.now()),1000)
- b.set('beat',Date.now())
- try{
-  while(!stop){
+ function beat(){
+   try{b.set('beat',Date.now())}catch(e){handleBusy(e,'heartbeat')}
+ }
+ async function poll(){
    const now=Date.now()
    const row=b.db.prepare('SELECT * FROM queue WHERE req IS NOT NULL AND stamp>? ORDER BY rowid LIMIT 1').get(now-30000)
    if(row&&b.db.prepare('UPDATE queue SET req=NULL WHERE id=?').run(row.id).changes){
@@ -71,19 +91,37 @@ async function serve(b){
        else if(input.action?.startsWith?.('mcp-'))reply={result:await team.request(input)}
        else reply={result:{...previewBoard(await team.request(input)),...team.permissions(input.room),teamImportVersion:1,projectReadVersion:3,longReplyVersion:1}}
      }catch(e){reply={error:e.message}}
-     b.db.prepare('UPDATE queue SET reply=? WHERE id=?').run(JSON.stringify(reply),row.id)
+     await saveReply(b.db,row,reply)
    }
    if(!stop&&now-last>3000){
-     last=now
      b.db.prepare('DELETE FROM queue WHERE stamp<?').run(now-90000)
      await team.tick()
+     last=now
    }
    if(!row)await delay(200)
+ }
+ let heartbeat
+ try{
+  while(!stop){
+   try{
+     if(!heartbeat){
+       // Publish the process identity before the first heartbeat.
+       b.set('pid',process.pid)
+       heartbeat=setInterval(beat,1000)
+       beat()
+     }
+     await poll()
+   }catch(e){
+     handleBusy(e,'queue')
+     await delay(200)
+   }
   }
  }finally{
    clearInterval(heartbeat)
-   await team.drain()
-   b.set('beat',0);lock.close()
+   try{
+     await team.drain()
+     try{b.set('beat',0)}catch(e){handleBusy(e,'shutdown')}
+   }finally{lock.close()}
  }
 }
 const isMain=Boolean(process.argv[1])&&(()=>{

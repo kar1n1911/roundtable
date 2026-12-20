@@ -12,7 +12,9 @@ export const root=dataDir()
 export function bus(){
  mkdirSync(root,{mode:0o700,recursive:true})
  const db=new DatabaseSync(join(root,'scheduler.db'))
- db.exec(`PRAGMA busy_timeout=3000;
+ db.exec('PRAGMA busy_timeout=5000')
+ try{db.exec('PRAGMA journal_mode=WAL')}catch{} // Keep the current mode if another connection prevents switching.
+ db.exec(`
  CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY,v TEXT);
  CREATE TABLE IF NOT EXISTS queue(id TEXT PRIMARY KEY,stamp INTEGER,req TEXT,reply TEXT);`)
  const get=k=>JSON.parse(db.prepare('SELECT v FROM kv WHERE k=?').get(k)?.v??'null')
