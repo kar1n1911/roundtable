@@ -20,8 +20,8 @@ function defaultUsage(){
 }
 
 function agyWindow(name){
- if(/^(?:five|5)[\s-]+hours?$/i.test(name))return 'five-hour'
- if(/^week(?:ly)?$/i.test(name))return 'weekly'
+ if(/\b(?:five|5)[\s-]+hours?\b/i.test(name))return 'five-hour'
+ if(/\bweek(?:ly)?\b/i.test(name))return 'weekly'
  return 'unknown'
 }
 
@@ -34,7 +34,7 @@ function parseIso(s){
 function parseAgyUsage(text,model){
  if(typeof text!=='string'||!text)return makeNone()
  const want=/^gemini/i.test(String(model??'').trim())?'gemini models':'claude and gpt models'
- const rank={'five-hour':0,weekly:1,unknown:2}
+ const rank={weekly:0,'five-hour':1,unknown:2}
  let best=null
  for(const rawLine of text.split(/\r?\n/)){
    const line=rawLine.replace(/\x1b\[[0-9;]*m/g,'')
@@ -47,7 +47,7 @@ function parseAgyUsage(text,model){
    const at=parseIso(iso)
    if(at===null)continue
    const window=agyWindow(winRaw)
-   if(!best||rank[window]<rank[best.window]||(rank[window]===rank[best.window]&&at>best.at)){
+   if(!best||at>best.at||(at===best.at&&rank[window]<rank[best.window])){
      best={at,window,source:'agy usage'}
    }
  }

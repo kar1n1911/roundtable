@@ -22,13 +22,13 @@ test('isQuotaError checks code===QUOTA safely',()=>{
  assert.equal(isQuotaError(hostile),false)
 })
 
-test('agy selects group by model and prioritizes Five Hour over Weekly among 0% windows',async()=>{
+test('agy selects group by model and picks latest reset time among 0% windows',async()=>{
  const t5h='2026-12-20T08:00:00Z'
  const tWeek='2026-12-25T00:00:00Z'
  const c5h='2026-12-20T07:30:00Z'
  const cWeek='2026-12-24T00:00:00Z'
 
- // Weekly listed before Five Hour, both 0%: Five Hour must win.
+ // Both Weekly and Five Hour are 0%: later reset time (Weekly) must win.
  const bothExhausted=[
    `Gemini Models\tWeekly\t0%\t${tWeek}`,
    `Gemini Models\tFive Hour\t0%\t${t5h}`,
@@ -38,11 +38,11 @@ test('agy selects group by model and prioritizes Five Hour over Weekly among 0% 
 
  assert.deepEqual(
    await quotaResetAt(quotaErr('agy',{model:'gemini-2.5-pro'}),{usage:()=>bothExhausted}),
-   {at:Date.parse(t5h),window:'five-hour',source:'agy usage'}
+   {at:Date.parse(tWeek),window:'weekly',source:'agy usage'}
  )
  assert.deepEqual(
    await quotaResetAt(quotaErr('agy',{model:'Gemini Carbon (High)'}),{usage:async()=>bothExhausted}),
-   {at:Date.parse(t5h),window:'five-hour',source:'agy usage'}
+   {at:Date.parse(tWeek),window:'weekly',source:'agy usage'}
  )
  // Direct string injection also supported alongside function injection.
  assert.deepEqual(
@@ -92,6 +92,68 @@ test('agy selects group by model and prioritizes Five Hour over Weekly among 0% 
  assert.deepEqual(
    await quotaResetAt(quotaErr('agy',{model:'gemini-2.5-pro'}),{usage:()=>'Gemini Models\tFive Hour\t0%\tnot-a-date'}),
    NONE
+ )
+})
+
+test('agy recognizes real agy usage window labels and picks latest reset when both are 0%',async()=>{
+ const t5h='2026-12-20T08:00:00Z'
+ const tWeek='2026-12-25T00:00:00Z'
+ const c5h='2026-12-20T07:30:00Z'
+
+ // Real 4-line format: Gemini Weekly/Five Hour + Claude/GPT two rows with one empty reset column.
+ const fiveHourExhausted=[
+   `Gemini Models\tWeekly Limit Remaining\t80%\t${tWeek}`,
+   `Gemini Models\tFive Hour Limit Remaining\t0%\t${t5h}`,
+   `Claude and GPT models\tWeekly Limit Remaining\t100%\t`,
+   `Claude and GPT models\tFive Hour Limit Remaining\t60%\t${c5h}`
+ ].join('\n')
+ assert.deepEqual(
+   await quotaResetAt(quotaErr('agy',{model:'gemini-2.5-pro'}),{usage:()=>fiveHourExhausted}),
+   {at:Date.parse(t5h),window:'five-hour',source:'agy usage'}
+ )
+
+ // Both Gemini windows at 0%: picks later reset time and window='weekly'.
+ const bothExhaustedReal=[
+   `Gemini Models\tWeekly Limit Remaining\t0%\t${tWeek}`,
+   `Gemini Models\tFive Hour Limit Remaining\t0%\t${t5h}`,
+   `Claude and GPT models\tWeekly Limit Remaining\t100%\t`,
+   `Claude and GPT models\tFive Hour Limit Remaining\t60%\t${c5h}`
+ ].join('\n')
+ assert.deepEqual(
+   await quotaResetAt(quotaErr('agy',{model:'gemini-2.5-pro'}),{usage:()=>bothExhaustedReal}),
+   {at:Date.parse(tWeek),window:'weekly',source:'agy usage'}
+ )
+ const bothExhaustedReverse=[
+   `Gemini Models\tFive Hour Limit Remaining\t0%\t${t5h}`,
+   `Gemini Models\tWeekly Limit Remaining\t0%\t${tWeek}`,
+   `Claude and GPT models\tWeekly Limit Remaining\t100%\t`,
+   `Claude and GPT models\tFive Hour Limit Remaining\t60%\t${c5h}`
+ ].join('\n')
+ assert.deepEqual(
+   await quotaResetAt(quotaErr('agy',{model:'gemini-2.5-pro'}),{usage:()=>bothExhaustedReverse}),
+   {at:Date.parse(tWeek),window:'weekly',source:'agy usage'}
+ )
+
+ // Window label variants (5 hour / 5-hour / five-hour / week, case-insensitive) and equal-timestamp tie-break.
+ for(const label of ['5 hour limit','5-Hour Quota','FIVE-HOUR window']){
+   assert.deepEqual(
+     await quotaResetAt(quotaErr('agy',{model:'gemini-2.5-pro'}),{usage:`Gemini Models\t${label}\t0%\t${t5h}`}),
+     {at:Date.parse(t5h),window:'five-hour',source:'agy usage'}
+   )
+ }
+ for(const label of ['Week Limit Remaining','WEEKLY QUOTA']){
+   assert.deepEqual(
+     await quotaResetAt(quotaErr('agy',{model:'gemini-2.5-pro'}),{usage:`Gemini Models\t${label}\t0%\t${tWeek}`}),
+     {at:Date.parse(tWeek),window:'weekly',source:'agy usage'}
+   )
+ }
+ const sameReset=[
+   `Gemini Models\tFive Hour Limit Remaining\t0%\t${tWeek}`,
+   `Gemini Models\tWeekly Limit Remaining\t0%\t${tWeek}`
+ ].join('\n')
+ assert.deepEqual(
+   await quotaResetAt(quotaErr('agy',{model:'gemini-2.5-pro'}),{usage:()=>sameReset}),
+   {at:Date.parse(tWeek),window:'weekly',source:'agy usage'}
  )
 })
 
