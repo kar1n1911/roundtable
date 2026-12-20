@@ -14,7 +14,7 @@
 - 圆桌支持讨论、独立研究、交叉审查、计划生成、审批、并行实现、跨任务协调、复核和补丁交付。计划执行和最终合并由用户决定。
 - 模型、角色和运行环境独立，允许一家供应商多个席位。`templates/` 有 13 个团队预设，含七人团队。自动思考只选低、中、高，Max 必须手动设置。界面的剩余次数指圆桌调度次数，失败应退回本轮发言次数。
 - ChatGPT OAuth 独立于 Codex CLI。Claude 使用自定义系统提示词，研究稿只接收完整终稿标记内的正文。Gemini 使用 agy。支持本地 HTTP 和绑定的 Orca 会话，绑定会话不参与独立研究。
-- 项目以目录区分，支持无项目模式。原生 CLI 在项目内使用原生文件工具，可自行处理 Word 等二进制文件。OAuth 和本地 HTTP 走插件文本接口。不要把所有入口统一改回临时空目录。
+- 项目以目录区分，支持无项目模式。主页面可通过侧栏按钮、命令面板「圆桌：打开主页面」（`roundtable.openStudio`）、快捷键 `Mod+Alt+R`（macOS 为 `Cmd+Option+R`）或状态栏「圆桌」按钮打开；状态栏汇总显示待应用编辑、待批准计划与待复核任务数。聚焦本机项目时，首次在项目内创建 `.orca/roundtable.roundtable`，并通过 `.orca/.gitignore` 或本地 `info/exclude` 保持 `git status` 干净，经 `editor.open` 在当前项目中打开（依赖清单声明的 `workspace:write` 能力，更新后需在 Orca 中重新批准）；没有聚焦的本机项目时回退打开圆桌数据目录下的 `studio/main.roundtable`。原生 CLI 在项目内使用原生文件工具，可自行处理 Word 等二进制文件。OAuth 和本地 HTTP 走插件文本接口。不要把所有入口统一改回临时空目录。
 - 只读、工作区读写、完全访问按房间同步至 CLI。完全访问手动确认，后台重启恢复只读。批准后的执行使用隔离副本。任务复核不能继承完整工作区权限。
 - 续研仅继承同一房间中所选轮次的原题及指定阶段的公开稿件，创建新轮次并保留来源。旧附件和未公开稿件不自动传入。历史稿件和本轮材料共享 32、64 或 96 KiB 的 UTF-8 JSON 输入预算，节选不得改写原稿。
 
@@ -22,7 +22,7 @@
 
 | 范围 | 主要文件 |
 |---|---|
-| 主页面、报告与公式渲染 | `main.roundtable`、`src/studio.ts`、`src/vendor/temml.js` |
+| 主页面、报告与公式渲染 | `main.roundtable`、`src/studio.ts`、`src/studio-open.mjs`、`src/vendor/temml.js` |
 | 主页面成员页 | `src/studio-members.ts`、`src/templates.mjs` |
 | 观测侧栏与请求 | `src/panel.tsx`、`src/protocol.ts`、`src/worker.mjs` |
 | 本机后台、调度与数据 | `background.mjs`、`src/bus.mjs`、`src/team.mjs`、`src/core.mjs` |
@@ -40,6 +40,7 @@
 - 侧栏（`src/panel.tsx`）只观测主页面当前房间，不提供操作。讨论、研究、任务、计划、成员和权限都在主页面，成员页在 `src/studio-members.ts`。主页面切换房间时调用 `studio-focus`，侧栏据此跟随。团队模板存在插件共享存储的 `team-templates`，侧栏首次打开时迁移 1.3 之前的面板私有模板。主页面所有界面文字都用 textContent 写入。
 - 主页面布局改动后，用可加载 Playwright 的 Node.js 环境和 Chrome 运行 `node tests/studio-layout.cjs`。覆盖 6 种宽度、在线与离线、提示条显示与隐藏，共 24 种组合，并检查编辑审批、任务操作、权限确认、计划流程和成员管理。CI 的 studio 任务在 Ubuntu 上运行同一测试。机器繁忙时用 `TIMEOUT=<毫秒>` 放宽等待。测试使用模拟宿主，实际安装版还需核对版本与页面。
 - 跨平台改动运行 `node verify-platform.mjs`，并用 Docker 在 Linux 上跑全部脚本，例如 `docker run --rm -u node -v <干净副本>:/src:ro node:22.13.0-bookworm`，每个脚本使用独立的 HOME。Windows 依赖 GitHub Actions 的 `verify` 工作流，结果以 Actions 页面为准。
+- `node --test` 与 `orca plugin test` 会通过 `tests/verify.test.mjs` 并行运行源码根目录全部 `verify-*.mjs` 验证脚本（各自使用独立临时 `HOME`），计划执行门禁同样依赖它；新增验证脚本只需放在源码根目录并以 `verify-` 开头即可自动纳入。
 - 快速回归运行 `node verify-mcp.mjs`、`node verify-long.mjs`、`node verify-agy.mjs`、`node verify-native.mjs`、`node verify-service.mjs`、`orca plugin check . --json` 和 `orca plugin test . --json`。
 - 研究相关改动按范围运行 `node verify-research.mjs`、`node verify-continuation.mjs`、`node verify-workflows.mjs`、`node verify-materials.mjs` 和 `node verify-recovery.mjs`。
 - 常规验证主要使用模拟成员。仅在获准消耗模型额度时运行 `node verify-continuation.mjs --live`，它调用真实 Codex 和 Claude 两席。真实 agy 在用户工作区的权限和长回复仍待实际使用验证。
