@@ -23,7 +23,8 @@ const clone=()=>structuredClone(raw)
 const x=clone();x.tasks[0].deps=['sum'];assert.throws(()=>normalize(x,people),/循环/)
 const y=clone();y.tasks[0].files=['../escape'];assert.throws(()=>normalize(y,people),/相对/)
 const z=clone();z.tasks[0].files=['b.mjs'];assert.throws(()=>normalize(z,people),/重叠/)
-let mode='ok',parallel=0,peak=0,planReply=raw
+let mode='ok',parallel=false,planReply=raw
+const started=new Set(),bothStarted=Promise.withResolvers()
 async function ask(p,hint,{op,task,sources,feedback},signal){
  if(op==='plan')return planReply
  assert.ok(['implement','review'].includes(op),op)
@@ -33,7 +34,14 @@ async function ask(p,hint,{op,task,sources,feedback},signal){
  }
  if(mode==='slow')await delay(4000,null,{signal})
  if(mode==='escape')return {files:[{path:'../escape',content:' bad '}]}
- parallel++;peak=Math.max(peak,parallel);await delay(150);parallel--
+ if((task.id==='a'||task.id==='b')&&!started.has(task.id)){
+   started.add(task.id)
+   if(started.size===2)bothStarted.resolve(true)
+   else{
+     const timer=setTimeout(()=>bothStarted.resolve(false),10000)
+     try{parallel=await bothStarted.promise}finally{clearTimeout(timer)}
+   }
+ }
  if(task.id==='sum')assert.ok(sources['a.mjs']&&sources['b.mjs'])
  const content=task.id==='sum'?"import a from './a.mjs';import b from './b.mjs';export default a+b":'export default '+(task.id==='a'?(feedback?1:0):2)
  return {files:[{path:task.files[0],content}]}
@@ -65,7 +73,7 @@ test('values',async()=>{for(const [file,n] of [['a',1],['b',2],['sum',3]])if(exi
  await control('plan-approve',{hash:d.hash})
  let run=await wait()
  assert.equal(run.status,'done',run.error)
- assert.equal(peak,2)
+ assert.equal(parallel,true,'a and b must both start before either implementation returns')
  assert.equal(run.sched.status,'done')
  assert.equal(run.tasks[1].worker,'claude')
  assert.deepEqual(run.tasks.map(t=>t.attempt),[2,2,1])

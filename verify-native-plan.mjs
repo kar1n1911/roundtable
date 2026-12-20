@@ -338,7 +338,8 @@ try{
   assert.equal(r.run.status,'blocked')
   assert.match(r.run.error,/codex 超时/)
   // The scheduler excludes the failing member for this task and tries the other one once, then blocks.
-  assert.ok(r.implement.length<=2,'non-transient failure is retried at most once on another member')
+  assert.equal(r.implement.length,2)
+  assert.notEqual(r.implement[0].who,r.implement[1].who)
   assert.ok(!r.notes.some(n=>n.includes('秒后重试')))
   assert.ok(Date.now()-timeoutStart<5000,'non-transient error did not enter 60s backoff')
   console.log('PASS transient 429/network backoff retry preserves edits, 3x 429 blocks, signal aborts wait < 1s')
