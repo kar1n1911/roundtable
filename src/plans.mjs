@@ -7,6 +7,18 @@ import {mkdirSync,writeFileSync,renameSync} from 'node:fs'
 import {build,normalize,commandFor,digest,snapshot,dispatch,partialDelivery} from './build.mjs'
 import {root} from './bus.mjs'
 const key=room=>'plan/'+room
+const active=x=>x?.status==='running'||x?.status==='planning'
+function terminate(x,status,error){
+ if('quota' in x)delete x.error
+ delete x.quota
+ for(const t of x.tasks??[]){
+   if(!('quota' in t))continue
+   delete t.quota
+   delete t.error
+ }
+ x.status=status
+ if(error!==undefined)x.error=error
+}
 const inHead=(repo,path,signal)=>new Promise((ok,fail)=>execFile('git',['cat-file','-e','HEAD:'+path.replaceAll('\\','/')],{cwd:repo,windowsHide:true,...(signal?{signal}:{})},err=>{
  if(!err)ok(true)
  else if(!signal?.aborted&&typeof err.code==='number')ok(false)
@@ -62,15 +74,25 @@ export function planner(storage,options={}){
      writeFileSync(path+'.tmp',JSON.stringify(x,null,2))
      renameSync(path+'.tmp',path)
    }
-   storage.set(key(x.room),x)
-   storage.set(key(x.room)+'/'+x.version,x)
+   const current=key(x.room)
+   if((storage.get(current)?.version??0)<=x.version)storage.set(current,x)
+   storage.set(current+'/'+x.version,x)
+ }
+ async function savePartial(x){
+   try{await partialDelivery(x)}catch{}
+   save(x)
  }
  const get=room=>{
    const x=storage.get(key(room))
-   if(x&&['running','planning'].includes(x.status)&&!jobs.has(room)){
-     x.status='blocked';x.error='服务中断，已保留工作目录。请复核后重新提交计划。';save(x)
+   if(active(x)&&!jobs.has(room)){
+     terminate(x,'blocked','服务中断，已保留工作目录。请复核后重新提交计划。')
+     save(x)
+     savePartial(x).catch(()=>{})
    }
    return x
+ }
+ function release(room,c){
+   if(jobs.get(room)===c)jobs.delete(room)
  }
  function launch(x,action){
    const controller=new AbortController()
@@ -78,11 +100,26 @@ export function planner(storage,options={}){
    save(x)
    const job=Promise.resolve().then(()=>action(controller.signal)).catch(async e=>{
      if(controller.signal.aborted)return
-     x.status='blocked';x.error=(e?.message??String(e)).slice(-1500)
-     try{await partialDelivery(x)}catch{}
-     save(x)
-   }).finally(()=>{if(jobs.get(x.room)===controller)jobs.delete(x.room)})
+     controller.abort()
+     terminate(x,'blocked',(e?.message??String(e)).slice(-1500))
+     await savePartial(x)
+   }).finally(()=>{
+     if(!controller.stopping)release(x.room,controller)
+   })
    controller.finished=job
+ }
+ // Keep the room busy through the last save so polling cannot start recovery.
+ function stop(room,c,status,ready=c.finished){
+   if(c.stopping)return c.stopping
+   c.stopping=ready.then(async()=>{
+     const x=storage.get(key(room))
+     if(status==='blocked'&&!active(x))return x
+     terminate(x,status,status==='blocked'?'后台已停止，已保留工作目录。请复核后重新提交计划。':undefined)
+     await savePartial(x)
+     return x
+   }).finally(()=>release(room,c))
+   c.abort()
+   return c.stopping
  }
  async function control(input,people,study,access){
    const {room,action,version,hash}=input
@@ -92,10 +129,7 @@ export function planner(storage,options={}){
    if(action==='plan-stop'){
      const c=jobs.get(room)
      if(!c)throw Error('计划已停止')
-     c.abort();await c.finished
-     const x=storage.get(key(room));x.status='cancelled'
-     try{await partialDelivery(x)}catch{}
-     save(x);return x
+     return stop(room,c,'cancelled')
    }
    if(jobs.has(room))throw Error('请先停止当前执行')
    if(action==='plan-approve'){
@@ -132,8 +166,7 @@ export function planner(storage,options={}){
        signal.throwIfAborted()
        try{await finish(raw,signal)}catch(e){
          if(signal.aborted)return
-         x.status='blocked'
-         x.error=(e?.message??String(e)).slice(-1500)
+         terminate(x,'blocked',(e?.message??String(e)).slice(-1500))
          const text=JSON.stringify(raw,null,2)
          if(text!==undefined)x.raw=clipBytes(text)
          save(x)
@@ -142,5 +175,10 @@ export function planner(storage,options={}){
    }
    return x
  }
- return {get,control,busy:room=>jobs.has(room),async close(){const all=[...jobs.values()];for(const c of all)c.abort();await Promise.allSettled(all.map(c=>c.finished))}}
+ async function close(){
+   const all=[...jobs]
+   const ready=Promise.allSettled(all.map(([,c])=>c.finished))
+   await Promise.all(all.map(([room,c])=>stop(room,c,'blocked',ready)))
+ }
+ return {get,control,busy:room=>jobs.has(room),close}
 }
