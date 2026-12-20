@@ -98,7 +98,7 @@ export function planner(storage,options={}){
        clearQuota(x)
        delete x.partial
        delete x.partialTasks
-       launch(x,signal=>build(x,save,signal,ask,{resume:true,readUsage}))
+       launch(x,signal=>build(x,save,signal,ask,{resume:true,readUsage,usageRecheck:options.usageRecheck}))
        return x
      }
      terminate(x,'blocked','服务中断，已保留工作目录。请复核后重新提交计划。')
@@ -162,7 +162,7 @@ export function planner(storage,options={}){
      const dir=join(options.root??root,'runs',randomUUID())
      mkdirSync(dir,{recursive:true,mode:0o700})
      const x={...old,dir,status:'running',approvedAt:new Date().toISOString(),calls:0,messages:[],proposals:[],tasks:structuredClone(old.spec.plan.tasks).map(t=>({...t,state:'pending'}))}
-     launch(x,signal=>build(x,save,signal,ask,{readUsage}))
+     launch(x,signal=>build(x,save,signal,ask,{readUsage,usageRecheck:options.usageRecheck}))
      return x
    }
    if(!['plan-draft','plan-generate'].includes(action))throw Error('无效计划操作')

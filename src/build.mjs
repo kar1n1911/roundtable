@@ -745,7 +745,21 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    if(flying.size){await Promise.race(flying);continue}
    if(sched.status==='done')break
    if(sched.status==='waiting'){
-     await waitWithSignal(sleepFn,Math.max(0,sched.wakeAt-nowFn()),signal)
+     // Debits are estimates, so a member held back by the reserve may really have quota left.
+     // With a usage reader, wake at least every recheck interval and let the next pass read real quota again.
+     const now=nowFn(),low=sched.tasks.filter(t=>t.waiting?.includes('低于保留线'))
+     if(low.length){
+       const quota={until:new Date(sched.wakeAt).toISOString(),window:sched.wakeAt-now>300*60000?'weekly':'five-hour',source:'reserve'}
+       run.quota={...quota,task:low[0].id}
+       for(const x of low){const t=run.tasks.find(y=>y.id===x.id);if(t)t.quota=quota}
+       update()
+     }
+     const recheck=options.readUsage?(Number.isFinite(options.usageRecheck)?options.usageRecheck:10*60000):Infinity
+     try{await waitWithSignal(sleepFn,Math.max(0,Math.min(sched.wakeAt-now,recheck)),signal)}
+     finally{
+       if(run.quota?.source==='reserve')delete run.quota
+       for(const t of run.tasks)if(t.quota?.source==='reserve')delete t.quota
+     }
      continue
    }
    const blocked=sched.tasks.find(t=>t.state==='needs-user')
