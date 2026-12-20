@@ -3,12 +3,12 @@ import {forStage} from './effort.mjs'
 import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {execFile} from 'node:child_process'
-import {mkdirSync,writeFileSync,renameSync} from 'node:fs'
+import {mkdirSync,writeFileSync,renameSync,lstatSync} from 'node:fs'
 import {build,normalize,commandFor,digest,snapshot,dispatch,partialDelivery} from './build.mjs'
 import {root} from './bus.mjs'
 const key=room=>'plan/'+room
 const active=x=>x?.status==='running'||x?.status==='planning'
-function terminate(x,status,error){
+function clearQuota(x){
  if('quota' in x)delete x.error
  delete x.quota
  for(const t of x.tasks??[]){
@@ -16,6 +16,9 @@ function terminate(x,status,error){
    delete t.quota
    delete t.error
  }
+}
+function terminate(x,status,error){
+ clearQuota(x)
  x.status=status
  if(error!==undefined)x.error=error
 }
@@ -66,10 +69,16 @@ const clipBytes=(text,max=64*1024)=>{
  }
  return text.slice(0,lo).replace(/[\uD800-\uDBFF]$/,'')
 }
+async function probeUsage(member,options){
+ const {readUsage}=await import('./usage.mjs')
+ return readUsage(member,options)
+}
 export function planner(storage,options={}){
  const jobs=new Map(),ask=options.ask??dispatch
+ const readUsage=options.readUsage??(process.env.ROUNDTABLE_USAGE_PROBE==='0'?undefined:probeUsage)
+ let closing=false
  const save=x=>{
-   if(x.dir){
+   if(x.dir&&lstatSync(x.dir,{throwIfNoEntry:false})?.isDirectory()){
      const path=join(x.dir,'record.json')
      writeFileSync(path+'.tmp',JSON.stringify(x,null,2))
      renameSync(path+'.tmp',path)
@@ -84,7 +93,14 @@ export function planner(storage,options={}){
  }
  const get=room=>{
    const x=storage.get(key(room))
-   if(active(x)&&!jobs.has(room)){
+   if(!closing&&active(x)&&!jobs.has(room)){
+     if(x.status==='running'&&x.dir&&lstatSync(join(x.dir,'integration'),{throwIfNoEntry:false})?.isDirectory()){
+       clearQuota(x)
+       delete x.partial
+       delete x.partialTasks
+       launch(x,signal=>build(x,save,signal,ask,{resume:true,readUsage}))
+       return x
+     }
      terminate(x,'blocked','服务中断，已保留工作目录。请复核后重新提交计划。')
      save(x)
      savePartial(x).catch(()=>{})
@@ -113,8 +129,14 @@ export function planner(storage,options={}){
    if(c.stopping)return c.stopping
    c.stopping=ready.then(async()=>{
      const x=storage.get(key(room))
-     if(status==='blocked'&&!active(x))return x
-     terminate(x,status,status==='blocked'?'后台已停止，已保留工作目录。请复核后重新提交计划。':undefined)
+     if(status==='shutdown'){
+       if(!active(x))return x
+       if(x.status==='running'){
+         clearQuota(x)
+         x.interruptedAt=new Date().toISOString()
+         save(x)
+       }else terminate(x,'blocked','后台已停止，请重新生成草案。')
+     }else terminate(x,status)
      await savePartial(x)
      return x
    }).finally(()=>release(room,c))
@@ -140,7 +162,7 @@ export function planner(storage,options={}){
      const dir=join(options.root??root,'runs',randomUUID())
      mkdirSync(dir,{recursive:true,mode:0o700})
      const x={...old,dir,status:'running',approvedAt:new Date().toISOString(),calls:0,messages:[],proposals:[],tasks:structuredClone(old.spec.plan.tasks).map(t=>({...t,state:'pending'}))}
-     launch(x,signal=>build(x,save,signal,ask))
+     launch(x,signal=>build(x,save,signal,ask,{readUsage}))
      return x
    }
    if(!['plan-draft','plan-generate'].includes(action))throw Error('无效计划操作')
@@ -176,9 +198,10 @@ export function planner(storage,options={}){
    return x
  }
  async function close(){
+   closing=true
    const all=[...jobs]
    const ready=Promise.allSettled(all.map(([,c])=>c.finished))
-   await Promise.all(all.map(([room,c])=>stop(room,c,'blocked',ready)))
+   await Promise.all(all.map(([room,c])=>stop(room,c,'shutdown',ready)))
  }
  return {get,control,busy:room=>jobs.has(room),close}
 }

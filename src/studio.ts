@@ -66,7 +66,7 @@ const states:Record<string,string>={open:'待领取',working:'进行中',review:
 const tabs=['研究','讨论','任务','计划','历史','成员']
 const taskOps:Record<string,string>={claim:'领取',release:'退回',submit:'提交',approve:'通过',reject:'需修改',reclaim:'收回',close:'关闭'}
 const access:Record<string,string>={read:'只读。切换为工作区读写后，原生 CLI 可直接修改项目并运行沙箱命令。',workspace:'原生 CLI 可直接修改项目。agy 自动运行沙箱内命令。文本接口仍需应用编辑。',full:'原生 CLI 可直接读写项目外文件。文本接口仍需应用编辑。'}
-const planStates:Record<string,string>={consulting:'咨询中',waiting:'上游受阻',draft:'待批准',planning:'拆分中',running:'执行中',blocked:'受阻',cancelled:'已停止',done:'已交付',pending:'待依赖',claimed:'已领取',working:'实现中',testing:'测试中',review:'审查中',approved:'已通过',integrated:'已集成'}
+const planStates:Record<string,string>={consulting:'咨询中',waiting:'上游受阻',draft:'待批准',planning:'拆分中',running:'执行中',blocked:'受阻',cancelled:'已停止',done:'已交付',pending:'待依赖',claimed:'已领取',working:'实现中',testing:'测试中',review:'审查中',approved:'已通过',integrated:'已集成',replaced:'已拆分'}
 const quotaWindows:Record<string,string>={'five-hour':'五小时额度',weekly:'每周额度'}
 function quotaTime(until:string){
  const d=new Date(until)

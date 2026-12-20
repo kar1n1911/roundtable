@@ -5,14 +5,20 @@ import {USER} from './src/identity.mjs'
 import {mkdtempSync,writeFileSync,readFileSync,rmSync,existsSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
-import {execFileSync} from 'node:child_process'
+import {execFile} from 'node:child_process'
+import {promisify} from 'node:util'
+import {resolveCommand,searchPath} from './src/platform.mjs'
 import {setTimeout as delay} from 'node:timers/promises'
 import assert from 'node:assert/strict'
 const dir=mkdtempSync(join(tmpdir(),'rt-plan-'))
-const git=(...args)=>execFileSync('git',['-c','user.name=Test','-c','user.email=test@localhost',...args],{cwd:dir,encoding:'utf8'}).trim()
+const exec=promisify(execFile)
+async function git(...args){
+ const [exe,argv]=resolveCommand('git',['-c','user.name=Test','-c','user.email=test@localhost',...args],searchPath())
+ return (await exec(exe,argv,{cwd:dir,windowsHide:true})).stdout.trim()
+}
 const people=['codex','claude'].map(who=>({who,role:'reviewer',model:'',runtime:who}))
 const store=new Map(),storage={get:k=>structuredClone(store.get(k)),set:(k,v)=>store.set(k,structuredClone(v))}
-const raw={goal:'sum',tasks:['a','b','sum'].map(id=>({id,title:id,files:[id+'.mjs'],inputs:id==='sum'?['a.mjs','b.mjs']:[],deps:id==='sum'?['a','b']:[],acceptance:'exact exported value'}))}
+const raw={goal:'sum',tasks:['a','b','sum'].map(id=>({id,title:id,owner:id==='b'?'claude':'',files:[id+'.mjs'],inputs:id==='sum'?['a.mjs','b.mjs']:[],deps:id==='sum'?['a','b']:[],acceptance:'exact exported value'}))}
 const clone=()=>structuredClone(raw)
 const x=clone();x.tasks[0].deps=['sum'];assert.throws(()=>normalize(x,people),/循环/)
 const y=clone();y.tasks[0].files=['../escape'];assert.throws(()=>normalize(y,people),/相对/)
@@ -20,8 +26,7 @@ const z=clone();z.tasks[0].files=['b.mjs'];assert.throws(()=>normalize(z,people)
 let mode='ok',parallel=0,peak=0,planReply=raw
 async function ask(p,hint,{op,task,sources,feedback},signal){
  if(op==='plan')return planReply
- if(op==='claim')return {ids:['a','b','sum']}
- if(op==='assign')return {assignments:[{id:'a',who:'codex'},{id:'b',who:'claude'},{id:'sum',who:'codex'}]}
+ assert.ok(['implement','review'].includes(op),op)
  if(op==='review'){
    assert.notEqual(task.id==='b'?'claude':'codex',p.who)
    return {approved:task.id!=='b'||!!reviewed++,reason:'check b'}
@@ -41,14 +46,14 @@ async function wait(){
  return plan.get(room)
 }
 try{
- git('init','-q')
+ await git('init','-q')
  writeFileSync(join(dir,'.gitignore'),'out/\n')
  writeFileSync(join(dir,'check.test.mjs'),`import {existsSync} from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 test('values',async()=>{for(const [file,n] of [['a',1],['b',2],['sum',3]])if(existsSync(file+'.mjs'))assert.equal((await import('./'+file+'.mjs')).default,n)})`)
- git('add','.');git('commit','-qm','base')
- const base=git('rev-parse','HEAD')
+ await git('add','.');await git('commit','-qm','base')
+ const base=await git('rev-parse','HEAD')
  await control('plan-generate',{goal:'sum'})
  let d=await wait()
  assert.equal(d.status,'draft',d.error)
@@ -61,10 +66,12 @@ test('values',async()=>{for(const [file,n] of [['a',1],['b',2],['sum',3]])if(exi
  let run=await wait()
  assert.equal(run.status,'done',run.error)
  assert.equal(peak,2)
+ assert.equal(run.sched.status,'done')
+ assert.equal(run.tasks[1].worker,'claude')
  assert.deepEqual(run.tasks.map(t=>t.attempt),[2,2,1])
- assert.equal(git('rev-parse','HEAD'),base)
- assert.equal(git('status','--porcelain'),'')
- git('apply','--check',run.patch)
+ assert.equal(await git('rev-parse','HEAD'),base)
+ assert.equal(await git('status','--porcelain'),'')
+ await git('apply','--check',run.patch)
  assert.ok(existsSync(run.log)&&readFileSync(run.patch,'utf8').includes('a+b'))
  for(mode of ['escape','slow']){
    d=await control('plan-draft',{json:JSON.stringify({...raw,coordinator:'codex'})})

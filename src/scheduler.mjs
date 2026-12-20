@@ -1,4 +1,4 @@
-// Roundtable scheduler (demo). Pure state transitions, no I/O, so it can be simulated and later driven by build.mjs.
+// Pure state transitions shared by the simulator and build.mjs.
 // The user supplies a goal and approves a plan. Staffing, placement, reviewer choice, retries, escalation
 // and quota pacing are all decided here, the way a cluster scheduler places pods without asking the user.
 
@@ -55,7 +55,7 @@ export function staff(members){
 }
 
 export function createPlan({goal='',tasks,members,now=0}){
- const ms=members.map(m=>({who:m.who,runtime:m.runtime,model:m.model??'',paused:!!m.paused,profile:profileFor(m),running:0,
+ const ms=members.map(m=>({who:m.who,runtime:m.runtime,model:m.model??'',role:m.role,paused:!!m.paused,profile:profileFor(m),running:0,
    quota:{remaining:m.quota?.remaining??100,resetAt:m.quota?.resetAt??null},cooldownUntil:0}))
  if(!ms.some(m=>!m.paused))throw Error('没有可用成员')
  const s={goal,members:ms,staffing:staff(ms),tasks:tasks.map(t=>task0(t)),log:[],status:'running',wakeAt:null,started:now}
@@ -66,7 +66,7 @@ export function createPlan({goal='',tasks,members,now=0}){
 }
 function task0(t,extra={}){
  return {id:t.id,title:t.title??t.id,kind:inferKind(t),deps:[...(t.deps??[])],files:[...(t.files??[])],state:'pending',
-   attempts:0,failures:0,timeouts:0,excluded:[],gen:0,...extra}
+   attempts:0,failures:0,timeouts:0,excluded:[],gen:0,pinned:t.owner||null,...extra}
 }
 const member=(s,who)=>s.members.find(m=>m.who===who)
 const taskOf=(s,id)=>s.tasks.find(t=>t.id===id)
@@ -118,10 +118,16 @@ function place(s,t,now){
 }
 function pickReviewer(s,t,now){
  const worker=member(s,t.worker)
- const live=s.members.filter(m=>!m.paused&&m.who!==t.worker&&fits(m,'review','wrapup'))
+ const live=s.members.filter(m=>!m.paused&&m.who!==t.worker&&!t.reviewExcluded?.includes(m.who)&&fits(m,'review','wrapup'))
  if(!live.length&&!s.members.some(m=>!m.paused&&m.who!==t.worker)){
    if(free(worker,now)&&fits(worker,'review','wrapup')){t.selfReview=true;return worker}
    return null
+ }
+ // 显式角色优先于跨公司。同为可用复核人时，优先选择另一家公司。
+ const reviewers=live.filter(m=>m.role==='reviewer'&&free(m,now))
+ if(reviewers.length){
+   const external=reviewers.filter(m=>m.profile.company!==worker.profile.company)
+   return best(external.length?external:reviewers,'review')
  }
  // A staffed reviewer from another company is worth waiting for while it is only busy; then any other company, then anyone.
  const external=live.filter(m=>m.profile.company!==worker.profile.company)
@@ -132,7 +138,7 @@ function pickReviewer(s,t,now){
  return best(ok,'review',m=>s.staffing.review.includes(m.who)?2:0)
 }
 function pickArchitect(s,t,now){
- const live=s.members.filter(m=>!m.paused&&fits(m,'design','wrapup'))
+ const live=s.members.filter(m=>!m.paused&&!t.designExcluded?.includes(m.who)&&fits(m,'design','wrapup'))
  const staffed=live.filter(m=>s.staffing.design.includes(m.who))
  const pool=(staffed.length?staffed:live)
  const ok=pool.filter(m=>free(m,now))
@@ -160,7 +166,7 @@ export function tick(s,now){
    const m=pickReviewer(s,t,now)
    if(m){t.reviewer=m.who;t.state='reviewing';start(t,'review',m,'review')}
  }
- for(const t of s.tasks.filter(t=>t.state==='redesign')){
+ for(const t of s.tasks.filter(t=>t.state==='redesign'&&!(t.notBefore>now))){
    const m=pickArchitect(s,t,now)
    if(m){t.state='redesigning';start(t,'redesign',m,'design')}
  }
@@ -179,7 +185,7 @@ export function tick(s,now){
  const busy=s.members.some(m=>m.running>0)
  if(s.tasks.every(t=>TERMINAL.has(t.state)))s.status='done'
  else if(actions.length||busy)s.status='running'
- else if(s.wakeAt!=null)s.status='waiting'
+ else if(s.wakeAt!=null&&s.tasks.some(t=>['ready','awaiting-review','redesign'].includes(t.state)))s.status='waiting'
  else if(s.tasks.some(t=>t.state==='needs-user'))s.status='needs-decision'
  else s.status='stuck'
  return actions
@@ -216,7 +222,9 @@ export function report(s,ev,now){
      for(const x of s.tasks)x.deps=x.deps.filter(d=>d!==t.id)
      note(s,now,'用户决定放弃 '+t.id)
    }else{
-     Object.assign(t,{state:'ready',attempts:0,failures:0,timeouts:0,pinned:null})
+     Object.assign(t,{state:'ready',attempts:0,failures:0,timeouts:0,pinned:null,excluded:[],reviewExcluded:[],designExcluded:[]})
+     delete t.question
+     delete t.memberErrors
      note(s,now,'用户决定重试 '+t.id)
    }
    return
@@ -227,7 +235,15 @@ export function report(s,ev,now){
  delete t.running
  m.running=Math.max(0,m.running-1)
  if(ev.error)return fail(s,t,m,op,ev.error,now)
+ delete t.memberErrors
  m.quota.remaining=Math.max(0,left(m)-(ev.used??m.profile.cost[op==='implement'?t.kind:op==='review'?'review':'design']))
+ if(ev.defer){
+   const {files,deps,child}=ev.defer
+   if(child)s.tasks.push(task0(child))
+   Object.assign(t,{files:[...files],deps:[...deps],kind:inferKind({files}),state:'pending',pinned:t.worker})
+   note(s,now,t.id+' 等待前置任务集成')
+   return
+ }
  if(op==='implement'){
    t.failures=0;t.timeouts=0
    if(ev.gate===false)return reject(s,t,'门禁未通过'+(ev.reason?'：'+ev.reason:''),now)
@@ -261,6 +277,22 @@ function reject(s,t,reason,now){
  note(s,now,t.id+' 第 2 次驳回，升级为重新设计，不做第三次原样重试')
 }
 function fail(s,t,m,op,err,now){
+ const message=err.message||t.id+' 无法继续，请检查成员和任务设置'
+ const stop=()=>{
+   t.state='needs-user'
+   t.question=message
+   if(t.memberErrors?.length){
+     // Keep the first cause visible even when the run stores only the last 1500 characters.
+     const [first,...rest]=t.memberErrors
+     rest.push({who:m.who,message})
+     const limit=Math.floor((1500-first.message.length)/rest.length)
+     t.question=first.message+rest.map(e=>('\n'+e.who+'：'+e.message).slice(0,limit)).join('')
+   }
+   note(s,now,t.id+' 受阻：'+t.question)
+ }
+ // The executor already applied the continuation policy to its live edit copy.
+ // A fresh worktree cannot resume that call. Respect hard limits and scope errors too.
+ if(err.exhausted)return stop()
  const requeue=()=>{
    if(op==='implement')t.state='ready'
    else if(op==='review')t.state='awaiting-review'
@@ -268,7 +300,7 @@ function fail(s,t,m,op,err,now){
  }
  if(err.class==='quota'){
    // Unknown reset time: assume the five-hour window so the plan wakes up on its own.
-   m.quota={remaining:0,resetAt:err.resetAt??now+300*MIN}
+   m.quota={remaining:0,resetAt:err.resetAt>now?err.resetAt:now+300*MIN}
    requeue()
    if(op==='implement'){t.pinned=null;t.remedy=true}
    note(s,now,m.who+' 额度意外耗尽，'+t.id+' 交由其他成员补救，或等到重置')
@@ -280,7 +312,8 @@ function fail(s,t,m,op,err,now){
    return reject(s,t,'连续超时，任务可能过大',now)
  }
  if(err.class==='transient'||err.class==='timeout'){
-   t.failures++
+   // Allow one more dispatch after cooling down, without renewing the retry budget.
+   if(++t.failures>BACKOFF.length+1)return stop()
    requeue()
    if(t.failures<=BACKOFF.length){
      t.notBefore=now+BACKOFF[t.failures-1]
@@ -288,14 +321,20 @@ function fail(s,t,m,op,err,now){
      note(s,now,t.id+' 网络或限流中断，'+BACKOFF[t.failures-1]/MIN+' 分钟后由 '+m.who+' 重试')
      return
    }
-   t.failures=0;t.pinned=null
+   t.pinned=null
    m.cooldownUntil=now+COOLDOWN
    note(s,now,m.who+' 连续中断，冷却 '+COOLDOWN/MIN+' 分钟')
    return
  }
  // Fatal: the member cannot do this task (not signed in, CLI broken). Exclude it for this task and cool it down.
+ const key=op==='review'?'reviewExcluded':op==='redesign'?'designExcluded':'excluded'
+ const excluded=t[key]??=[]
+ excluded.push(m.who)
+ if(!s.members.some(x=>!x.paused&&!excluded.includes(x.who)&&(op!=='review'||x.who!==t.worker)))return stop()
+ t.memberErrors??=[]
+ t.memberErrors.push({who:m.who,message:message.slice(0,1200)})
  requeue()
- t.pinned=null;t.excluded.push(m.who)
+ t.pinned=null
  m.cooldownUntil=now+3*COOLDOWN
  note(s,now,m.who+' 无法完成 '+t.id+'（'+(err.message??'调用失败')+'），换人并冷却')
 }
@@ -306,7 +345,7 @@ function replace(s,t,parts,now){
    note(s,now,t.id+' 重新设计没有给出方案，需要用户决定')
    return
  }
- const made=parts.map(p=>task0(p,{gen:t.gen+1,origin:t.id,deps:[...t.deps,...(p.deps??[])]}))
+ const made=parts.map(p=>task0(p,{gen:t.gen+1,origin:t.id,deps:[...new Set([...t.deps,...(p.deps??[])])]}))
  t.state='replaced'
  s.tasks.push(...made)
  const ids=made.map(x=>x.id)

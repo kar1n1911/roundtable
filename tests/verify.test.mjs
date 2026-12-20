@@ -18,6 +18,7 @@ function run(file,home){
     ...process.env,
     HOME:home,
     USERPROFILE:home,
+    ROUNDTABLE_USAGE_PROBE:'0',
     CI:'true',
     GIT_CONFIG_NOSYSTEM:'1',
     GIT_CONFIG_GLOBAL:os.devNull

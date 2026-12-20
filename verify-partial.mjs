@@ -250,25 +250,24 @@ test('planner exports partial.patch on blocked and cancelled runs, not on done o
       assert.equal(res.partialTasks,undefined)
       assert.equal(existsSync(join(res.dir,'partial.patch')),false)
 
-      // 4. Service interruption blocks immediately and exports integrated work asynchronously.
+      // 4. An interrupted run resumes when its integration copy survives (verify-plan-resume.mjs).
+      //    Without the copy it blocks, and there is nothing to export.
+      const lostDir=join(tmp,'run-lost-integration')
+      mkdirSync(lostDir,{recursive:true})
       storage.set('plan/room-interrupted',{
         room:'room-interrupted',
         version:1,
         status:'running',
-        dir:res.dir,
+        dir:lostDir,
         head:res.head,
         spec:{base},
         tasks:[{id:'T1',state:'integrated'}]
       })
       const interrupted=p.get('room-interrupted')
       assert.equal(interrupted.status,'blocked')
-      const deadline=Date.now()+30000
-      while(!storage.get('plan/room-interrupted').partial&&Date.now()<deadline)await sleep(20)
-      const recovered=storage.get('plan/room-interrupted')
-      assert.equal(recovered.partial,join(res.dir,'partial.patch'))
-      assert.deepEqual(recovered.partialTasks,['T1'])
-      assert.equal(existsSync(recovered.partial),true)
-      assert.equal(JSON.parse(readFileSync(join(res.dir,'record.json'),'utf8')).partial,recovered.partial)
+      await sleep(200)
+      assert.equal(storage.get('plan/room-interrupted').partial,undefined)
+      assert.equal(existsSync(join(lostDir,'partial.patch')),false)
     }
 
     // 5. Blocked before any task integrates writes no partial

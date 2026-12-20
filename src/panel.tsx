@@ -77,7 +77,7 @@ export default function Panel(){
  const enabled=peers.filter(p=>!p.paused).length
  const open=d?.tasks.filter(t=>t.state!=='done').length??0
  const study=d?.study,running=!!study&&!['done','cancelled'].includes(study.phase)
- const plan=d?.plan,progress=plan?.tasks?plan.tasks.filter(t=>t.state==='integrated').length+' / '+plan.tasks.length+' 项已集成':''
+ const plan=d?.plan,progress=plan?.tasks?plan.tasks.filter(t=>t.state==='integrated').length+' / '+plan.tasks.filter(t=>t.state!=='replaced').length+' 项已集成':''
  const quota=quotaNotice(plan)
  const notices=d?alerts(d):[]
  const feed=[...(d?.events??[])].reverse().slice(0,6)
