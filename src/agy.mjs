@@ -29,7 +29,10 @@ export function agyResult({out,stderr,err,log}){
    throw error
  }
  if(/soft-denying tool confirmation/i.test(diagnostic))throw Error('agy 非交互模式无法确认工具权限，请检查 agy 权限设置')
- if(/RESOURCE_EXHAUSTED|quota exceeded|too many requests/i.test(diagnostic))throw Error('agy 服务限流或额度不足，请稍后重试')
+ const quotaDiag=/RESOURCE_EXHAUSTED|quota exceeded|too many requests/i.test(diagnostic)?diagnostic:err&&out?diagnostic+'\n'+out:''
+ if(quotaDiag&&/RESOURCE_EXHAUSTED|quota exceeded|too many requests/i.test(quotaDiag)){
+   throw Object.assign(Error('agy 服务限流或额度不足，请稍后重试'),{code:'QUOTA',provider:'agy',model:null,diagnostic:quotaDiag.slice(-4000)})
+ }
  if(/UNAUTHENTICATED|login required|not logged in/i.test(diagnostic))throw Error('agy 登录失效，请检查 agy login')
  if(err)throw Error('agy 调用失败，请检查本机登录、模型和权限')
  throw Error('agy 未返回最终回复，请检查工具权限或登录状态后点击继续')
