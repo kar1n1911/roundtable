@@ -44,7 +44,8 @@ async function check(){
        {id:3,title:'等我复核的任务',state:'review',owner:'成员1',result:'已完成，测试通过'}
      ]
      let edits=[{id:'e1',who:'成员2',path:'src/a.txt',before:'旧内容\n'.repeat(40),after:'新内容'}]
-     const spec={repo:'/tmp/demo',base:'abc1234567890',command:['node','--test'],people:[{who:'成员0',runtime:'claude',model:'opus',role:'architect',effort:'auto'},{who:'成员1',runtime:'codex',model:'',role:'engineer',effort:'auto'}],plan:{goal:'实现登录',constraints:'',coordinator:'',tasks:[{id:'T1',title:'写接口',owner:'成员1',inputs:[],files:['src/a.js'],deps:[],acceptance:'测试通过'}]}}
+     const spec={repo:'/tmp/demo',base:'abc1234567890',command:['node','--test'],people:[{who:'成员0',runtime:'claude',model:'opus',role:'architect',effort:'auto'},{who:'成员1',runtime:'codex',model:'',role:'engineer',effort:'auto'}],plan:{goal:'实现登录',constraints:'',coordinator:'',tasks:[{id:'T1',title:'写接口',owner:'成员1',inputs:[],files:['src/a.js'],deps:[],acceptance:'测试通过'},{id:'T2',title:'补校验',owner:'成员1',inputs:['src/a.js'],files:['src/b.js'],deps:['T1'],acceptance:'门禁通过'}]}}
+     const feedback=Array.from({length:18},(_,i)=>'门禁失败第 '+(i+1)+' 行：expected 200 got 500').join('\n')
      window.plan={version:1,status:'draft',hash:'h1',spec}
      window.calls=[]
      const store={}
@@ -72,8 +73,8 @@ async function check(){
        if(input.action==='pause'||input.action==='resume'){const p=peers.find(p=>p.who===input.member);p.paused=input.action==='pause'}
        if(input.action==='detach')peers.splice(peers.findIndex(p=>p.who===input.member),1)
        if(input.action==='service-stop')online=false
-       if(input.action==='plan-approve')window.plan={...window.plan,status:'running',tasks:[{...spec.plan.tasks[0],state:'working',worker:'成员1'}]}
-       if(input.action==='plan-stop')window.plan={...window.plan,status:'cancelled'}
+       if(input.action==='plan-approve')window.plan={...window.plan,status:'running',tasks:[{...spec.plan.tasks[0],state:'approved',worker:'成员0',feedback:'首轮审查意见\n已通过不显示'},{...spec.plan.tasks[1],state:'working',worker:'成员1',feedback:'首轮门禁未通过\n第二轮修复中'}]}
+       if(input.action==='plan-stop')window.plan={...window.plan,status:'cancelled',tasks:[{...spec.plan.tasks[0],state:'integrated',worker:'成员0',commit:'abc123456789',feedback:'首轮门禁失败\n已集成不显示'},{...spec.plan.tasks[1],state:'blocked',worker:'成员1',error:'agy 超时',feedback}]}
        if(input.action==='plan-draft'||input.action==='plan-generate')window.plan={version:window.plan.version+1,status:'draft',hash:'h2',spec}
        return {room:'test',project,permission,edits,projectRead:true,peers,study,online,tasks,events:[],plan:window.plan}
      }}}
@@ -228,9 +229,41 @@ async function check(){
    await page.getByRole('button',{name:'批准并执行 v1'}).click()
    assert.deepEqual(await last(),{room:'test',action:'plan-approve',member:'',op:'read',body:'',version:1,hash:'h1',repo:'/tmp/demo',test:'node',json:'',goal:''})
    await page.getByText('实现中 · 成员1').waitFor()
+   assert.equal(await page.locator('.plan-task',{hasText:'T1 · 写接口'}).locator('details').count(),0)
+   assert.equal(await page.locator('.plan-task',{hasText:'T2 · 补校验'}).locator('summary').textContent(),'最近反馈')
    await page.getByRole('button',{name:'停止执行'}).click()
    await page.locator('.confirm').getByRole('button',{name:'确认',exact:true}).click()
    assert.equal((await last()).action,'plan-stop')
+   await page.locator('.plan-task',{hasText:'T1 · 写接口'}).getByText('已集成').waitFor()
+   assert.equal(await page.locator('.plan-task',{hasText:'T1 · 写接口'}).locator('details').count(),0)
+   const fb=page.locator('.plan-task',{hasText:'T2 · 补校验'}).locator('details')
+   assert.equal(await fb.locator('summary').textContent(),'最近反馈')
+   assert.equal(await fb.evaluate(e=>e.open),false)
+   await fb.locator('summary').click()
+   assert.equal(await fb.evaluate(e=>e.open),true)
+   const fbPre=fb.locator('pre')
+   await fbPre.waitFor({state:'visible'})
+   const fbText=await fbPre.textContent()
+   assert.ok(fbText.includes('门禁失败第 1 行：expected 200 got 500\n门禁失败第 2 行：expected 200 got 500'))
+   const fbMetrics=await fbPre.evaluate(el=>{
+     const sc=document.querySelector('.scroll'),before=sc.scrollTop
+     el.scrollTop=40
+     const cs=getComputedStyle(el),root=document.documentElement
+     return {
+       whiteSpace:cs.whiteSpace,
+       overflowY:cs.overflowY,
+       scrollable:el.scrollHeight>el.clientHeight,
+       scrollTop:el.scrollTop,
+       outerUnchanged:sc.scrollTop===before,
+       pageOverflow:root.scrollHeight-innerHeight||root.scrollWidth-innerWidth||scrollY
+     }
+   })
+   assert.equal(fbMetrics.whiteSpace,'pre-wrap')
+   assert.equal(fbMetrics.overflowY,'auto')
+   assert.equal(fbMetrics.scrollable,true)
+   assert.ok(fbMetrics.scrollTop>0)
+   assert.equal(fbMetrics.outerUnchanged,true)
+   assert.equal(fbMetrics.pageOverflow,0)
    await page.getByRole('button',{name:'修订计划'}).click()
    assert.match(await page.inputValue('#plan-json'),/"goal": "实现登录"/)
    await page.locator('#plan-json').fill(JSON.stringify({...JSON.parse(await page.inputValue('#plan-json')),constraints:'不改接口'}))
