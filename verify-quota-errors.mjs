@@ -5,7 +5,7 @@ import {delimiter,dirname,join} from 'node:path'
 import test from 'node:test'
 import {agyResult} from './src/agy.mjs'
 import {connection} from './src/oauth.mjs'
-import {researchCall} from './src/runtime.mjs'
+import {cliFailure,researchCall} from './src/runtime.mjs'
 import {fakeCli,removeTree} from './tests/fixtures.mjs'
 
 async function withFakePath(fn){
@@ -21,7 +21,7 @@ async function withFakePath(fn){
  }
 }
 
-test('claude quota error carries QUOTA tag, provider, model and 4000-char tail diagnostic',async()=>{
+test('claude quota error carries QUOTA tag, provider, model and 4000-byte tail diagnostic',async()=>{
  await withFakePath(async dir=>{
    fakeCli(dir,'claude',`
      process.stderr.write('HEAD_'+'x'.repeat(4200)+'\\nClaude AI usage limit reached · resets 5pm\\n')
@@ -35,13 +35,41 @@ test('claude quota error carries QUOTA tag, provider, model and 4000-char tail d
        assert.equal(err.model,'claude-sonnet-4-6')
        assert.equal(err.message,'claude 额度耗尽或限流')
        assert.ok(err.message.includes('额度'))
-       assert.equal(err.diagnostic.length,4000)
+       assert.equal(Buffer.byteLength(err.diagnostic),4000)
        assert.ok(!err.diagnostic.includes('HEAD_'))
        assert.ok(err.diagnostic.includes('Claude AI usage limit reached · resets 5pm'))
        return true
      }
    )
  })
+})
+
+test('Codex ignores echoed prompts and code but recognizes a final usage limit on either stream',async()=>{
+ await withFakePath(async dir=>{
+   const call=(stderr,stdout='')=>{
+     fakeCli(dir,'codex',`process.stderr.write(${JSON.stringify(stderr)});process.stdout.write(${JSON.stringify(stdout)});process.exitCode=1`)
+     return researchCall({runtime:'codex'},'sys','hello')
+   }
+   const echo='src/quota.mjs 429 rate limit\n'+'output\n'.repeat(40)
+   for(const stderr of [echo+'login failed','src/quota.mjs\nconst n=429\ninvalid model','quota\nsandbox denied']){
+     await assert.rejects(call(stderr),e=>!e.code&&e.message.includes('调用失败'))
+   }
+   await assert.rejects(call(echo+'usage limit','文'.repeat(2000)),e=>
+     e.code==='QUOTA'&&!e.diagnostic.includes('rate limit')&&e.diagnostic.includes('usage limit')&&
+     e.diagnostic.endsWith('文')&&!e.diagnostic.includes('�')&&Buffer.byteLength(e.diagnostic)<=8000)
+   await assert.rejects(call('error',echo+'usage limit'),e=>e.code==='QUOTA'&&!e.diagnostic.includes('rate limit'))
+ })
+})
+
+test('CLI quota context and combined UTF-8 diagnostic budget',()=>{
+ for(const msg of ['insufficient_quota','quota exceeded','quota exhausted','exceeded your current quota','HTTP 429','status 429','429 Too Many Requests','Too Many Requests','RESOURCE_EXHAUSTED','rate limit']){
+   assert.equal(cliFailure('codex','error',msg).code,'QUOTA',msg)
+ }
+ const err=cliFailure('codex','文'.repeat(3000)+' usage limit','文'.repeat(3000))
+ assert.equal(err.code,'QUOTA')
+ assert.ok(Buffer.byteLength(err.diagnostic)<=8000)
+ assert.ok(!err.diagnostic.includes('�'))
+ assert.ok(err.diagnostic.includes('usage limit\n文'))
 })
 
 test('codex quota error combines stderr and stdout and supports nullable model',async()=>{
@@ -250,6 +278,34 @@ test('CLI and agy timeout errors carry code TIMEOUT while preserving original me
    ()=>agyResult({out:'',stderr:'',err:Object.assign(Error('maxBuffer'),{code:'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'}),log:''}),
    err=>err.code===undefined&&err.message==='agy 超时或输出过大，请缩小任务范围'
  )
+})
+
+test('OAuth stream quota codes preserve event diagnostics and other errors stay generic',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'rt-quota-stream-'))
+ try{
+   writeFileSync(join(dir,'session.json'),JSON.stringify({refresh_token:'fake',access_token:'fake',expires:Date.now()+3600000}))
+   const send=event=>connection(dir,async()=>new Response('data: '+JSON.stringify(event)+'\n\n')).respond('gpt-5','sys','hello')
+   for(const event of [
+     {type:'error',error:{code:'rate_limit_exceeded'}},
+     {type:'response.failed',response:{error:{code:'insufficient_quota'}}},
+     {type:'error',error:{code:'usage_limit',resets_in_seconds:90}},
+     {type:'response.failed',response:{error:{code:'usage_limit_reached',message:'文'.repeat(2000)}}}
+   ]){
+     await assert.rejects(send(event),e=>{
+       assert.equal(e.code,'QUOTA')
+       assert.equal(e.provider,'chatgpt')
+       assert.equal(e.model,'gpt-5')
+       const json=JSON.stringify(event)
+       assert.ok(json.startsWith(e.diagnostic))
+       assert.ok(Buffer.byteLength(e.diagnostic)<=4000)
+       assert.ok(Buffer.byteLength(e.diagnostic)>=Math.min(3997,Buffer.byteLength(json)))
+       return true
+     })
+   }
+   for(const type of ['error','response.failed','response.incomplete']){
+     await assert.rejects(send({type,error:{code:'invalid_model'}}),e=>!e.code&&e.message==='ChatGPT 推理失败')
+   }
+ }finally{await removeTree(dir)}
 })
 
 test('oauth 429 throws QUOTA with retry-after and 2000-char body; other HTTP statuses stay unchanged',async()=>{

@@ -74,26 +74,80 @@ function parseClock(hStr,mStr,sStr,ampmRaw){
  return {h,m,s}
 }
 
-function nextLocalTime(now,{h,m,s}){
- const d=new Date(now)
- d.setHours(h,m,s,0)
- if(d.getTime()<=now){
-   d.setDate(d.getDate()+1)
-   d.setHours(h,m,s,0)
+const DAY=86400000
+const months='jan feb mar apr may jun jul aug sep oct nov dec'.split(' ')
+const datePattern='(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?\\s+\\d{1,2}\\b(?:,?\\s+\\d{4}\\b)?'
+const beforeDate=new RegExp('^(?:on\\s+)?('+datePattern+')(?:,\\s*|\\s+)(?:at\\s+)?','i')
+const afterDate=new RegExp('^\\s+on\\s+('+datePattern+')','i')
+const clockPattern=/^(\d{1,2})(?::(\d{2})(?::(\d{2}))?)?(?:\s*([ap]\.?m\.?))?(?!\w|:)/i
+const zonePattern='(?:(?:UTC|GMT)(?:[+-]\\d{1,2}(?::?\\d{2})?)?|[a-z_]+(?:/[a-z0-9_+-]+)+)'
+// A CLI can wrap the retry phrase. Only the zone must stay on the same line.
+const zoneSuffix=new RegExp('^[ \\t]*(?:\\(('+zonePattern+')\\)|('+zonePattern+')(?![\\w/+-]))','i')
+
+// Encode wall-clock fields on a UTC calendar for host-independent date arithmetic.
+function wallClock(zone){
+ const fixed=/^(?:UTC|GMT)(?:([+-])(\d{1,2})(?::?(\d{2}))?)?$/i.exec(zone)
+ if(fixed){
+   const hours=Number(fixed[2]??0),minutes=Number(fixed[3]??0)
+   if(hours>23||minutes>59)return null
+   const offset=(fixed[1]==='-'?-1:1)*(hours*60+minutes)*60000
+   return at=>at+offset
  }
- return d.getTime()
+ let fmt
+ try{
+   fmt=new Intl.DateTimeFormat('en-US',{timeZone:zone,year:'numeric',month:'numeric',day:'numeric',
+     hour:'numeric',minute:'numeric',second:'numeric',hourCycle:'h23'})
+ }catch{return null}
+ return at=>{
+   const fields={}
+   for(const {type,value} of fmt.formatToParts(at))fields[type]=Number(value)
+   return Date.UTC(fields.year,fields.month-1,fields.day,fields.hour,fields.minute,fields.second)
+ }
 }
 
-function matchClock(re,text,now){
- for(const m of text.matchAll(re)){
-   const clock=parseClock(m[1],m[2],m[3],m[4])
-   if(clock)return nextLocalTime(now,clock)
+function resetInstant(now,{h,m,s},date,zone){
+ const wall=wallClock(zone)
+ if(!wall)return null
+ const today=new Date(wall(now))
+ const year=today.getUTCFullYear()
+ const month=date?months.indexOf(date.slice(0,3).toLowerCase()):today.getUTCMonth()
+ const [day,explicitYear]=date?date.match(/\d+/g).map(Number):[today.getUTCDate()]
+ // Check yesterday for grace across midnight. A month/day can need eight
+ // more years to reach Feb 29 across a non-leap century.
+ const last=explicitYear!==undefined?0:date?8:2
+ for(let i=date?0:-1;i<=last;i++){
+   const target=Date.UTC(explicitYear??(year+(date?i:0)),month,day+(date?0:i),h,m,s)
+   if(date&&new Date(target).getUTCMonth()!==month)continue
+   // Sample offsets on both sides of a transition and verify the round trip.
+   // Folds give two instants. Gaps give none, so advance the calendar.
+   const offsets=new Set([target-DAY,target,target+DAY].map(at=>wall(at)-at))
+   const valid=Array.from(offsets,offset=>target-offset).filter(at=>wall(at)===target).sort((a,b)=>a-b)
+   const next=valid.find(at=>at>=now)
+   if(next!==undefined&&(date||valid.length>1||next>now))return next
+   if(!date&&valid.length&&now-valid.at(-1)<=600000)return now+60000
  }
  return null
 }
 
-const CLAUDE_CLOCK_RE=/\bresets?(?:\s+at)?\s+(\d{1,2})(?::(\d{2})(?::(\d{2}))?)?(?:\s*(a\.?m\.?|p\.?m\.?))?(?!\w|:)/gi
-const CODEX_CLOCK_RE=/\b(?:try\s+again\s+at|resets?(?:\s+at)?)\s+(\d{1,2})(?::(\d{2})(?::(\d{2}))?)?(?:\s*(a\.?m\.?|p\.?m\.?))?(?!\w|:)/gi
+function matchClock(text,now){
+ for(const verb of text.matchAll(/\b(?:try\s+again\s+at|resets?(?:\s+at|:)?)\s+/gi)){
+   let rest=text.slice(verb.index+verb[0].length)
+   const before=beforeDate.exec(rest)
+   if(before)rest=rest.slice(before[0].length)
+   const time=clockPattern.exec(rest)
+   if(!time)continue
+   const clock=parseClock(...time.slice(1))
+   if(!clock)continue
+   rest=rest.slice(time[0].length)
+   let zone=zoneSuffix.exec(rest)
+   if(zone)rest=rest.slice(zone[0].length)
+   const after=!before&&afterDate.exec(rest)
+   if(after&&!zone&&!/[\r\n]/.test(after[0]))zone=zoneSuffix.exec(rest.slice(after[0].length))
+   const at=resetInstant(now,clock,before?.[1]||after?.[1],zone?.[1]??zone?.[2])
+   if(at!==null)return at
+ }
+ return null
+}
 
 function parseClaude(text,now){
  const pipe=/\|\s*(\d{9,11})(?!\d)/.exec(text)
@@ -101,14 +155,11 @@ function parseClaude(text,now){
    const sec=Number(pipe[1])
    if(Number.isFinite(sec)&&sec>0)return {at:sec*1000,window:detectWindow(text),source:'message'}
  }
- const at=matchClock(CLAUDE_CLOCK_RE,text,now)
- return at===null?null:{at,window:detectWindow(text),source:'message'}
+ return parseRetryMessage(text,now)
 }
 
 const VERB_DUR='\\d+(?:\\.\\d+)?\\s*(?:days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|[dhms])\\b'
-const VERB_IN_RE=new RegExp('\\b(?:try\\s+again|resets?|retry)\\s+in\\s+(?:about\\s+|~\\s*)?('+VERB_DUR+'(?:(?:\\s*(?:,|and)\\s*|\\s+)'+VERB_DUR+')*)','i')
-const WORD_DUR='\\d+(?:\\.\\d+)?\\s*(?:days?|hours?|hrs?|minutes?|mins?|seconds?|secs?)\\b'
-const BARE_IN_RE=new RegExp('\\bin\\s+(?:about\\s+|~\\s*)?('+WORD_DUR+'(?:(?:\\s*(?:,|and)\\s*|\\s+)'+WORD_DUR+')*)','i')
+const VERB_IN_RE=new RegExp('\\b(?:try\\s+again|resets?|retry|quota[ \\t]+(?:exhausted|exceeded),?[ \\t]+available)\\s+in\\s+(?:about\\s+|~\\s*)?('+VERB_DUR+'(?:(?:\\s*(?:,|and)\\s*|\\s+)'+VERB_DUR+')*)','i')
 const UNIT_RE=/(\d+(?:\.\d+)?)\s*(days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|[dhms])\b/gi
 
 function parseDurationMs(chunk){
@@ -122,20 +173,14 @@ function parseDurationMs(chunk){
  return count>0&&ms>0?ms:0
 }
 
-function parseCodex(text,now){
+function parseRetryMessage(text,now){
  const verb=VERB_IN_RE.exec(text)
  if(verb){
    const ms=parseDurationMs(verb[1])
    if(ms>0)return {at:Math.round(now+ms),window:detectWindow(text),source:'message'}
  }
- const clockAt=matchClock(CODEX_CLOCK_RE,text,now)
- if(clockAt!==null)return {at:clockAt,window:detectWindow(text),source:'message'}
- const bare=BARE_IN_RE.exec(text)
- if(bare){
-   const ms=parseDurationMs(bare[1])
-   if(ms>0)return {at:Math.round(now+ms),window:detectWindow(text),source:'message'}
- }
- return null
+ const at=matchClock(text,now)
+ return at===null?null:{at,window:detectWindow(text),source:'message'}
 }
 
 function findField(obj,key){
@@ -170,6 +215,11 @@ function parseChatgpt(text,now){
    const sec=Number(m[1])
    if(Number.isFinite(sec)&&sec>0)return {at:Math.round(now+sec*1000),window:detectWindow(text),source:'retry-after'}
  }
+ const header=/\bretry-after[ \t]*:[ \t]*([a-z]{3}, \d{2} [a-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT)\b/i.exec(text)
+ if(header){
+   const at=Date.parse(header[1])
+   if(Number.isFinite(at))return {at,window:detectWindow(text),source:'retry-after'}
+ }
  const sec=extractResetsInSeconds(text)
  return sec===null?null:{at:Math.round(now+sec*1000),window:detectWindow(text),source:'message'}
 }
@@ -186,18 +236,10 @@ export async function quotaResetAt(e,opts={}){
      const text=Buffer.isBuffer(raw)?raw.toString('utf8'):raw
      return parseAgyUsage(text,e.model)
    }
-   const parser=provider==='claude'?parseClaude:provider==='codex'?parseCodex:provider==='chatgpt'?parseChatgpt:null
+   const parser=provider==='claude'?parseClaude:provider==='codex'?parseRetryMessage:provider==='chatgpt'?parseChatgpt:null
    if(!parser)return makeNone()
-   const texts=[e.diagnostic,e.message].filter(s=>typeof s==='string'&&s)
-   const combined=texts.join('\n')
-   for(const text of texts){
-     const res=parser(text,baseNow)
-     if(res){
-       if(res.window==='unknown')res.window=detectWindow(combined)
-       return res
-     }
-   }
-   return makeNone()
+   const text=typeof e.diagnostic==='string'&&e.diagnostic?e.diagnostic:e.message
+   return typeof text==='string'?parser(text,baseNow)??makeNone():makeNone()
  }catch{
    return makeNone()
  }
