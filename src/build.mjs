@@ -301,9 +301,7 @@ function isTransient(e,signal){
   if(isQuotaError(e))return true
   return transientRe.test([e.message??e,e.code,e.cause?.message,e.cause?.code].filter(Boolean).join(' '))
 }
-export async function build(run,save,signal,ask=dispatch,options={}){
- if(ask&&typeof ask==='object'){options=ask;ask=options.ask??dispatch}
- const delays=Array.isArray(options?.retryDelays)?options.retryDelays.slice(0,2):[60000,180000]
+export function quotaWaiter(run,update,signal,options={}){
  const maxQuotaWait=Number.isFinite(options?.maxQuotaWait)?Number(options.maxQuotaWait):defaultMaxQuotaWait
  const sleepFn=typeof options?.sleep==='function'?options.sleep:sleep
  const resetAtFn=typeof options?.quotaResetAt==='function'?options.quotaResetAt:quotaResetAt
@@ -317,6 +315,82 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    for(let i=activeQuotaWaits.length-1;i>=0;i--)if(pred(activeQuotaWaits[i]))return activeQuotaWaits[i]
    return null
  }
+ const waitForReset=async(e,t,quotaWaits=0)=>{
+   const now=nowFn()
+   const info=await resetAtFn(e,options?.usage!==undefined?{now,usage:options.usage}:{now})
+   signal.throwIfAborted()
+   if(info&&Number.isFinite(info.at)){
+     const untilReset=info.at-now
+     if(untilReset>maxQuotaWait){
+       throw Object.assign(Error('额度耗尽，约 '+fmtDateClock(info.at)+' 重置，超过自动等待上限，届时可在计划页继续'),{transient:false,quota:true})
+     }
+     const wait=untilReset+60000
+     if(wait>0){
+       if(quotaWaits>=maxQuotaWaitsPerCall)throw e
+       const untilMs=now+wait
+       const quota={until:new Date(untilMs).toISOString(),window:info.window||'unknown',source:info.source||''}
+       const note='额度耗尽，约 '+fmtQuotaTime(untilMs,now)+' 自动继续'
+       const runQuota={...quota,task:t?.id||''}
+       const entry={quota,runQuota,note,t:t||null}
+       activeQuotaWaits.push(entry)
+       if(t){t.quota=quota;t.error=note}else run.error=note
+       run.quota=runQuota
+       try{
+         update()
+         await waitWithSignal(sleepFn,wait,signal)
+       }finally{
+         const idx=activeQuotaWaits.lastIndexOf(entry)
+         if(idx!==-1)activeQuotaWaits.splice(idx,1)
+         if(t){
+           const prevTask=lastQuotaWait(x=>x.t===t)
+           if(prevTask){t.quota=prevTask.quota;t.error=prevTask.note}
+           else{delete t.quota;delete t.error}
+         }else{
+           const prevRun=lastQuotaWait(x=>!x.t)
+           if(prevRun)run.error=prevRun.note
+           else delete run.error
+         }
+         if(activeQuotaWaits.length)run.quota=activeQuotaWaits[activeQuotaWaits.length-1].runQuota
+         else delete run.quota
+       }
+       signal.throwIfAborted()
+       update()
+       return true
+     }
+   }
+   return false
+ }
+ return {waitForReset,lastQuotaWait,sleepFn}
+}
+
+function company({runtime,model}){
+ if(runtime==='codex'||runtime==='oauth')return 'openai'
+ if(runtime==='claude')return 'anthropic'
+ if(runtime!=='agy')return runtime
+ const id=(model||'').trim().toLowerCase()
+ if(!id||id.startsWith('gemini'))return 'google'
+ if(id.startsWith('claude-'))return 'anthropic'
+ if(id.startsWith('gpt-'))return 'openai'
+ return runtime
+}
+export function pickReviewer(people,worker){
+ const index=people.findIndex(p=>p.who===worker)
+ check(index>=0,'执行人未启用')
+ const own=company(people[index])
+ const others=people.filter(p=>p.who!==worker)
+ check(others.length,'需要另一位成员复核')
+ const external=others.filter(p=>company(p)!==own)
+ for(const role of ['auditor','skeptic','architect']){
+   const candidate=external.find(p=>p.role===role)
+   if(candidate)return candidate.who
+ }
+ const next=people.slice(index+1).find(p=>p.who!==worker)??others[0]
+ return (others.find(p=>p.role==='auditor')??others.find(p=>p.role==='skeptic')??next).who
+}
+
+export async function build(run,save,signal,ask=dispatch,options={}){
+ if(ask&&typeof ask==='object'){options=ask;ask=options.ask??dispatch}
+ const delays=Array.isArray(options?.retryDelays)?options.retryDelays.slice(0,2):[60000,180000]
  const {spec,dir}=run
  const {repo,base,people,plan,command}=spec
  const integrated=join(dir,'integration')
@@ -330,6 +404,7 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    }
    save(run)
  }
+ const {waitForReset,lastQuotaWait,sleepFn}=quotaWaiter(run,update,signal,options)
  const queues=new Map()
  const call=async(who,op,hint,input,tree,edit)=>{
    signal.throwIfAborted()
@@ -358,48 +433,10 @@ export async function build(run,save,signal,ask=dispatch,options={}){
        }
        try{return await invoke(payload)}catch(e){
          if(!signal?.aborted&&isQuotaError(e)){
-           const now=nowFn()
-           const info=await resetAtFn(e,options?.usage!==undefined?{now,usage:options.usage}:{now})
-           signal.throwIfAborted()
-           if(info&&Number.isFinite(info.at)){
-             const wait=info.at-now+60000
-             if(wait>maxQuotaWait){
-               throw Object.assign(Error('额度耗尽，约 '+fmtDateClock(info.at)+' 重置，超过自动等待上限，届时可在计划页继续'),{transient:false,quota:true})
-             }
-             if(wait>0){
-               if(quotaWaits>=maxQuotaWaitsPerCall)throw e
-               quotaWaits++
-               const untilMs=now+wait
-               const quota={until:new Date(untilMs).toISOString(),window:info.window||'unknown',source:info.source||''}
-               const note='额度耗尽，约 '+fmtQuotaTime(untilMs,now)+' 自动继续'
-               const runQuota={...quota,task:t?.id||''}
-               const entry={quota,runQuota,note,t:t||null}
-               activeQuotaWaits.push(entry)
-               if(t){t.quota=quota;t.error=note}else run.error=note
-               run.quota=runQuota
-               try{
-                 update()
-                 await waitWithSignal(sleepFn,wait,signal)
-               }finally{
-                 const idx=activeQuotaWaits.lastIndexOf(entry)
-                 if(idx!==-1)activeQuotaWaits.splice(idx,1)
-                 if(t){
-                   const prevTask=lastQuotaWait(x=>x.t===t)
-                   if(prevTask){t.quota=prevTask.quota;t.error=prevTask.note}
-                   else{delete t.quota;delete t.error}
-                 }else{
-                   const prevRun=lastQuotaWait(x=>!x.t)
-                   if(prevRun)run.error=prevRun.note
-                   else delete run.error
-                 }
-                 if(activeQuotaWaits.length)run.quota=activeQuotaWaits[activeQuotaWaits.length-1].runQuota
-                 else delete run.quota
-               }
-               signal.throwIfAborted()
-               update()
-               interrupted=true
-               continue
-             }
+           if(await waitForReset(e,t,quotaWaits)){
+             quotaWaits++
+             interrupted=true
+             continue
            }
          }
          if(!signal?.aborted&&e?.code==='TIMEOUT'){
@@ -476,9 +513,7 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    wave++;update()
    const head=await git(integrated,'rev-parse','HEAD')
    async function implement(t){
-     const others=people.filter(p=>p.who!==t.worker)
-     const independent=others.find(p=>p.role==='auditor')??(people.some(p=>p.role==='auditor')?others.find(p=>p.role==='skeptic'):null)
-     t.reviewer=(independent??people[(people.findIndex(x=>x.who===t.worker)+1)%people.length]).who
+     t.reviewer=pickReviewer(people,t.worker)
      const task=specTask(t)
      const native=nativeCLI(people.find(p=>p.who===t.worker))
      async function interact(who,op,hint,input,tree,edit){
