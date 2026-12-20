@@ -307,7 +307,8 @@ try{
         {write:{'feature.mjs':good}}
       ]},
       onSave:(x,controller)=>{
-        if(!safety)safety=setTimeout(()=>controller.abort(),2000)
+        // Only a guard against hanging; Windows needs more than 2 s to reach the first call. The real check is the < 1 s abort below.
+        if(!safety)safety=setTimeout(()=>controller.abort(),15000)
         if(!waitStartedAt&&x.tasks?.[0]?.error==='限流或网络中断，60 秒后重试（第 1 次）'){
           waitStartedAt=Date.now()
           setTimeout(()=>{abortedAt=Date.now();controller.abort()},20)
