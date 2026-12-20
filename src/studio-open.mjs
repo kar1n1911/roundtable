@@ -6,7 +6,7 @@ import {root} from './bus.mjs'
 import {act} from './core.mjs'
 import {dataDir} from './data-dir.mjs'
 import {USER} from './identity.mjs'
-import {resolveCommand,searchPath,withEnv} from './platform.mjs'
+import {isRoot,resolveCommand,searchPath,withEnv} from './platform.mjs'
 import {projectRoomId,registerProject} from './projects.mjs'
 
 export {projectRoomId}
@@ -131,6 +131,7 @@ export async function openStudio({
  let real
  try{
    real=io.realpathSync(ws.path)
+   if(isRoot(real))return runFallback()
    if(!io.statSync(real).isDirectory())return runFallback()
  }catch{
    return runFallback()

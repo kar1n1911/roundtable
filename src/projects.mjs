@@ -16,6 +16,7 @@ export function projectRoomId(realPath){
  return 'proj_'+createHash('sha256').update(realPath).digest('hex').slice(0,24)
 }
 export function registerProject(db,realPath){
+ if(isRoot(realPath))return null
  const id=projectRoomId(realPath)
  if(db.get?.('project/'+id)?.path!==realPath)db.set?.('project/'+id,{path:realPath})
  const prev=db.get?.('recent-projects')
