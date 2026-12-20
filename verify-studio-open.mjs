@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import {execFile} from 'node:child_process'
 import {existsSync,mkdtempSync,mkdirSync,readFileSync,realpathSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join,resolve} from 'node:path'
+import {join,posix,resolve,win32} from 'node:path'
 import {test} from 'node:test'
 import {fileURLToPath} from 'node:url'
 import {promisify} from 'node:util'
 import {act} from './src/core.mjs'
 import {USER} from './src/identity.mjs'
 import {resolveCommand,searchPath,withEnv} from './src/platform.mjs'
+import {registerProject} from './src/projects.mjs'
 import {
  ENTRY_REL_PATH,
  openFallbackStudio,
@@ -55,6 +56,37 @@ function makeHost({workspaceId,workspaces=[],onOpen}={}){
      throw Error('unexpected host call: '+method)
    }
  }
+}
+
+// Exercise the native path rules on each CI runner, without touching a real root.
+const paths=process.platform==='win32'?win32:posix
+const driveRoot=paths===win32?'C:\\':'/'
+for(const workspace of [driveRoot,driveRoot+paths.sep,paths.join(driveRoot,'root-alias')]){
+ test('root workspace falls back without registration or entry preparation: '+workspace,async()=>{
+   const host=makeHost({workspaceId:'local',workspaces:[{id:'local',path:workspace}]})
+   let checks=0,writes=0,fallbacks=0
+   const db={get:()=>null,set:()=>{writes++}}
+   const orcaDir=paths.join(workspace,'.orca')
+   const fs={
+     realpathSync:()=>driveRoot,
+     statSync:()=>({isDirectory:()=>true}),
+     lstatSync:file=>{
+       if(file===orcaDir)checks++
+       return {isDirectory:()=>true,isFile:()=>true}
+     }
+   }
+   const registered=registerProject(db,driveRoot)
+   const room=await openStudio({
+     host,db,fs,room:'lounge_1',fallback:()=>{fallbacks++},
+     git:async()=>({code:1,stdout:''})
+   })
+   assert.equal(checks,0)
+   assert.equal(registered,null)
+   assert.equal(writes,0)
+   assert.equal(host.opened.length,0)
+   assert.equal(fallbacks,1)
+   assert.equal(room,'lounge_1')
+ })
 }
 
 test('focused local workspace creates .orca/roundtable.roundtable and .orca/.gitignore with clean git status',async()=>{
