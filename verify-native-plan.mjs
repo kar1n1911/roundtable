@@ -242,7 +242,7 @@ try{
   assert.ok(!agyFlags(agyReview.argv).some(a=>a.includes('accept-edits')))
   assert.deepEqual(JSON.parse(agyReview.argv[agyReview.argv.indexOf('--settings')+1]),{toolPermission:'proceed-in-sandbox',allowNonWorkspaceAccess:false})
   assert.equal(effectiveMode(r.repo,'scratch'),'read')
-  assert.equal(cliTimeout(r.repo,'scratch',{}),150000)
+  assert.equal(cliTimeout(r.repo,'scratch',{}),600000)
   const say=await execute({who:'agy',role:'reviewer',model:'',runtime:'agy',room:'discuss'},{events:[],tasks:[],access:{root:r.repo,mode:'read'}},new AbortController().signal)
   assert.equal(say.op,'say')
   const discuss=calls().at(-1)
