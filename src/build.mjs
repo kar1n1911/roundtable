@@ -11,6 +11,7 @@ import {randomUUID,createHash} from 'node:crypto'
 import {nativeCLI,researchCall,parseReply} from './runtime.mjs'
 import {chat} from './orca-chat.mjs'
 import {isWindows,reservedName,resolveCommand,samePath,searchPath,systemEnv} from './platform.mjs'
+import {isQuotaError,quotaResetAt} from './quota.mjs'
 const exec=promisify(execFile)
 const check=(x,msg)=>{if(!x)throw Error(msg)}
 const env={...systemEnv(),HOME:process.env.HOME??homedir(),PATH:searchPath(),LANG:'en_US.UTF-8',CI:'true',GIT_TERMINAL_PROMPT:'0',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null'}
@@ -260,14 +261,62 @@ function hasEdits(edit){
 }
 const resumeNote='上次调用中断，目录保留了已做的改动，请先核对再继续'
 const correctionNote=e=>'上一条回复不是合规 JSON：'+String(e?.message||'').slice(0,140)+'。目录中已有的改动会保留，请先核对现状，不要重复修改，只返回本阶段要求的那一个 JSON 对象'
+const defaultMaxQuotaWait=6*60*60*1000
+const maxQuotaWaitsPerCall=3
+const pad2=n=>String(n).padStart(2,'0')
+function fmtClock(ms){
+  const d=new Date(ms)
+  return pad2(d.getHours())+':'+pad2(d.getMinutes())
+}
+function fmtDateClock(ms){
+  const d=new Date(ms)
+  return (d.getMonth()+1)+'月'+d.getDate()+'日 '+fmtClock(ms)
+}
+function sameLocalDay(a,b){
+  const da=new Date(a),db=new Date(b)
+  return da.getFullYear()===db.getFullYear()&&da.getMonth()===db.getMonth()&&da.getDate()===db.getDate()
+}
+function fmtQuotaTime(ms,now){
+  return sameLocalDay(ms,now)?fmtClock(ms):fmtDateClock(ms)
+}
+async function waitWithSignal(fn,ms,signal){
+  signal?.throwIfAborted()
+  if(fn===sleep||!signal)return fn(ms,undefined,{signal})
+  let onAbort
+  const aborted=new Promise((_,reject)=>{
+    onAbort=()=>{
+      try{signal.throwIfAborted()}catch(err){reject(err)}
+    }
+    signal.addEventListener('abort',onAbort,{once:true})
+  })
+  try{
+    await Promise.race([Promise.resolve(fn(ms,undefined,{signal})),aborted])
+  }finally{
+    signal.removeEventListener('abort',onAbort)
+  }
+}
 const transientRe=/\b429\b|RESOURCE_EXHAUSTED|rate[\s_-]*limit|限流|额度|ECONNRESET|ETIMEDOUT|socket hang up|响应流中断/i
 function isTransient(e,signal){
-  if(!e||signal?.aborted||e.protocol||e.name==='AbortError')return false
+  if(!e||signal?.aborted||e.protocol||e.transient===false||e.name==='AbortError')return false
+  if(isQuotaError(e))return true
   return transientRe.test([e.message??e,e.code,e.cause?.message,e.cause?.code].filter(Boolean).join(' '))
 }
 export async function build(run,save,signal,ask=dispatch,options={}){
  if(ask&&typeof ask==='object'){options=ask;ask=options.ask??dispatch}
  const delays=Array.isArray(options?.retryDelays)?options.retryDelays.slice(0,2):[60000,180000]
+ const maxQuotaWait=Number.isFinite(options?.maxQuotaWait)?Number(options.maxQuotaWait):defaultMaxQuotaWait
+ const sleepFn=typeof options?.sleep==='function'?options.sleep:sleep
+ const resetAtFn=typeof options?.quotaResetAt==='function'?options.quotaResetAt:quotaResetAt
+ const nowFn=()=>{
+   const v=typeof options?.now==='function'?options.now():(options?.now??Date.now())
+   const n=v instanceof Date?v.getTime():Number(v)
+   return Number.isFinite(n)?n:Date.now()
+ }
+ const activeQuotaWaits=[]
+ const lastQuotaWait=pred=>{
+   for(let i=activeQuotaWaits.length-1;i>=0;i--)if(pred(activeQuotaWaits[i]))return activeQuotaWaits[i]
+   return null
+ }
  const {spec,dir}=run
  const {repo,base,people,plan,command}=spec
  const integrated=join(dir,'integration')
@@ -298,12 +347,71 @@ export async function build(run,save,signal,ask=dispatch,options={}){
      return withInputs(tree,payload.task,workspace=>ask(member,hint,payload,signal,workspace,op==='implement'?'workspace':'scratch'))
    }
    const result=(queues.get(who)??Promise.resolve()).then(async()=>{
-     let k=0,interrupted=false,corrected=false,correction=''
+     let k=0,quotaWaits=0,timeoutResumed=false,resumingTimeout=false,interrupted=false,corrected=false,correction=''
      for(;;){
        signal.throwIfAborted()
        const resumed=interrupted&&edit&&op==='implement'&&hasEdits(edit)
        const payload=resumed||correction?{...data,...(resumed?{resumeNote}:{}),...(correction?{correction}:{})}:data
+       if(resumingTimeout){
+         resumingTimeout=false
+         if(t){delete t.error;update()}
+       }
        try{return await invoke(payload)}catch(e){
+         if(!signal?.aborted&&isQuotaError(e)){
+           const now=nowFn()
+           const info=await resetAtFn(e,options?.usage!==undefined?{now,usage:options.usage}:{now})
+           signal.throwIfAborted()
+           if(info&&Number.isFinite(info.at)){
+             const wait=info.at-now+60000
+             if(wait>maxQuotaWait){
+               throw Object.assign(Error('额度耗尽，约 '+fmtDateClock(info.at)+' 重置，超过自动等待上限，届时可在计划页继续'),{transient:false,quota:true})
+             }
+             if(wait>0){
+               if(quotaWaits>=maxQuotaWaitsPerCall)throw e
+               quotaWaits++
+               const untilMs=now+wait
+               const quota={until:new Date(untilMs).toISOString(),window:info.window||'unknown',source:info.source||''}
+               const note='额度耗尽，约 '+fmtQuotaTime(untilMs,now)+' 自动继续'
+               const runQuota={...quota,task:t?.id||''}
+               const entry={quota,runQuota,note,t:t||null}
+               activeQuotaWaits.push(entry)
+               if(t){t.quota=quota;t.error=note}else run.error=note
+               run.quota=runQuota
+               try{
+                 update()
+                 await waitWithSignal(sleepFn,wait,signal)
+               }finally{
+                 const idx=activeQuotaWaits.lastIndexOf(entry)
+                 if(idx!==-1)activeQuotaWaits.splice(idx,1)
+                 if(t){
+                   const prevTask=lastQuotaWait(x=>x.t===t)
+                   if(prevTask){t.quota=prevTask.quota;t.error=prevTask.note}
+                   else{delete t.quota;delete t.error}
+                 }else{
+                   const prevRun=lastQuotaWait(x=>!x.t)
+                   if(prevRun)run.error=prevRun.note
+                   else delete run.error
+                 }
+                 if(activeQuotaWaits.length)run.quota=activeQuotaWaits[activeQuotaWaits.length-1].runQuota
+                 else delete run.quota
+               }
+               signal.throwIfAborted()
+               update()
+               interrupted=true
+               continue
+             }
+           }
+         }
+         if(!signal?.aborted&&e?.code==='TIMEOUT'){
+           if(!timeoutResumed&&op==='implement'&&edit&&hasEdits(edit)){
+             timeoutResumed=true
+             resumingTimeout=true
+             interrupted=true
+             if(t){t.error='调用超时，保留已做改动后继续';update()}
+             continue
+           }
+           throw e
+         }
          if(e?.protocol&&!signal?.aborted&&!corrected){
            corrected=true
            correction=correctionNote(e)
@@ -315,9 +423,14 @@ export async function build(run,save,signal,ask=dispatch,options={}){
          const note='限流或网络中断，'+Math.ceil(waitMs/1000)+' 秒后重试（第 '+k+' 次）'
          if(t)t.error=note;else run.error=note
          update()
-         await sleep(waitMs,undefined,{signal})
+         await waitWithSignal(sleepFn,waitMs,signal)
          signal.throwIfAborted()
-         if(t)delete t.error;else delete run.error
+         if(t)delete t.error
+         else{
+           const prevRun=lastQuotaWait(x=>!x.t)
+           if(prevRun)run.error=prevRun.note
+           else delete run.error
+         }
          update()
          interrupted=true
        }
@@ -444,7 +557,7 @@ export async function build(run,save,signal,ask=dispatch,options={}){
          t.state='approved';update();return
        }catch(e){
          signal.throwIfAborted()
-         if(run.proposals.some(p=>p.task===t.id)||t.state==='consulting')throw e
+         if(run.proposals.some(p=>p.task===t.id)||t.state==='consulting'||e?.transient===false||isQuotaError(e)||e?.code==='TIMEOUT')throw e
          feedback=e.message.slice(-1500)
          priorDiff=native?nativePriorDiff(diff):diff.slice(0,12000);t.feedback=feedback;update()
          if(i===2)throw e
