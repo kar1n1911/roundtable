@@ -55,8 +55,8 @@ import(${reader}).then(({docxText})=>console.log(JSON.stringify({op:'say',body:d
   assert.equal(cliTimeout(undefined,'scratch',none),150000)
   assert.equal(cliTimeout(undefined,'full',none),150000)
   assert.equal(cliTimeout(root,'scratch',none),600000)
-  assert.equal(cliTimeout(root,'workspace',none),600000)
-  assert.equal(cliTimeout(root,'full',none),600000)
+  assert.equal(cliTimeout(root,'workspace',none),1200000)
+  assert.equal(cliTimeout(root,'full',none),1200000)
   assert.equal(cliTimeout(root,'read',{[key]:'90000'}),90000)
   assert.equal(cliTimeout(root,'scratch',{[key]:'90000'}),90000)
   assert.equal(cliTimeout(undefined,'scratch',{[key]:'90000'}),90000)
@@ -67,7 +67,8 @@ import(${reader}).then(({docxText})=>console.log(JSON.stringify({op:'say',body:d
    assert.equal(cliTimeout(root,'read',{[key]:bad}),150000)
    assert.equal(cliTimeout(undefined,'scratch',{[key]:bad}),150000)
    assert.equal(cliTimeout(root,'scratch',{[key]:bad}),600000)
-   assert.equal(cliTimeout(root,'workspace',{[key]:bad}),600000)
+   assert.equal(cliTimeout(root,'workspace',{[key]:bad}),1200000)
+   assert.equal(cliTimeout(root,'full',{[key]:bad}),1200000)
   }
  }
  console.log('PASS native cwd and real DOCX via simulated Claude, Codex, agy, text-only fallback and isolation')

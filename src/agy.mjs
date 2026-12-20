@@ -15,9 +15,10 @@ function tail(path){
 
 export function agyResult({out,stderr,err,log}){
  if(err?.name==='AbortError')throw err
- if(err?.killed||err?.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER')throw Error('agy 超时或输出过大，请缩小任务范围')
+ if(err?.killed)throw Object.assign(Error('agy 超时或输出过大，请缩小任务范围'),{code:'TIMEOUT'})
+ if(err?.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER')throw Error('agy 超时或输出过大，请缩小任务范围')
  if(!err&&out.trim())return out
- const diagnostic=stderr+'\n'+tail(log)
+ const diagnostic=(stderr??'')+'\n'+tail(log)
  if(!out.trim()&&/Print mode: soft-denying tool confirmation ["'](ReadFile|ListDirectory|Grep|Glob)["']/i.test(diagnostic)){
    const error=Error('agy 非交互模式拒绝文件工具确认')
    error.code='AGY_READ_DENIED'
@@ -29,9 +30,8 @@ export function agyResult({out,stderr,err,log}){
    throw error
  }
  if(/soft-denying tool confirmation/i.test(diagnostic))throw Error('agy 非交互模式无法确认工具权限，请检查 agy 权限设置')
- const quotaDiag=/RESOURCE_EXHAUSTED|quota exceeded|too many requests/i.test(diagnostic)?diagnostic:err&&out?diagnostic+'\n'+out:''
- if(quotaDiag&&/RESOURCE_EXHAUSTED|quota exceeded|too many requests/i.test(quotaDiag)){
-   throw Object.assign(Error('agy 服务限流或额度不足，请稍后重试'),{code:'QUOTA',provider:'agy',model:null,diagnostic:quotaDiag.slice(-4000)})
+ if(/RESOURCE_EXHAUSTED|quota exceeded|too many requests/i.test(diagnostic)){
+   throw Object.assign(Error('agy 服务限流或额度不足，请稍后重试'),{code:'QUOTA',provider:'agy',model:null,diagnostic:diagnostic.slice(-4000)})
  }
  if(/UNAUTHENTICATED|login required|not logged in/i.test(diagnostic))throw Error('agy 登录失效，请检查 agy login')
  if(err)throw Error('agy 调用失败，请检查本机登录、模型和权限')
