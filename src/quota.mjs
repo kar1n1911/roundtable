@@ -80,9 +80,19 @@ const datePattern='(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?
 const beforeDate=new RegExp('^(?:on\\s+)?('+datePattern+')(?:,\\s*|\\s+)(?:at\\s+)?','i')
 const afterDate=new RegExp('^\\s+on\\s+('+datePattern+')','i')
 const clockPattern=/^(\d{1,2})(?::(\d{2})(?::(\d{2}))?)?(?:\s*([ap]\.?m\.?))?(?!\w|:)/i
-const zonePattern='(?:(?:UTC|GMT)(?:[+-]\\d{1,2}(?::?\\d{2})?)?|[a-z_]+(?:/[a-z0-9_+-]+)+)'
+const zonePattern='(?:(?:UTC|GMT)(?:[+-]\\d{1,2}(?::?\\d{2})?)?|[a-z_]+(?:/[a-z0-9_+-]+)+|[a-z_][a-z0-9_+-]*)'
 // A CLI can wrap the retry phrase. Only the zone must stay on the same line.
 const zoneSuffix=new RegExp('^[ \\t]*(?:\\(('+zonePattern+')\\)|('+zonePattern+')(?![\\w/+-]))','i')
+
+function matchZone(rest){
+ const match=zoneSuffix.exec(rest)
+ if(!match)return null
+ const name=match[1]??match[2]
+ const wall=wallClock(name)
+ // Keep explicit zones strict. Ignore ordinary words such as 'on' before a date.
+ if(!wall&&!name.includes('/')&&!/^(?:UTC|GMT)[+-]\d{1,2}(?::?\d{2})?$/i.test(name))return null
+ return {length:match[0].length,wall}
+}
 
 // Encode wall-clock fields on a UTC calendar for host-independent date arithmetic.
 function wallClock(zone){
@@ -105,8 +115,7 @@ function wallClock(zone){
  }
 }
 
-function resetInstant(now,{h,m,s},date,zone){
- const wall=wallClock(zone)
+function resetInstant(now,{h,m,s},date,wall=wallClock()){
  if(!wall)return null
  const today=new Date(wall(now))
  const year=today.getUTCFullYear()
@@ -139,11 +148,11 @@ function matchClock(text,now){
    const clock=parseClock(...time.slice(1))
    if(!clock)continue
    rest=rest.slice(time[0].length)
-   let zone=zoneSuffix.exec(rest)
-   if(zone)rest=rest.slice(zone[0].length)
+   let zone=matchZone(rest)
+   if(zone)rest=rest.slice(zone.length)
    const after=!before&&afterDate.exec(rest)
-   if(after&&!zone&&!/[\r\n]/.test(after[0]))zone=zoneSuffix.exec(rest.slice(after[0].length))
-   const at=resetInstant(now,clock,before?.[1]||after?.[1],zone?.[1]??zone?.[2])
+   if(after&&!zone&&!/[\r\n]/.test(after[0]))zone=matchZone(rest.slice(after[0].length))
+   const at=resetInstant(now,clock,before?.[1]||after?.[1],zone?.wall)
    if(at!==null)return at
  }
  return null
