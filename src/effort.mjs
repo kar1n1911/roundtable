@@ -1,5 +1,6 @@
 const common=['low','medium','high']
 const extended=[...common,'xhigh','max']
+export const agySuffix=/-(none|minimal|low|medium|high|xhigh|max)$/
 const labels={none:'关闭',minimal:'极低',low:'低',medium:'中',high:'高',xhigh:'很高',max:'最高',ultra:'超高',persistent:'持续'}
 export function effortLabel(value){
  if(value==='auto')return '自动 · 低 / 中 / 高'
@@ -12,7 +13,8 @@ export function advertised(model){
 }
 export function levelsFor(runtime,model='',available){
  if(runtime==='orca-chat')return []
- if(['oauth','codex'].includes(runtime)&&Array.isArray(available))return available
+ if(['oauth','codex','agy'].includes(runtime)&&Array.isArray(available))return available
+ if(runtime==='agy'&&agySuffix.test(model))return []
  if(runtime==='agy')return ['none',...extended]
  if(runtime==='claude')return extended
  if(runtime==='local')return common
@@ -26,6 +28,8 @@ export function levelsFor(runtime,model='',available){
 }
 export function validateEffort(runtime,model,effort,available){
  if(!effort)return
+ if(runtime==='agy'&&agySuffix.test(model))
+   throw Error('模型 ID 已含思考档位，请改用不带档位的 ID 或选择跟随模型默认')
  if(effort==='auto'){
    if(!autoLevels(runtime,model,available).length)throw Error('没有可自动选择的档位，请手动选择思考等级')
    return
@@ -40,6 +44,10 @@ export function autoLevels(runtime,model,available){
  return common.filter(level=>allowed.includes(level))
 }
 export function forStage(person,stage){
+ if(person.runtime==='agy'&&agySuffix.test(person.model)){
+   const {effort,...fixed}=person
+   return fixed
+ }
  if(person.effort!=='auto')return person
  const allowed=autoLevels(person.runtime,person.model,person.levels)
  if(!allowed.length)throw Error('模型不支持低、中、高档，请手动选择思考等级')

@@ -1,7 +1,7 @@
 import {manager} from './src/team.mjs'
 import {act} from './src/core.mjs'
-import {catalog,localReply} from './src/catalog.mjs'
-import {forStage,validateEffort} from './src/effort.mjs'
+import {catalog,localAPI,localReply} from './src/catalog.mjs'
+import {autoLevels,forStage,levelsFor,validateEffort} from './src/effort.mjs'
 import {command,researchCall,selectModel} from './src/runtime.mjs'
 import {mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -39,23 +39,69 @@ try{
  await assert.rejects(localReply({...local,port:'80/path'},'',''),/端口/)
  assert.deepEqual((await catalog({provider:'codex'},{cache:{models:[{slug:'one',visibility:'list'},{slug:'two',visibility:'hidden'}]}})).ids,['one'])
  assert.deepEqual((await catalog({provider:'gemini'},{agy:'- gemini-3-pro (default)'})).ids,['gemini-3-pro'])
+ const claude=await catalog({provider:'claude'})
+ assert.deepEqual(claude.ids,['fable','opus','sonnet','haiku'])
+ assert.match(claude.source,/最新版本.*完整模型 ID/)
  const agySample=[
    '\x1b[2mFetching available models...\x1b[0m',
    '* gemini-4-neon-high\tGemini Neon (High)',
+   '  gemini-4-carbon-high',
+   '  gemini-4-carbon-low',
+   '  gemini-4-carbon-medium',
    '  gemini-helium-high\tGemini Helium (High)',
    '• gemini-pro-orchestrator\tGemini Pro Orchestrator',
    '  gemini-pro-orchestrator-neon\tOrchestrator (Neon)',
-   '\x1b[32mclaude-opus-5-5-high\x1b[0m\tClaude Opus 5.5 (High)'
+   '\x1b[32mclaude-opus-5-5-high\x1b[0m\tClaude Opus 5.5 (High)',
+   '  claude-opus-5-5-low',
+   '  gpt-test-max','  gpt-test-xhigh','  gpt-test','  gpt-test-xhigh'
  ].join('\n')
- assert.deepEqual((await catalog({provider:'gemini'},{agy:agySample})).ids,[
+ const {ids,efforts}=await catalog({provider:'gemini'},{agy:agySample})
+ assert.deepEqual(ids,[
    'gemini-4-neon-high',
+   'gemini-4-carbon','gemini-4-carbon-high','gemini-4-carbon-low','gemini-4-carbon-medium',
    'gemini-helium-high',
    'gemini-pro-orchestrator',
    'gemini-pro-orchestrator-neon',
-   'claude-opus-5-5-high'
+   'claude-opus-5-5','claude-opus-5-5-high','claude-opus-5-5-low',
+   'gpt-test','gpt-test-max','gpt-test-xhigh'
  ])
+ const carbon='gemini-4-carbon',opus='claude-opus-5-5',fixed=carbon+'-high'
+ assert.deepEqual(efforts[carbon],['low','medium','high'])
+ assert.deepEqual(efforts[opus],['low','high'])
+ assert.deepEqual(efforts['gpt-test'],['xhigh','max'])
+ for(const id of ids.filter(id=>/-(low|medium|high|xhigh|max)$/.test(id)))assert.deepEqual(efforts[id],[])
+ assert.equal(efforts['gemini-pro-orchestrator'],undefined)
+ assert.deepEqual(levelsFor('agy',carbon,efforts[carbon]),['low','medium','high'])
+ assert.deepEqual(autoLevels('agy',opus,efforts[opus]),['low','high'])
+ assert.deepEqual(autoLevels('agy','gpt-test',efforts['gpt-test']),[])
+ assert.doesNotThrow(()=>validateEffort('agy',carbon,'auto',efforts[carbon]))
+ assert.throws(()=>validateEffort('agy',carbon,'xhigh',efforts[carbon]),/不支持/)
+ assert.equal(forStage({runtime:'agy',model:opus,levels:efforts[opus],effort:'auto'},'implement').effort,'low')
+ for(const level of ['none','minimal','low','medium','high','xhigh','max'])
+   assert.deepEqual(levelsFor('agy',carbon+'-'+level),[])
+ assert.deepEqual(autoLevels('agy',fixed),[])
+ assert.doesNotThrow(()=>validateEffort('agy',fixed,''))
+ for(const effort of ['auto','low']){
+   assert.throws(()=>validateEffort('agy',fixed,effort,[]),/模型 ID 已含思考档位，请改用不带档位的 ID 或选择跟随模型默认/)
+   const legacy={runtime:'agy',model:fixed,effort,levels:[]}
+   const resolved=forStage(legacy,'review')
+   assert.deepEqual(resolved,{runtime:'agy',model:fixed,levels:[]})
+   assert.equal(legacy.effort,effort)
+   assert.ok(!command(resolved,'','')[1].includes('--effort'))
+ }
+ assert.deepEqual(levelsFor('agy','gemini-pro-orchestrator'),['none','low','medium','high','xhigh','max'])
+ assert.deepEqual(autoLevels('agy','gemini-pro-orchestrator'),['low','medium','high'])
  assert.doesNotThrow(()=>validateEffort('agy','gemini-pro-orchestrator','auto'))
  assert.equal(forStage({runtime:'agy',model:'gemini-pro-orchestrator',effort:'auto'},'review').effort,'high')
+ const limited=async()=>new Response('额度'.repeat(1000),{status:429,headers:{'Retry-After':'120'}})
+ await assert.rejects(localAPI(port,{},null,limited),error=>{
+   assert.equal(error.code,'QUOTA')
+   assert.equal(error.provider,'local')
+   assert.match(error.diagnostic,/Retry-After: 120/)
+   assert.equal(error.diagnostic.split('\n').at(-1),'额度'.repeat(666)+'额')
+   return true
+ })
+ await assert.rejects(localAPI(port,null,null,async()=>new Response(null,{status:503})),/HTTP 503/)
  assert.deepEqual((await catalog({provider:'chatgpt'},{oauth:{models:async()=>[{slug:'test-model'}]}})).ids,['test-model'])
  await add('架构师','claude','opus')
  await add('工程师','claude','sonnet')
