@@ -363,6 +363,24 @@ test('reset dates, time zones and Codex diagnostic line boundaries',async()=>{
  const prev=process.env.TZ
  process.env.TZ='Europe/Stockholm'
  try{
+   const morning=Date.parse('2026-12-20T05:30Z')
+   for(const [suffix,expected] of [
+     [' (Japan)','2026-12-20T06:00Z'],
+     [' Japan','2026-12-20T06:00Z'],
+     [' (Singapore)','2026-12-20T07:00Z'],
+     [' Singapore','2026-12-20T07:00Z'],
+     [' (Pro)','2026-12-20T14:00Z'],
+     [' usage','2026-12-20T14:00Z'],
+     ['\n(Japan)','2026-12-20T14:00Z'],
+     ['\r\nSingapore','2026-12-20T14:00Z'],
+     [' on Dec 21 (Japan)','2026-12-21T06:00Z']
+   ]){
+     const diagnostic='resets 3pm'+suffix
+     for(const provider of ['codex','claude']){
+       assert.equal((await quotaResetAt(quotaErr(provider,{diagnostic}),{now:morning})).at,
+         Date.parse(expected),diagnostic)
+     }
+   }
    const now=Date.parse('2026-12-20T14:30Z')
    for(const [diagnostic,expected] of [
      ['resets 3pm (UTC)','2026-12-20T15:00Z'],
