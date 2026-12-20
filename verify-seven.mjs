@@ -74,8 +74,8 @@ try{
  const done=await wait('plan/'+room,r=>r?.status==='done')
  assert.deepEqual(engine[0],['plan','architect'])
  // seven-hybrid 的工程师和独立审查员均使用 Claude，审查员也不能自审。
- // 两项任务均优先交给跨公司的 ChatGPT 数学审稿人。
- assert.deepEqual(done.tasks.map(t=>t.reviewer),['联合-数学审稿人','联合-数学审稿人'])
+ // 两项任务都交给跨公司的 ChatGPT 席位复核；调度器在审稿人忙时可以选空闲的研究员。
+ assert.ok(done.tasks.every(t=>['联合-数学审稿人','联合-数学研究员'].includes(t.reviewer)),JSON.stringify(done.tasks.map(t=>t.reviewer)))
  assert.ok(done.tasks.every(t=>t.reviewer!==t.worker))
  git('apply','--check',done.patch)
  console.log('PASS 7 teams, 22 calls, blind dispute, local synthesis, architect plan, cross-company reviews and patch')

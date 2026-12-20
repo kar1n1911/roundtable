@@ -3,17 +3,19 @@ import {forStage} from './effort.mjs'
 import {collaboration,protocol,specTask} from './collaboration.mjs'
 import {execFile} from 'node:child_process'
 import {setTimeout as sleep} from 'node:timers/promises'
-import {promisify} from 'node:util'
+import {promisify,stripVTControlCharacters} from 'node:util'
 import {homedir,tmpdir} from 'node:os'
 import {copyFileSync,mkdtempSync,rmSync,mkdirSync,writeFileSync,readFileSync,existsSync,lstatSync,readdirSync,realpathSync} from 'node:fs'
 import {join,dirname,isAbsolute} from 'node:path'
-import {randomUUID,createHash} from 'node:crypto'
+import {createPlan,tick,report} from './scheduler.mjs'
+import {createHash} from 'node:crypto'
 import {nativeCLI,researchCall,parseReply} from './runtime.mjs'
 import {chat} from './orca-chat.mjs'
 import {isWindows,reservedName,resolveCommand,samePath,searchPath,systemEnv} from './platform.mjs'
 import {isQuotaError,quotaResetAt} from './quota.mjs'
 const exec=promisify(execFile)
-const check=(x,msg)=>{if(!x)throw Error(msg)}
+class TaskError extends Error{}
+const check=(x,msg)=>{if(!x)throw new TaskError(msg)}
 const env={...systemEnv(),HOME:process.env.HOME??homedir(),PATH:searchPath(),LANG:'en_US.UTF-8',CI:'true',GIT_TERMINAL_PROMPT:'0',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null'}
 // Parallel tasks share one repository. Git takes ref and worktree locks without waiting, and
 // a concurrent `worktree add` can read another one's half-written metadata, so git runs one
@@ -24,8 +26,12 @@ function serial(fn){
  gitQueue=run.catch(()=>{})
  return run
 }
+function gitExec(cwd,args){
+ const [exe,argv]=resolveCommand('git',args,env.PATH)
+ return serial(()=>exec(exe,argv,{cwd,env,timeout:60000,maxBuffer:8*1024*1024,windowsHide:true}))
+}
 async function git(cwd,...args){
- const {stdout}=await serial(()=>exec('git',['-c','core.hooksPath=/dev/null','-c','user.name=Roundtable','-c','user.email=roundtable@localhost',...args],{cwd,env,timeout:60000,maxBuffer:8*1024*1024,windowsHide:true}))
+ const {stdout}=await gitExec(cwd,['-c','core.hooksPath=/dev/null','-c','user.name=Roundtable','-c','user.email=roundtable@localhost',...args])
  return stdout.trimEnd()
 }
 function pathOK(f){
@@ -38,6 +44,10 @@ function fileList(a){
 }
 export function normalize(raw,people){
  check(str(raw?.goal)&&Array.isArray(raw.tasks)&&raw.tasks.length&&raw.tasks.length<=24,'请提供目标与 1–24 项任务')
+ return normalizeGraph(raw,people)
+}
+// The approved draft is bounded at 24 tasks. Each original can expand once into at most four parts.
+function normalizeGraph(raw,people){
  const ids=new Set(),names=people.map(x=>x.who)
  const coordinator=raw.coordinator||''
  check(!coordinator||names.includes(coordinator),'协调人未启用')
@@ -90,6 +100,14 @@ export function commandFor(name){
  check(Object.hasOwn(commands,name),'测试方式必须是 node、python 或 npm')
  return commands[name]
 }
+export function gateSummary(output,limit=1000){
+ const failed=new Set()
+ for(const line of stripVTControlCharacters(output).split('\n')){
+   const match=/^\s*(?:✖|not ok \d+ -)\s+(verify-.*?\.mjs)(?=\s|$)/.exec(line)
+   if(match)failed.add(match[1])
+ }
+ return (failed.size?'失败脚本：'+[...failed].join('、')+'\n':'')+output.slice(-limit)
+}
 async function test(cwd,command,log,signal){
  const [exe,args]=resolveCommand(command[0],command.slice(1),env.PATH)
  const target=log+'.checkout'
@@ -102,7 +120,7 @@ async function test(cwd,command,log,signal){
    check(!/(?:^|\n)(?:# |ℹ )?tests 0\b|Ran 0 tests\b/m.test(result),'没有发现测试')
  }catch(e){
    if(!existsSync(log))writeFileSync(log,(e.message+'\n'+(e.stdout||'')+'\n'+(e.stderr||'')))
-   throw Error('测试未通过 '+log+'\n'+readFileSync(log,'utf8').slice(-1000))
+   throw new TaskError('测试未通过 '+log+'\n'+gateSummary(readFileSync(log,'utf8')))
  }
 }
 function file(dir,name){
@@ -313,6 +331,7 @@ export function quotaWaiter(run,update,signal,options={}){
    const n=v instanceof Date?v.getTime():Number(v)
    return Number.isFinite(n)?n:Date.now()
  }
+ const resets=new WeakMap()
  const activeQuotaWaits=[]
  const lastQuotaWait=pred=>{
    for(let i=activeQuotaWaits.length-1;i>=0;i--)if(pred(activeQuotaWaits[i]))return activeQuotaWaits[i]
@@ -323,9 +342,10 @@ export function quotaWaiter(run,update,signal,options={}){
    const info=await resetAtFn(e,options?.usage!==undefined?{now,usage:options.usage}:{now})
    signal.throwIfAborted()
    if(info&&Number.isFinite(info.at)){
+     resets.set(e,info.at)
      const untilReset=info.at-now
      if(untilReset>maxQuotaWait){
-       throw Object.assign(Error('额度耗尽，约 '+fmtDateClock(info.at)+' 重置，超过自动等待上限，届时可在计划页继续'),{transient:false,quota:true})
+       throw Object.assign(Error('额度耗尽，约 '+fmtDateClock(info.at)+' 重置，超过自动等待上限，届时可在计划页继续'),{transient:false,quota:true,code:'QUOTA',resetAt:info.at})
      }
      const wait=untilReset+60000
      if(wait>0){
@@ -363,32 +383,7 @@ export function quotaWaiter(run,update,signal,options={}){
    }
    return false
  }
- return {waitForReset,lastQuotaWait,sleepFn}
-}
-
-function company({runtime,model}){
- if(runtime==='codex'||runtime==='oauth')return 'openai'
- if(runtime==='claude')return 'anthropic'
- if(runtime!=='agy')return runtime
- const id=(model||'').trim().toLowerCase()
- if(!id||id.startsWith('gemini'))return 'google'
- if(id.startsWith('claude-'))return 'anthropic'
- if(id.startsWith('gpt-'))return 'openai'
- return runtime
-}
-export function pickReviewer(people,worker){
- const index=people.findIndex(p=>p.who===worker)
- check(index>=0,'执行人未启用')
- const own=company(people[index])
- const others=people.filter(p=>p.who!==worker)
- check(others.length,'需要另一位成员复核')
- const external=others.filter(p=>company(p)!==own)
- for(const role of ['auditor','skeptic','architect']){
-   const candidate=external.find(p=>p.role===role)
-   if(candidate)return candidate.who
- }
- const next=people.slice(index+1).find(p=>p.who!==worker)??others[0]
- return (others.find(p=>p.role==='auditor')??others.find(p=>p.role==='skeptic')??next).who
+ return {waitForReset,lastQuotaWait,sleepFn,nowFn,resets}
 }
 
 export async function build(run,save,signal,ask=dispatch,options={}){
@@ -407,7 +402,24 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    }
    save(run)
  }
- const {waitForReset,lastQuotaWait,sleepFn}=quotaWaiter(run,update,signal,options)
+ const {waitForReset,lastQuotaWait,sleepFn,nowFn,resets}=quotaWaiter(run,update,signal,options)
+ const states={pending:'pending',ready:'pending',implementing:'working','awaiting-review':'review',
+   reviewing:'review',redesign:'pending',redesigning:'working',integrated:'integrated','needs-user':'blocked',replaced:'replaced',dropped:'dropped'}
+ const restored=options.resume&&run.sched
+ const sched=run.sched=restored||createPlan({goal:plan.goal,tasks:run.tasks,now:nowFn(),
+   members:people.map(({who,runtime,model,role})=>({who,runtime,model,role}))})
+ const resumedReviews=new Set()
+ if(options.resume){
+   if(!restored){
+     for(const [i,t] of run.tasks.entries())if(t.state==='integrated')sched.tasks[i].state='integrated'
+   }
+   report(sched,{type:'restart'},nowFn())
+   for(const x of sched.tasks){
+     sync(run.tasks.find(t=>t.id===x.id),x)
+     if(x.state==='awaiting-review')resumedReviews.add(x.id)
+   }
+ }
+ update()
  const queues=new Map()
  const call=async(who,op,hint,input,tree,edit)=>{
    signal.throwIfAborted()
@@ -424,6 +436,7 @@ export async function build(run,save,signal,ask=dispatch,options={}){
      if(edit&&op==='implement')return ask(member,hint,payload,signal,edit,'workspace')
      return withInputs(tree,payload.task,workspace=>ask(member,hint,payload,signal,workspace,op==='implement'?'workspace':'scratch'))
    }
+   let retriesExhausted=false
    const result=(queues.get(who)??Promise.resolve()).then(async()=>{
      let k=0,quotaWaits=0,timeoutResumed=false,resumingTimeout=false,interrupted=false,corrected=false,correction=''
      for(;;){
@@ -435,6 +448,7 @@ export async function build(run,save,signal,ask=dispatch,options={}){
          if(t){delete t.error;update()}
        }
        try{return await invoke(payload)}catch(e){
+         if(e instanceof TaskError)throw e
          if(!signal?.aborted&&isQuotaError(e)){
            if(await waitForReset(e,t,quotaWaits)){
              quotaWaits++
@@ -458,7 +472,8 @@ export async function build(run,save,signal,ask=dispatch,options={}){
            interrupted=false
            continue
          }
-         if(!isTransient(e,signal)||k>=delays.length)throw e
+         if(!isTransient(e,signal))throw e
+         if(k>=delays.length){retriesExhausted=true;throw e}
          const waitMs=Math.max(0,Number(delays[k++])||0)
          const note='限流或网络中断，'+Math.ceil(waitMs/1000)+' 秒后重试（第 '+k+' 次）'
          if(t)t.error=note;else run.error=note
@@ -477,153 +492,268 @@ export async function build(run,save,signal,ask=dispatch,options={}){
      }
    })
    queues.set(who,result.catch(()=>{}))
-   const reply=await result
-   signal.throwIfAborted()
-   return reply
+   try{
+     const reply=await result
+     signal.throwIfAborted()
+     return reply
+   }catch(e){
+     signal.throwIfAborted()
+     if(e instanceof TaskError)throw e
+     const kind=isQuotaError(e)?'quota':e?.code==='TIMEOUT'?'timeout':isTransient(e,signal)?'transient':'fatal'
+     const error={class:kind,message:String(e?.message??e).slice(-1200)}
+     if(kind==='quota')error.resetAt=resets.get(e)??e.resetAt
+     // A timeout can only be continued in the live copy above, once. Never
+     // restart a read-only review or discard a partial edit to try from scratch.
+     if(retriesExhausted||kind==='timeout'||e?.protocol||e?.quota&&e?.transient===false)error.exhausted=true
+     throw Object.assign(Error(error.message),{actionError:error})
+   }
  }
- const team=collaboration(run,update,call,normalize)
- mkdirSync(integrated,{recursive:true,mode:0o700})
- await git(integrated,'init','-q','-b','integration')
- await git(integrated,'fetch','--no-tags','--no-recurse-submodules',repo,base)
- await git(integrated,'checkout','-q','-B','integration',base)
- let wave=0
- while(run.tasks.some(t=>t.state!=='integrated')){
-   const ready=run.tasks.filter(t=>t.state==='pending'&&t.deps.every(d=>run.tasks.some(x=>x.id===d&&x.state==='integrated')))
-   if(!ready.length){
-     for(const t of run.tasks)if(t.state==='pending')t.state='waiting'
+ const team=collaboration(run,update,call,(candidate,people)=>{
+   // Revision proposals validate the original spec. Wait/supplement requests
+   // validate the execution graph, where replaced parents no longer own files.
+   const replaced=new Set(sched.tasks.filter(t=>t.state==='replaced').map(t=>t.id))
+   if(!replaced.size||!run.tasks.every(t=>candidate.tasks.some(x=>x.id===t.id)))return normalize(candidate,people)
+   return normalizeGraph({...candidate,tasks:candidate.tasks.filter(t=>!replaced.has(t.id))},people)
+ })
+ if(options.resume){
+   check(lstatSync(join(integrated,'.git')).isDirectory(),'集成仓库无效')
+   await git(integrated,'checkout','-q','-f','-B','integration',run.head||base)
+ }else{
+   mkdirSync(integrated,{recursive:true,mode:0o700})
+   await git(integrated,'init','-q','-b','integration')
+   await git(integrated,'fetch','--no-tags','--no-recurse-submodules',repo,base)
+   await git(integrated,'checkout','-q','-B','integration',base)
+ }
+ // A task only reads a published head. While a merge is being tested the
+ // integration worktree may contain changes that will still be rolled back.
+ const treeOf=t=>join(dir,t.id+'-'+t.turn)
+ const diffOf=commit=>commit?git(integrated,'diff','--no-ext-diff','--no-textconv',commit+'^',commit):''
+ async function interact(t,who,op,hint,input,tree,edit){
+   for(;;){
+     t.state=op==='review'?'review':'working'
+     const reply=await call(who,op,hint+protocol,{task:specTask(t),...input,...team.context(who,t)},tree,edit)
+     const action=await team.exchange(t,who,reply)
+     if(action==='defer')return null
+     if(action==='finish')return reply
+   }
+ }
+ function deferred(t){
+   const child=run.tasks.find(x=>x.id===t.child&&!sched.tasks.some(y=>y.id===x.id))
+   return {defer:{files:t.files,deps:t.deps,child}}
+ }
+ async function implement(t){
+   const member=people.find(p=>p.who===t.worker)
+   const native=nativeCLI(member)
+   const {sourceBudgetLimit,priorDiffLimit}=nativeBudgets[member.runtime]??nativeBudgets.default
+   const feedback=t.feedback||''
+   if(feedback&&t.commit)t.priorCommit=t.commit
+   const previous=feedback?await diffOf(t.priorCommit):''
+   const priorDiff=native?nativePriorDiff(previous,priorDiffLimit):previous.slice(0,12000)
+   t.turn=(t.turn??0)+1
+   delete t.review
+   delete t.reviewer
+   delete t.commit
+   delete t.log
+   update()
+   const tree=treeOf(t)
+   await git(integrated,'worktree','add','-q','-b','task/'+t.id+'-'+t.turn,tree,run.head||base)
+   let budget=sourceBudgetLimit
+   const names=native?[...new Set([...t.files,...t.inputs])]:[...new Set([...t.inputs,...t.files])]
+   const sources=Object.fromEntries(names.map(name=>{
+     const path=file(tree,name)
+     const editable=t.files.includes(name)
+     const placeholder=editable?'请在工作目录中读取并直接编辑':'请在工作目录中读取原始文件'
+     if(!existsSync(path)){
+       check(!t.inputs.includes(name),'缺少输入文件 '+name)
+       return [name,native&&sourceBudgetLimit===0?placeholder:null]
+     }
+     const stat=lstatSync(path)
+     check(stat.isFile(),'需要常规输入文件')
+     if(native){
+       // The member edits or reads files in its own copy, so only small text files within the total budget are embedded.
+       if(budget===0||stat.size>=(editable?20000:80000))return [name,placeholder]
+       const text=readFileSync(path,'utf8')
+       if(/[\0\uFFFD]/.test(text))return [name,placeholder]
+       const cost=Buffer.byteLength(JSON.stringify(text))
+       if(cost>budget)return [name,placeholder]
+       budget-=cost
+       return [name,text]
+     }
+     check(stat.size<80000,'当前入口需要小型文本，较大或二进制输入请分配给原生 CLI')
+     const content=readFileSync(path,'utf8')
+     check(!content.includes('\0')&&!content.includes('\uFFFD'),'输出仅支持 UTF-8 文本，二进制输入请分配给原生 CLI')
+     return [name,content]
+   }))
+   const edit=native?await editDir(tree,t):null
+   try{
+     const answer=await interact(t,t.worker,'implement',edit?'实现任务（已批准的计划，属于用户明确要求的实际修改）。当前工作目录是只含 task.inputs 与 task.files 的任务起点副本，不含 .git 和其他项目文件。请用原生文件工具直接编辑 task.files 中的文件，可新建其中尚不存在的文件，task.inputs 只读，不得修改、新建其他任何文件或目录，不得创建符号链接，越界改动会被整次作废。禁止运行 git、安装依赖或访问当前目录以外的路径。删除文件请直接删除并列入 deleted。完成后只返回 {"done":true,"summary":"改动摘要","deleted":[]}，不要在回复里放文件内容。若方案不可行返回 {"blocked":"原因"}。有 feedback 时据此修正。':'实现任务。返回 {"files":[{"path":"相对路径","content":"完整文件内容"}]}。仅修改 files 中的文件，保留其余功能。若方案不可行返回 {"blocked":"原因"}。',{sources,feedback,priorDiff},tree,edit)
+     if(!answer)return deferred(t)
+     try{
+       const paths=await adopt(tree,edit,t,answer)
+       await git(tree,'add','-A','--',...paths)
+       check(await git(tree,'diff','--cached','--no-ext-diff','--no-textconv'),'没有可提交的改动')
+     }catch(e){
+       if(!edit||t.attempt>=2)throw e
+       return {gate:false,reason:e.message.slice(-1500)}
+     }
+   }finally{if(edit)dropEdit(edit)}
+   await git(tree,'commit','-qm',t.id+' '+t.title.slice(0,100))
+   t.commit=await git(tree,'rev-parse','HEAD')
+   t.state='testing';t.log=tree+'.log';update()
+   try{await test(tree,command,t.log,signal)}
+   catch(e){signal.throwIfAborted();return {gate:false,reason:e instanceof TaskError?e.message:e.message.slice(-1500)}}
+   return {}
+ }
+ let integrationQueue=Promise.resolve()
+ async function integrate(t){
+   signal.throwIfAborted()
+   const before=run.head||base
+   const log=join(dir,'integration-'+t.id+'-'+t.turn+'.log')
+   try{
+     await git(integrated,'merge','--no-ff','-qm','Integrate '+t.id,t.commit)
+     await test(integrated,command,log,signal)
+     const head=await git(integrated,'rev-parse','HEAD')
+     signal.throwIfAborted()
+     run.head=head
+     run.log=log
+     return {approved:true}
+   }catch(e){
+     await git(integrated,'reset','--hard',before)
+     signal.throwIfAborted()
+     return {approved:false,reason:'集成门禁失败 '+(e instanceof TaskError?e.message:e.message.slice(-1500))}
+   }
+ }
+ async function review(t){
+   // Keep the tested commit and log, but isolate review from the abandoned tree and gate checkout.
+   if(resumedReviews.delete(t.id)){
+     t.turn=(t.turn??0)+1
      update()
-     throw Error(run.tasks.find(t=>t.error)?.error||'任务依赖阻塞')
+     await git(integrated,'worktree','add','-q','--detach',treeOf(t),t.commit)
    }
-   const assigned=[],free=new Set(people.map(p=>p.who))
-   function assign(t,who){
-     if(!t||!free.has(who)||assigned.includes(t)||(t.owner&&t.owner!==who))return
-     t.worker=who;t.state='claimed';free.delete(who);assigned.push(t)
-   }
-   for(const t of ready)if(t.owner)assign(t,t.owner)
-   const pool=ready.filter(t=>!t.owner)
-   if(pool.length&&free.size){
-     if(plan.coordinator){
-       const r=await call(plan.coordinator,'assign','按角色为就绪任务分配不同成员，返回 {"assignments":[{"id":"T1","who":"claude"}]}。不得更改任务。',{pool:pool.map(specTask),available:people.filter(p=>free.has(p.who))})
-       for(const a of r.assignments??[])assign(pool.find(t=>t.id===a.id),a.who)
-     }else{
-       await Promise.all([...free].map(async who=>{
-         const r=await call(who,'claim','按专长选择可领取任务，按偏好返回 {"ids":["T1","T2"]}，可返回空数组。',{role:people.find(p=>p.who===who).role,pool:pool.map(specTask)})
-         for(const id of r.ids??[])assign(pool.find(t=>t.id===id),who)
-       }))
-     }
-   }
-   check(assigned.length,'没有人领取任务，请指定执行人或修改计划')
-   wave++;update()
-   const head=await git(integrated,'rev-parse','HEAD')
-   async function implement(t){
-     t.reviewer=pickReviewer(people,t.worker)
-     const task=specTask(t)
-     const member=people.find(p=>p.who===t.worker)
-     const native=nativeCLI(member)
-     const {sourceBudgetLimit,priorDiffLimit}=nativeBudgets[member.runtime]??nativeBudgets.default
-     async function interact(who,op,hint,input,tree,edit){
-       for(;;){
-         t.state=op==='review'?'review':'working'
-         const reply=await call(who,op,hint+protocol,{task,...input,...team.context(who,t)},tree,edit)
-         const action=await team.exchange(t,who,reply)
-         if(action==='defer')return null
-         if(action==='finish')return reply
+   const diff=reviewDiff(await diffOf(t.commit))
+   const tests=gateSummary(readFileSync(t.log,'utf8'),2500)
+   const reply=await interact(t,t.reviewer,'review','独立审查实现、测试与验收标准，拒绝绕过测试的实现。返回 {"approved":true,"reason":"审查依据"}。',{diff,tests},treeOf(t))
+   if(!reply)return deferred(t)
+   check(str(reply.reason),'缺少审查意见')
+   t.review=reply.reason
+   team.post(t,t.reviewer,reply.reason,t.worker,'审查')
+   if(reply.approved!==true)return {approved:false,reason:'审查驳回 '+reply.reason}
+   // Separate from the per-command git queue. Hold this lock through the gate and rollback.
+   integrationQueue=integrationQueue.then(()=>integrate(t))
+   return integrationQueue
+ }
+ async function redesign(t,who){
+   const diff=reviewDiff(await diffOf(t.commit))
+   const reply=await call(who,'redesign','把原任务拆成 1–4 个更小的任务，返回 {"tasks":[{"id":"新编号","title":"描述","acceptance":"验收标准","deps":[],"files":[],"inputs":[]}]}。编号不得重复。只允许原输出或新增根目录 verify-*.mjs，输入限原任务读写范围和前置任务产物。原依赖自动继承，共享文件须串行。',{task:specTask(t),feedback:t.feedback,diff})
+   return {tasks:reply?.tasks}
+ }
+ // Validate the graph produced by the scheduler before publishing any replacements.
+ function partsFor(t,action,parts){
+   if(!Array.isArray(parts)||!parts.length||parts.length>4)return []
+   try{
+     const ids=new Set(run.tasks.map(x=>x.id.toLowerCase()))
+     const allowed=new Set([...t.inputs,...t.files])
+     const outputs=new Set(run.tasks.flatMap(x=>x.files.map(f=>f.toLowerCase())))
+     const made=parts.map(p=>{
+       check(typeof p.id==='string'&&!ids.has(p.id.toLowerCase())&&Array.isArray(p.deps??[]),'任务编号或依赖无效')
+       ids.add(p.id.toLowerCase())
+       const files=fileList(p.files)
+       for(const f of files){
+         if(t.files.includes(f))continue
+         check(/^verify-[^/]+\.mjs$/.test(f)&&!outputs.has(f.toLowerCase())&&!existsSync(file(treeOf(t),f)),'拆分输出越界')
+         allowed.add(f)
        }
-     }
-     let feedback='',priorDiff=''
-     for(let i=1;i<=2;i++){
-       t.attempt=i;t.state='working';delete t.review;update()
-       t.turn=(t.turn??0)+1
-       const branch='task/'+t.id+'-'+t.turn
-       const tree=join(dir,t.id+'-'+t.turn)
-       await git(integrated,'worktree','add','-q','-b',branch,tree,head)
-       let budget=sourceBudgetLimit
-       const names=native?[...new Set([...t.files,...t.inputs])]:[...new Set([...t.inputs,...t.files])]
-       const sources=Object.fromEntries(names.map(name=>{
-         const path=file(tree,name)
-         const editable=t.files.includes(name)
-         const placeholder=editable?'请在工作目录中读取并直接编辑':'请在工作目录中读取原始文件'
-         if(!existsSync(path)){
-           check(!t.inputs.includes(name),'缺少输入文件 '+name)
-           return [name,native&&sourceBudgetLimit===0?placeholder:null]
-         }
-         const stat=lstatSync(path)
-         check(stat.isFile(),'需要常规输入文件')
-         if(native){
-           // The member edits or reads files in its own copy, so only small text files within the total budget are embedded.
-           if(budget===0||stat.size>=(editable?20000:80000))return [name,placeholder]
-           const text=readFileSync(path,'utf8')
-           if(/[\0\uFFFD]/.test(text))return [name,placeholder]
-           const cost=Buffer.byteLength(JSON.stringify(text))
-           if(cost>budget)return [name,placeholder]
-           budget-=cost
-           return [name,text]
-         }
-         check(stat.size<80000,'当前入口需要小型文本，较大或二进制输入请分配给原生 CLI')
-         const content=readFileSync(path,'utf8')
-         check(!content.includes('\0')&&!content.includes('\uFFFD'),'输出仅支持 UTF-8 文本，二进制输入请分配给原生 CLI')
-         return [name,content]
-       }))
-       const edit=native?await editDir(tree,t):null
-       let answer,diff,problem
-       try{
-         answer=await interact(t.worker,'implement',edit?'实现任务（已批准的计划，属于用户明确要求的实际修改）。当前工作目录是只含 task.inputs 与 task.files 的任务起点副本，不含 .git 和其他项目文件。请用原生文件工具直接编辑 task.files 中的文件，可新建其中尚不存在的文件，task.inputs 只读，不得修改、新建其他任何文件或目录，不得创建符号链接，越界改动会被整次作废。禁止运行 git、安装依赖或访问当前目录以外的路径。删除文件请直接删除并列入 deleted。完成后只返回 {"done":true,"summary":"改动摘要","deleted":[]}，不要在回复里放文件内容。若方案不可行返回 {"blocked":"原因"}。有 feedback 时据此修正。':'实现任务。返回 {"files":[{"path":"相对路径","content":"完整文件内容"}]}。仅修改 files 中的文件，保留其余功能。若方案不可行返回 {"blocked":"原因"}。',{sources,feedback,priorDiff},tree,edit)
-         if(!answer)return
-         // Native members get one more attempt for edit problems. Other members keep the old fail-fast behaviour.
-         try{
-           const paths=await adopt(tree,edit,t,answer)
-           await git(tree,'add','-A','--',...paths)
-           diff=await git(tree,'diff','--cached','--no-ext-diff','--no-textconv')
-           check(diff,'没有可提交的改动')
-         }catch(e){
-           if(!edit)throw e
-           signal.throwIfAborted()
-           problem=e
-         }
-       }finally{if(edit)dropEdit(edit)}
-       if(problem){
-         feedback=problem.message.slice(-1500);priorDiff='';t.feedback=feedback;update()
-         if(i===2)throw problem
-         continue
-       }
-       await git(tree,'commit','-qm',t.id+' '+t.title.slice(0,100))
-       t.commit=await git(tree,'rev-parse','HEAD')
-       t.state='testing';t.log=tree+'.log';update()
-       try{
-         await test(tree,command,t.log,signal)
-         t.state='review';update()
-         const review=await interact(t.reviewer,'review','独立审查实现、测试与验收标准，拒绝绕过测试的实现。返回 {"approved":true,"reason":"审查依据"}。',{diff:reviewDiff(diff),tests:readFileSync(t.log,'utf8').slice(-2500)},tree)
-         if(!review)return
-         check(str(review.reason),'缺少审查意见')
-         t.review=review.reason
-         team.post(t,t.reviewer,review.reason,t.worker,'审查')
-         check(review.approved===true,'审查驳回 '+review.reason)
-         t.state='approved';update();return
-       }catch(e){
-         signal.throwIfAborted()
-         if(run.proposals.some(p=>p.task===t.id)||t.state==='consulting'||e?.transient===false||isQuotaError(e)||e?.code==='TIMEOUT')throw e
-         feedback=e.message.slice(-1500)
-         priorDiff=native?nativePriorDiff(diff,priorDiffLimit):diff.slice(0,12000);t.feedback=feedback;update()
-         if(i===2)throw e
-       }
-     }
+       return {...specTask(p),files,owner:'',deps:[...new Set(p.deps??[])],inputs:fileList(p.inputs??[])}
+     })
+     if(made.some(p=>p.inputs.some(f=>!allowed.has(f))))return []
+     const preview=structuredClone(sched)
+     report(preview,{...action,type:'done',tasks:made},nowFn())
+     const byId=new Map([...run.tasks,...made].map(x=>[x.id,x]))
+     const tasks=preview.tasks.filter(x=>x.state!=='replaced').map(x=>({...specTask(byId.get(x.id)),deps:x.deps}))
+     normalizeGraph({...plan,tasks},people)
+     return made
+   }catch{return []}
+ }
+ function sync(t,x){
+   t.state=states[x.state]
+   t.deps=[...x.deps]
+   if(x.worker)t.worker=x.worker
+   if(x.reviewer&&x.state==='reviewing')t.reviewer=x.reviewer
+   if(x.feedback)t.feedback=x.feedback
+   if(x.state==='needs-user')t.error=x.question
+   if(x.state==='implementing')t.attempt=x.attempts+1
+ }
+ async function execute(action){
+   const {op,task,who}=action
+   const t=run.tasks.find(x=>x.id===task)
+   let result
+   try{
+     result=await ({implement,review,redesign})[op](t,who)
+   }catch(e){
+     signal.throwIfAborted()
+     result={error:e.actionError??{class:'fatal',message:e instanceof TaskError?e.message:String(e.message??e).slice(-1200),exhausted:true}}
    }
-   await Promise.all(assigned.map(async t=>{
-      try{await implement(t)}catch(e){signal.throwIfAborted();t.state='blocked';t.error=String(e.message??e).slice(-1200);update()}
+   signal.throwIfAborted()
+   if(op==='redesign'&&!result.error)result.tasks=partsFor(t,action,result.tasks)
+   report(sched,{type:'done',task,who,...result},nowFn())
+   if(result.tasks?.length){
+     run.tasks.push(...result.tasks.map(p=>({...p,parent:t.parent||t.id,state:'pending'})))
+     for(const x of sched.tasks)run.tasks.find(y=>y.id===x.id).deps=[...x.deps]
+   }
+   sync(t,sched.tasks.find(x=>x.id===task))
+   update()
+ }
+ const samples=new Map(),participants=new Map(people.map(p=>[p.who,p]))
+ async function refreshUsage(){
+   const now=nowFn()
+   const eligible=sched.members.filter(m=>!m.paused&&m.running<m.profile.slots&&m.cooldownUntil<=now)
+   const readings=await Promise.all(eligible.map(async m=>{
+     try{return await options.readUsage(participants.get(m.who),{now})}catch{return null}
    }))
    signal.throwIfAborted()
-   const passed=assigned.filter(t=>t.state==='approved')
-   if(!passed.length)continue
-   for(const t of passed){
-     signal.throwIfAborted()
-     await git(integrated,'merge','--no-ff','-qm','Integrate '+t.id,t.commit)
+   const updates=[]
+   for(const [i,sample] of readings.entries()){
+     const {who}=eligible[i]
+     // Replaying the same cached sample would undo the scheduler's debits and quota errors.
+     if(!sample||samples.get(who)===sample)continue
+     const {remaining}=sample
+     if(!Number.isFinite(remaining)||remaining<0||remaining>100)continue
+     const resetAt=Number.isFinite(sample.resetAt)?sample.resetAt:null
+     samples.set(who,sample)
+     updates.push([who,{remaining,resetAt,at:now}])
+     report(sched,{type:'quota',who,remaining,resetAt},now)
    }
-   run.log=join(dir,'wave-'+wave+'.log')
-   await test(integrated,command,run.log,signal)
-   for(const t of passed)t.state='integrated'
-   run.head=await git(integrated,'rev-parse','HEAD');update()
+   if(updates.length)run.usage={...run.usage,...Object.fromEntries(updates)}
  }
- const patch=await serial(()=>exec('git',['diff','--binary',base,run.head],{cwd:integrated,env,maxBuffer:8000000,windowsHide:true}))
+ const flying=new Set()
+ for(;;){
+   if(options.readUsage&&sched.tasks.some(t=>['pending','ready','awaiting-review','redesign'].includes(t.state)))
+     await waitWithSignal(refreshUsage,0,signal)
+   signal.throwIfAborted()
+   const now=nowFn()
+   const actions=tick(sched,now)
+   for(const a of actions){
+     const t=run.tasks.find(x=>x.id===a.task)
+     sync(t,sched.tasks.find(x=>x.id===a.task))
+     delete t.error
+   }
+   update()
+   for(const action of actions){
+     const job=execute(action).finally(()=>flying.delete(job))
+     flying.add(job)
+   }
+   if(flying.size){await Promise.race(flying);continue}
+   if(sched.status==='done')break
+   if(sched.status==='waiting'){
+     await waitWithSignal(sleepFn,Math.max(0,sched.wakeAt-nowFn()),signal)
+     continue
+   }
+   const blocked=sched.tasks.find(t=>t.state==='needs-user')
+   for(const t of run.tasks)if(t.state==='pending')t.state='waiting'
+   update()
+   throw Error(blocked?.question||sched.tasks.find(t=>t.waiting)?.waiting||'任务依赖阻塞，无法继续调度')
+ }
+ const patch=await gitExec(integrated,['diff','--binary',base,run.head])
  check(patch.stdout.length,'集成结果为空')
  run.patch=join(dir,'delivery.patch')
  writeFileSync(run.patch,patch.stdout)
@@ -635,7 +765,7 @@ export async function partialDelivery(run){
    if(!base||!head||head===base||!dir)return null
    const integrated=join(dir,'integration')
    if(!existsSync(integrated))return null
-   const patch=await serial(()=>exec('git',['diff','--binary',base,head],{cwd:integrated,env,maxBuffer:8000000,windowsHide:true}))
+   const patch=await gitExec(integrated,['diff','--binary',base,head])
    if(!patch.stdout.length)return null
    const out=join(dir,'partial.patch')
    writeFileSync(out,patch.stdout)

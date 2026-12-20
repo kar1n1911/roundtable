@@ -195,17 +195,16 @@ test('额度耗尽且重置时间在上限内：写入并保存 quota/error，�
   assert.equal(run.quota,undefined)
 })
 
-test('跨天等待显示 M月D日 HH:MM；单次调用最多等待 3 次，第 4 次按原错误抛出；无任务调用写入并清除 run.quota/run.error',async()=>{
-  // 1) 跨天等待且连续等待 3 次后第 4 次成功，attempt 仍为 1；同时覆盖无 owner 时的 claim 阶段额度等待
+test('跨天实现和复核等待落盘，单次调用最多等待 3 次，然后调度器换人补救',async()=>{
   const runOk=createRun('three-waits-cross-day',{owner:''})
   const nowMs=new Date(2026,11,20,23,0,0,0).getTime()
   const resetMs=new Date(2026,11,21,1,0,0,0).getTime()
   const expectedWait=resetMs-nowMs+60000
   const savesOk=[]
-  const claimQuotaSnapshots=[]
+  const reviewQuotaSnapshots=[]
   const taskErrorSnapshots=[]
   const sleepsOk=[]
-  let claimCalls=0
+  let reviewCalls=0
   let implCalls=0
 
   await build(
@@ -213,21 +212,16 @@ test('跨天等待显示 M月D日 HH:MM；单次调用最多等待 3 次，第 4
     r=>savesOk.push(structuredClone(r)),
     new AbortController().signal,
     async(member,_hint,payload)=>{
-      if(payload.op==='claim'){
-        if(member.who==='claude'){
-          claimCalls++
-          if(claimCalls===1)throw quotaError()
-          return {ids:['T1']}
-        }
-        return {ids:[]}
-      }
       if(payload.op==='implement'){
         implCalls++
         if(implCalls<=3)throw quotaError()
         if(implCalls<=5)throw Error('network ECONNRESET')
         return {files:[{path:'app.mjs',content:'export const value = 3\n'}]}
       }
-      if(payload.op==='review')return {approved:true,reason:'通过'}
+      if(payload.op==='review'){
+        if(++reviewCalls===1)throw quotaError()
+        return {approved:true,reason:'通过'}
+      }
       throw Error('unexpected op '+payload.op)
     },
     {
@@ -235,16 +229,16 @@ test('跨天等待显示 M月D日 HH:MM；单次调用最多等待 3 次，第 4
       quotaResetAt:async()=>({at:resetMs,window:'five-hour',source:'agy usage'}),
       sleep:async ms=>{
         sleepsOk.push(ms)
-        if(runOk.error)claimQuotaSnapshots.push({quota:structuredClone(runOk.quota),error:runOk.error})
-        if(runOk.tasks[0].quota)taskErrorSnapshots.push(runOk.tasks[0].error)
+        if(reviewCalls)reviewQuotaSnapshots.push(savesOk.at(-1))
+        else if(runOk.tasks[0].quota)taskErrorSnapshots.push(runOk.tasks[0].error)
       }
     }
   )
 
-  assert.deepEqual(sleepsOk,[expectedWait,expectedWait,expectedWait,expectedWait,60000,180000])
-  assert.equal(claimQuotaSnapshots.length,1)
-  assert.equal(claimQuotaSnapshots[0].quota.task,'')
-  assert.equal(claimQuotaSnapshots[0].error,'额度耗尽，约 12月21日 01:01 自动继续')
+  assert.deepEqual(sleepsOk,[expectedWait,expectedWait,expectedWait,60000,180000,expectedWait])
+  assert.equal(reviewQuotaSnapshots.length,1)
+  assert.equal(reviewQuotaSnapshots[0].quota.task,'T1')
+  assert.equal(reviewQuotaSnapshots[0].tasks[0].error,'额度耗尽，约 12月21日 01:01 自动继续')
   assert.deepEqual(taskErrorSnapshots,[
     '额度耗尽，约 12月21日 01:01 自动继续',
     '额度耗尽，约 12月21日 01:01 自动继续',
@@ -255,35 +249,23 @@ test('跨天等待显示 M月D日 HH:MM；单次调用最多等待 3 次，第 4
   assert.equal(runOk.quota,undefined)
   assert.equal(runOk.error,undefined)
 
-  // 2) 同一次调用连续第 4 次抛 QUOTA：不再第 4 次等待，也不走 60/180 秒重试，直接按原错误抛出
-  const runExceedCount=createRun('four-waits-fail')
-  const sleepsFail=[]
-  const origMsg='Claude 额度连续耗尽原始错误'
-
-  await assert.rejects(
-    build(
-      runExceedCount,
-      ()=>{},
-      new AbortController().signal,
-      async(_member,_hint,payload)=>{
-        if(payload.op==='implement')throw quotaError({message:origMsg})
-        return {approved:true,reason:'ok'}
-      },
-      {
-        now:nowMs,
-        quotaResetAt:async()=>({at:resetMs,window:'five-hour',source:'message'}),
-        sleep:async ms=>{sleepsFail.push(ms)}
-      }
-    ),
-    err=>err?.message.includes(origMsg)
-  )
-
-  assert.equal(sleepsFail.length,3)
-  assert.equal(runExceedCount.tasks[0].state,'blocked')
-  assert.equal(runExceedCount.tasks[0].attempt,1)
-  assert.equal(runExceedCount.tasks[0].error,origMsg)
-  assert.equal(runExceedCount.tasks[0].quota,undefined)
-  assert.equal(runExceedCount.quota,undefined)
+  // The fourth quota error leaves call() and is handled by the scheduler.
+  const run=createRun('four-waits')
+  const sleeps=[]
+  let clock=nowMs
+  await build(run,()=>{},new AbortController().signal,async(member,_hint,{op})=>{
+    if(op==='review')return {approved:true,reason:'ok'}
+    if(member.who==='claude')throw quotaError()
+    return {files:[{path:'app.mjs',content:'export const value = 5'}]}
+  },{
+    now:()=>clock,quotaResetAt:async()=>({at:resetMs}),
+    sleep:async ms=>{sleeps.push(ms);if(sleeps.length>3)clock+=ms}
+  })
+  assert.deepEqual(sleeps,[expectedWait,expectedWait,expectedWait,resetMs-nowMs])
+  assert.equal(run.tasks[0].worker,'auditor')
+  assert.equal(run.tasks[0].attempt,1)
+  assert.equal(run.status,'done')
+  assert.equal(run.quota,undefined)
 })
 
 test('重置时间超过 6 小时上限：不等待、不走 60/180 秒重试，直接受阻且错误包含重置时间',async()=>{
@@ -452,12 +434,12 @@ test('并行任务交错结束额度等待（后进先出）：后进入者先�
   const t2EnteredSleep=deferred()
   const releaseT1=deferred()
   const releaseT2=deferred()
-  const t2Approved=deferred()
+  const t2Integrated=deferred()
 
   const save=r=>{
     const snap=structuredClone(r)
     saves.push(snap)
-    if(snap.tasks.find(x=>x.id==='T2')?.state==='approved')t2Approved.resolve()
+    if(snap.tasks.find(x=>x.id==='T2')?.state==='integrated')t2Integrated.resolve()
   }
 
   let t1Calls=0
@@ -520,7 +502,7 @@ test('并行任务交错结束额度等待（后进先出）：后进入者先�
 
   // T2 先结束等待（LIFO）：T2 自身 quota/error 清除，run.quota 回退为仍在等待的 T1
   releaseT2.resolve()
-  await t2Approved.promise
+  await t2Integrated.promise
   assert.equal(snapWhenT2Resumed.live.tasks[1].quota,undefined)
   assert.equal(snapWhenT2Resumed.live.tasks[1].error,undefined)
   assert.deepEqual(snapWhenT2Resumed.live.tasks[0].quota,expectedQuotaT1)
@@ -553,109 +535,64 @@ test('并行任务交错结束额度等待（后进先出）：后进入者先�
   }
 })
 
-test('并行 claim 无任务阶段交错结束额度等待（后进先出）：后者先结束时回退前者的 run.quota 与 run.error，全部结束后清除并落盘',async()=>{
-  const run=createRun('parallel-claim-lifo',{owner:''})
-  const nowMs=new Date(2026,11,20,13,0,0,0).getTime()
-  const resetClaude=new Date(2026,11,20,16,0,0,0).getTime()
-  const resetAuditor=new Date(2026,11,20,15,0,0,0).getTime()
-  const waitClaude=resetClaude-nowMs+60000
-  const waitAuditor=resetAuditor-nowMs+60000
-  const expectedQuotaClaude={until:new Date(nowMs+waitClaude).toISOString(),window:'five-hour',source:'message',task:''}
-  const expectedQuotaAuditor={until:new Date(nowMs+waitAuditor).toISOString(),window:'weekly',source:'message',task:''}
-
-  const saves=[]
-  const save=r=>saves.push(structuredClone(r))
-
-  const claudeEnteredSleep=deferred()
-  const auditorEnteredSleep=deferred()
-  const releaseClaude=deferred()
-  const releaseAuditor=deferred()
-  const auditorClaimDone=deferred()
-
-  let claudeClaims=0
-  let auditorClaims=0
-  let snapAfterClaudeEnter=null
-  let snapAfterAuditorEnter=null
-  let snapWhenAuditorResumed=null
-  let snapWhenClaudeResumed=null
-
-  const ask=async(member,_hint,payload)=>{
-    if(payload.op==='claim'){
-      if(member.who==='claude'){
-        claudeClaims++
-        if(claudeClaims===1)throw quotaError({diagnostic:'5-hour limit reached · resets 4pm'})
-        snapWhenClaudeResumed={live:structuredClone(run),saved:saves.at(-1)}
-        return {ids:['T1']}
-      }
-      if(member.who==='auditor'){
-        auditorClaims++
-        if(auditorClaims===1){
-          await claudeEnteredSleep.promise
-          throw quotaError({diagnostic:'Weekly limit reached · resets 3pm'})
-        }
-        snapWhenAuditorResumed={live:structuredClone(run),saved:saves.at(-1)}
-        auditorClaimDone.resolve()
-        return {ids:[]}
-      }
+test('并行复核等待按完成顺序恢复上一条额度记录，最后清除并落盘',async()=>{
+  const people=['A','B','C','D'].map(who=>({who,runtime:'orca-chat'}))
+  const tasks=['app','extra'].map((name,i)=>({
+    id:name,title:name,acceptance:'ok',files:[name+'.mjs'],owner:people[i].who
+  }))
+  const run=createRun('review-lifo',{},{people,tasks})
+  const now=Date.now(),first=deferred(),second=deferred(),release=deferred()
+  const seen=new Set(),saves=[]
+  let firstId
+  const ask=async(member,hint,{op,task})=>{
+    if(op==='implement')return {files:[{path:task.files[0],content:'export const '+(task.id==='app'?'value':'extra')+' = 9'}]}
+    assert.equal(op,'review')
+    if(!seen.has(task.id)){
+      seen.add(task.id)
+      firstId??=task.id
+      if(firstId!==task.id)await first.promise
+      throw quotaError({id:task.id})
     }
-    if(payload.op==='implement'){
-      return {files:[{path:'app.mjs',content:'export const value = 6\n'}]}
-    }
-    if(payload.op==='review'){
-      return {approved:true,reason:'通过'}
-    }
-    throw Error('unexpected op '+payload.op)
+    return {approved:true,reason:'ok'}
   }
-
-  const sleep=async ms=>{
-    if(ms===waitClaude){
-      snapAfterClaudeEnter={live:structuredClone(run),saved:saves.at(-1)}
-      claudeEnteredSleep.resolve()
-      await releaseClaude.promise
-      return
+  await build(run,r=>{
+    saves.push(structuredClone(r))
+    if(r.tasks.some(t=>t.id!==firstId&&t.state==='integrated'))release.resolve()
+  },new AbortController().signal,ask,{
+    now,quotaResetAt:async e=>({at:now+(firstId===e.id?120000:60000)}),
+    sleep:async ms=>{
+      if(ms===180000){first.resolve();await second.promise;await release.promise}
+      else second.resolve()
     }
-    if(ms===waitAuditor){
-      snapAfterAuditorEnter={live:structuredClone(run),saved:saves.at(-1)}
-      auditorEnteredSleep.resolve()
-      await releaseAuditor.promise
-      return
-    }
-    throw Error('unexpected sleep ms '+ms)
-  }
-
-  const buildPromise=build(run,save,new AbortController().signal,ask,{now:()=>nowMs,sleep})
-
-  await auditorEnteredSleep.promise
-  assert.deepEqual(snapAfterClaudeEnter.live.quota,expectedQuotaClaude)
-  assert.equal(snapAfterClaudeEnter.live.error,'额度耗尽，约 16:01 自动继续')
-  assert.deepEqual(snapAfterClaudeEnter.saved.quota,expectedQuotaClaude)
-  assert.equal(snapAfterClaudeEnter.saved.error,'额度耗尽，约 16:01 自动继续')
-
-  assert.deepEqual(snapAfterAuditorEnter.live.quota,expectedQuotaAuditor)
-  assert.equal(snapAfterAuditorEnter.live.error,'额度耗尽，约 15:01 自动继续')
-  assert.deepEqual(snapAfterAuditorEnter.saved.quota,expectedQuotaAuditor)
-  assert.equal(snapAfterAuditorEnter.saved.error,'额度耗尽，约 15:01 自动继续')
-
-  // 后进入的 auditor 先结束等待：claude 仍在等待，run.quota 与 run.error 均回退到 claude 的等待状态而非被清空
-  releaseAuditor.resolve()
-  await auditorClaimDone.promise
-  assert.deepEqual(snapWhenAuditorResumed.live.quota,expectedQuotaClaude)
-  assert.equal(snapWhenAuditorResumed.live.error,'额度耗尽，约 16:01 自动继续')
-  assert.deepEqual(snapWhenAuditorResumed.saved.quota,expectedQuotaClaude)
-  assert.equal(snapWhenAuditorResumed.saved.error,'额度耗尽，约 16:01 自动继续')
-
-  // claude 随后结束等待：run.quota 与 run.error 均被删除并落盘
-  releaseClaude.resolve()
-  await buildPromise
-
-  assert.equal(snapWhenClaudeResumed.live.quota,undefined)
-  assert.equal(snapWhenClaudeResumed.live.error,undefined)
-  assert.equal(snapWhenClaudeResumed.saved.quota,undefined)
-  assert.equal(snapWhenClaudeResumed.saved.error,undefined)
-
-  assert.equal(run.status,'done')
-  assert.equal(run.quota,undefined)
-  assert.equal(run.error,undefined)
+  })
+  const both=saves.findIndex(r=>r.tasks.every(t=>t.quota))
+  assert.ok(both>=0)
+  assert.notEqual(saves[both].quota.task,firstId)
+  assert.ok(saves.slice(both).some(r=>r.quota?.task===firstId&&r.tasks.some(t=>t.state==='integrated')))
   assert.equal(saves.at(-1).quota,undefined)
-  assert.equal(saves.at(-1).error,undefined)
+  assert.ok(saves.at(-1).tasks.every(t=>!t.quota&&!t.error))
+})
+
+test('调度器等待可中止，落盘的唤醒时间来自最后一次额度错误',async()=>{
+  const run=createRun('scheduler-abort')
+  const controller=new AbortController(),now=Date.now(),at=now+120000
+  let saved,calls=0
+  await assert.rejects(build(run,r=>{saved=structuredClone(r)},controller.signal,async(member,hint,{op})=>{
+    if(op==='review')return {approved:true,reason:'ok'}
+    if(member.who==='claude'){calls++;throw quotaError()}
+    return {files:[{path:'app.mjs',content:'export const value = 7'}]}
+  },{
+    now,quotaResetAt:async()=>({at}),
+    sleep:async ms=>{
+      if(ms===at-now){
+        controller.abort()
+        await new Promise(()=>{})
+      }
+    }
+  }),{name:'AbortError'})
+  assert.equal(calls,4)
+  assert.equal(saved.sched.status,'waiting')
+  assert.equal(saved.sched.wakeAt,at)
+  assert.equal(saved.tasks[0].state,'review')
+  assert.equal(saved.quota,undefined)
 })

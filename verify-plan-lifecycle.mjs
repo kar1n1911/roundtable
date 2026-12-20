@@ -8,11 +8,11 @@ const modules={
   './runtime.mjs':'export const inWorkspace=(_lead,_access,rules,data,call)=>call(rules,data)',
   './effort.mjs':'export const forStage=p=>p',
   './bus.mjs':'export const root="."',
-  'node:fs':'export const mkdirSync=()=>{},writeFileSync=()=>{},renameSync=()=>{}',
+  'node:fs':'export const mkdirSync=()=>{},writeFileSync=()=>{},renameSync=()=>{},lstatSync=()=>({isDirectory:()=>true})',
   './build.mjs':`
     export const normalize=x=>x, commandFor=x=>x, digest=JSON.stringify, dispatch=null
     export const snapshot=async repo=>({repo,base:'base'})
-    export const build=(run,save,signal,ask)=>ask.execute(run,save,signal,ask)
+    export const build=(run,save,signal,ask,options)=>ask.execute(run,save,signal,ask,options)
     export async function partialDelivery(run){
       if(!run.head)return
       await new Promise(resolve=>setImmediate(resolve))
@@ -31,7 +31,6 @@ const {planner}=await import(dataUrl(source))
 const people=[{who:'A'},{who:'B'}]
 const room='test',key='plan/test'
 const json=JSON.stringify({tasks:['T1','T2'].map(id=>({id,inputs:[],deps:[],files:[id]}))})
-const shutdown='后台已停止，已保留工作目录。请复核后重新提交计划。'
 function fixture(){
   const rows=new Map()
   const storage={
@@ -41,7 +40,7 @@ function fixture(){
   const draft=(p,version)=>p.control({room,version,action:'plan-draft',repo:'.',test:'node',json},people)
   return {storage,draft}
 }
-async function start(claim=false){
+async function start(parallel=false){
   const {storage,draft}=fixture()
   let wake,waiting,lateSave,calls=0
   const asleep=new Promise(resolve=>{waiting=resolve})
@@ -54,16 +53,16 @@ async function start(claim=false){
   const ask=async member=>{
     if(member.who==='B'){
       await asleep
-      throw Object.assign(Error('认领失败'),{transient:false})
+      throw Object.assign(Error('执行中断'),{transient:false})
     }
     if(++calls===1)return {quota:true}
     return {}
   }
-  // Persist the wait and race the claims independently of build's retry policy.
+  // Persist the wait and race the two actions independently of build's retry policy.
   ask.execute=async(run,save,signal,call)=>{
     lateSave=()=>save({...run,late:true})
     const [first,task]=run.tasks
-    if(!claim){
+    if(!parallel){
       first.state='integrated'
       run.head='integrated'
     }
@@ -78,7 +77,7 @@ async function start(claim=false){
       await call(member)
       save(run)
     }
-    await Promise.all((claim?people:[people[0]]).map(request))
+    await Promise.all((parallel?people:[people[0]]).map(request))
   }
   const p=planner(storage,{ask})
   const {hash}=await draft(p,0)
@@ -108,13 +107,13 @@ test('plan-stop clears persisted quota and wait errors',async()=>{
     clean(x)
   }
 })
-test('failed claim aborts the sleeping peer before another draft',async()=>{
+test('failed parallel execution aborts the sleeping peer before another draft',async()=>{
   const f=await start(true)
   await tick()
   assert.equal(f.p.busy(room),false)
   const blocked=f.storage.get(key)
   assert.equal(blocked.status,'blocked')
-  assert.equal(blocked.error,'认领失败')
+  assert.equal(blocked.error,'执行中断')
   const next=await f.draft(f.p,1)
   f.wake()
   await tick()
@@ -131,25 +130,34 @@ test('late saves update only the historical version',async()=>{
   assert.equal(f.storage.get(key+'/1').late,true)
   assert.deepEqual(f.storage.get(key),next)
 })
-test('restart immediately blocks and cleans the run, then persists partial delivery',async()=>{
+test('polling a recovered room launches exactly one resume without a shutdown marker',async()=>{
   const {storage,p}=await start()
-  const restarted=planner(storage)
+  let resumes=0
+  const restarted=planner(storage,{ask:{execute(run,save,signal,ask,options){
+    assert.equal(options.resume,true)
+    resumes++
+    run.status='done'
+    save(run)
+  }}})
   const x=restarted.get(room)
-  assert.equal(x.status,'blocked')
-  assert.match(x.error,/服务中断/)
+  assert.equal(x.status,'running')
+  assert.equal(restarted.get(room).status,'running')
+  assert.equal(restarted.busy(room),true)
   clean(x)
   clean(storage.get(key))
   await tick()
-  partial(storage.get(key))
+  assert.equal(resumes,1)
+  assert.equal(storage.get(key).status,'done')
   await p.close()
 })
-test('close persists the stopped run and integrated work before returning',async()=>{
+test('close persists a resumable run and integrated work before returning',async()=>{
   const {p,storage,signal}=await start()
   await p.close()
   assert.equal(signal.aborted,true)
   const x=storage.get(key)
-  assert.equal(x.status,'blocked')
-  assert.equal(x.error,shutdown)
+  assert.equal(x.status,'running')
+  assert.ok(Number.isFinite(Date.parse(x.interruptedAt)))
+  assert.equal(x.head,'integrated')
   clean(x)
   partial(x)
 })
@@ -189,8 +197,9 @@ for(const action of ['plan-stop','close']){
     // Allow any recovery started by get() to finish its own delayed save.
     await tick()
     for(const x of [storage.get(key),storage.get(key+'/1'),p.get(room)]){
-      assert.equal(x.status,cancel?'cancelled':'blocked')
-      assert.equal(x.error,cancel?undefined:shutdown)
+      assert.equal(x.status,cancel?'cancelled':'running')
+      assert.equal(x.error,undefined)
+      if(!cancel)assert.ok(x.interruptedAt)
       clean(x)
       partial(x)
     }

@@ -24,6 +24,23 @@ const starts=(sim,re)=>sim.state.log.filter(l=>re.test(l.text))
  assert.deepEqual(p.staffing.docs,['Gemini'])
  assert.equal(p.tasks.find(t=>t.id==='T4').kind,'docs')
 }
+// Explicit owners stay pinned. Only an independent reviewer can override company preference.
+for(const [roles,expected] of [
+ [['审查员'],'审查员'],
+ [[], 'codex'],
+ [['claude'],'codex'],
+ [['审查员','codex'],'codex']
+]){
+ const members=['claude','审查员','codex'].map(who=>({
+   who,runtime:who==='codex'?'codex':'claude',role:roles.includes(who)?'reviewer':'analyst'
+ }))
+ const plan=createPlan({tasks:[{...tasks[2],owner:'claude'}],members})
+ assert.deepEqual(plan.staffing.implement,['codex'])
+ const {state}=simulate(plan,{outcome:approve})
+ assert.equal(state.status,'done')
+ assert.equal(state.tasks[0].worker,'claude')
+ assert.equal(state.tasks[0].reviewer,expected)
+}
 // 2. Waves and claim calls → dispatch as soon as deps and a member are free; reviewers from another company.
 {
  const sim=simulate(createPlan({tasks,members:team()}),{outcome:approve})
@@ -106,4 +123,88 @@ const starts=(sim,re)=>sim.state.log.filter(l=>re.test(l.text))
  assert.ok(starts(sim,/^分配 T3 → /).every(l=>/Codex/.test(l.text)))
  assert.equal(starts(sim,/分钟后由 Codex 重试/).length,2)
 }
-console.log('verify-scheduler: 8 cases passed')
+// A cooldown permits one final attempt. An exhausted executor gets no extra attempts.
+for(const exhausted of [false,true]){
+ const calls=[]
+ const plan=createPlan({tasks:[tasks[2]],members:team()})
+ const {state}=simulate(plan,{maxSteps:12,outcome:(a,s,now)=>{
+   calls.push(now)
+   return {minutes:0,error:{class:'transient',message:'HTTP 429',exhausted}}
+ }})
+ assert.deepEqual(calls,exhausted?[0]:[0,MIN,4*MIN,14*MIN])
+ assert.equal(state.status,'needs-decision')
+ assert.equal(state.tasks[0].state,'needs-user')
+ assert.equal(state.tasks[0].question,'HTTP 429')
+ assert.equal(state.wakeAt,null)
+}
+// A pinned owner can request a prerequisite without consuming a repair.
+{
+ const s=createPlan({tasks:[{id:'P',owner:'Claude',files:['a','b']}],members:team()})
+ const [first]=tick(s,0)
+ assert.equal(first.who,'Claude')
+ const child={id:'Sub1',files:['b'],owner:'Claude'}
+ report(s,{...first,type:'done',defer:{files:['a'],deps:['Sub1'],child}},1)
+ assert.equal(s.tasks[0].attempts,0)
+ assert.equal(s.tasks[0].state,'pending')
+ assert.deepEqual(s.tasks[0].files,['a'])
+ const sim=simulate(s,{start:1,outcome:approve})
+ assert.equal(sim.state.status,'done')
+ assert.equal(sim.state.tasks[0].worker,'Claude')
+ assert.equal(sim.state.tasks[0].attempts,0)
+}
+// Fatal failures exclude only the failing seat. Exhaustion stops instead of looping.
+{
+ const s=createPlan({tasks:[tasks[2]],members:team()})
+ const sim=simulate(s,{outcome:a=>a.op==='review'?{error:{class:'fatal',message:'offline'}}:{}})
+ assert.equal(sim.state.status,'needs-decision')
+ assert.match(sim.state.tasks[0].question,/offline/)
+ assert.deepEqual(sim.state.tasks[0].reviewExcluded,['Claude','Gemini'])
+ assert.equal(sim.state.tasks[0].attempts,0)
+}
+// Task checks stop immediately. A member failure survives reassignment until success or user retry.
+{
+ const s=createPlan({tasks:[tasks[2]],members:team()})
+ const fail=(now,message,exhausted)=>{
+   const [action]=tick(s,now)
+   report(s,{...action,type:'done',error:{class:'fatal',message,exhausted}},now)
+ }
+ const t=s.tasks[0]
+ fail(0,'上下文太大，请拆分任务',true)
+ assert.equal(t.state,'needs-user')
+ assert.deepEqual(t.excluded,[])
+ assert.equal(t.question,'上下文太大，请拆分任务')
+ report(s,{type:'decide',task:t.id,choice:'retry'},1)
+ const first='登录失败'+'x'.repeat(1000)
+ fail(2,first,false)
+ fail(3,'模型不可用',false)
+ fail(4,'权限不足'+'y'.repeat(1000),false)
+ assert.equal(t.state,'needs-user')
+ assert.ok(t.question.startsWith(first))
+ assert.match(t.question,/Claude：模型不可用\nGemini：权限不足/)
+ assert.ok(t.question.length<=1500)
+ report(s,{type:'decide',task:t.id,choice:'retry'},5)
+ fail(31*MIN,'缺少输入文件',true)
+ assert.equal(t.question,'缺少输入文件')
+}
+// Redesign observes the same retry deadline as other actions.
+{
+ let attempts=0
+ const sim=simulate(createPlan({tasks:[tasks[2]],members:team()}),{outcome:a=>{
+   if(a.op==='redesign'&&!attempts++)return {error:{class:'transient'},minutes:0}
+   return {}
+ }})
+ const designs=starts(sim,/^重新设计 T3/)
+ assert.equal(designs.length,2)
+ assert.equal(designs[1].at-designs[0].at,MIN)
+ assert.equal(sim.state.status,'needs-decision')
+}
+// The executor has already consumed or ruled out a same-directory continuation.
+for(const stage of ['implement','review']){
+ const s=createPlan({tasks:[tasks[2]],members:team()})
+ const sim=simulate(s,{outcome:a=>a.op===stage?{error:{class:'timeout',message:'调用超时',exhausted:true}}:approve(a)})
+ assert.equal(sim.state.status,'needs-decision')
+ assert.equal(sim.state.tasks[0].question,'调用超时')
+ assert.equal(sim.state.wakeAt,null)
+ assert.equal(starts(sim,/^分配 T3/).length,1)
+}
+console.log('PASS scheduler dispatch, escalation, recovery and retry limits')
