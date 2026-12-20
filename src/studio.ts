@@ -493,6 +493,13 @@ function planView(d:Room,study:boolean){
  }
  if(x?.dir)el(content,'p','运行目录 · '+x.dir,'muted copy')
  if(x?.patch)el(content,'p','交付补丁 · '+x.patch,'good copy')
+ if(x?.partial&&(x.status==='blocked'||x.status==='cancelled')){
+   const partial=el(content,'section','','box')
+   const done=x.partialTasks?.length?x.partialTasks:(x.tasks??[]).filter(t=>t.state==='integrated').map(t=>t.id)
+   el(partial,'h3','部分交付补丁','good')
+   el(partial,'p',x.partial,'good copy')
+   el(partial,'p',(done.length?'已集成 '+done.join('、')+'。':'')+'可先应用这份补丁，再修订计划；修订后的计划从当时的仓库重新开始。','muted copy')
+ }
  if(x?.status==='draft'){
    const gate=el(content,'section','','box plan-gate')
    el(gate,'p',approval,'copy')
