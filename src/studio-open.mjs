@@ -1,5 +1,4 @@
 import {execFile} from 'node:child_process'
-import {createHash} from 'node:crypto'
 import {existsSync,lstatSync,mkdirSync,readFileSync,realpathSync,statSync,writeFileSync} from 'node:fs'
 import {dirname,isAbsolute,join,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -8,6 +7,9 @@ import {act} from './core.mjs'
 import {dataDir} from './data-dir.mjs'
 import {USER} from './identity.mjs'
 import {resolveCommand,searchPath,withEnv} from './platform.mjs'
+import {projectRoomId,registerProject} from './projects.mjs'
+
+export {projectRoomId}
 
 export const ENTRY_REL_PATH='.orca/roundtable.roundtable'
 const defaultSourceFile=fileURLToPath(new URL('../main.roundtable',import.meta.url))
@@ -16,10 +18,6 @@ const defaultFs={existsSync,lstatSync,mkdirSync,readFileSync,realpathSync,statSy
 // UNC and other network paths are not local projects.
 const isLocalPath=p=>typeof p==='string'&&!p.includes('\0')&&isAbsolute(p)&&!/^[\\/]{2}/.test(p)
 const callHost=(host,method,params)=>typeof host==='function'?host(method,params):host.call(method,params)
-
-export function projectRoomId(realPath){
- return 'proj_'+createHash('sha256').update(realPath).digest('hex').slice(0,24)
-}
 
 export function listStudioRooms(db){
  const ids=new Set((db.get('members-v3')??[]).map(p=>p?.room).filter(Boolean))
@@ -137,8 +135,7 @@ export async function openStudio({
  }catch{
    return runFallback()
  }
- const projId=projectRoomId(real)
- const nextRoom=db?.get?.('project/'+projId)?projId:targetRoom
+ const nextRoom=db?registerProject(db,real):targetRoom
  try{
    await prepareWorkspaceEntry({workspacePath:ws.path,fs:io,git,sourceFile})
  }catch{

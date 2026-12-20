@@ -7,7 +7,23 @@ import {choosePath,isRoot,systemEnv} from './platform.mjs'
 
 // UNC and other network paths are not local projects.
 const localPath=p=>typeof p==='string'&&isAbsolute(p)&&!/^[\\/]{2}/.test(p)
+const existingDir=p=>{
+ if(!localPath(p)||p.includes('\0'))return false
+ try{return statSync(p).isDirectory()}catch{return false}
+}
 
+export function projectRoomId(realPath){
+ return 'proj_'+createHash('sha256').update(realPath).digest('hex').slice(0,24)
+}
+export function registerProject(db,realPath){
+ const id=projectRoomId(realPath)
+ if(db.get?.('project/'+id)?.path!==realPath)db.set?.('project/'+id,{path:realPath})
+ const prev=db.get?.('recent-projects')
+ const list=Array.isArray(prev)?prev:[]
+ const next=[realPath,...list.filter(p=>p!==realPath)].slice(0,8)
+ if(!Array.isArray(prev)||prev.length!==next.length||prev.some((p,i)=>p!==next[i]))db.set?.('recent-projects',next)
+ return id
+}
 export function projectFor(db,room){
  const path=db.get('project/'+room)?.path||db.get('plan/'+room)?.spec?.repo
  return path?{path,name:basename(path)||path}:null
@@ -23,7 +39,11 @@ export async function projects(db,host,{mode,path,room}){
    }))
    const local=(list?.workspaces??[]).filter(w=>(w.hostId==null||w.hostId==='local')&&localPath(w.path))
    const current=local.find(w=>w.id===ctx?.workspaceId)?.path
-   const paths=[...new Set([current,...(db.get('recent-projects')??[]),...local.map(w=>w.path)].filter(Boolean))]
+   const saved=db.get('recent-projects')
+   const raw=Array.isArray(saved)?saved:[]
+   const recent=raw.filter(existingDir)
+   if(recent.length!==raw.length)db.set('recent-projects',recent)
+   const paths=[...new Set([current,...recent,...local.map(w=>w.path)].filter(Boolean))]
    return {paths,current:current??'',available:!!list}
  }
  if(mode==='room'){
@@ -54,8 +74,5 @@ export async function projects(db,host,{mode,path,room}){
  }
  try{path=realpathSync(path)}catch{throw Error('无法打开目录，请检查路径与权限')}
  if(!statSync(path).isDirectory())throw Error('请指定目录，不能选择文件')
- const id='proj_'+createHash('sha256').update(path).digest('hex').slice(0,24)
- db.set('project/'+id,{path})
- db.set('recent-projects',[path,...(db.get('recent-projects')??[]).filter(p=>p!==path)].slice(0,8))
- return {room:id}
+ return {room:registerProject(db,path)}
 }
