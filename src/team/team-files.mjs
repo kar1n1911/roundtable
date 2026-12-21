@@ -1,6 +1,6 @@
 import {readFile,writeFile,stat} from 'node:fs/promises'
 import {parseTeam} from './templates.mjs'
-import {choosePath} from './platform.mjs'
+import {choosePath} from '../platform.mjs'
 async function choose(save){
  try{return await choosePath(save?{kind:'save',title:'另存团队配置',name:'roundtable-team.json'}:{kind:'open',title:'导入圆桌团队配置'})}
  catch{throw Error('无法打开系统文件选择器，请使用 JSON 文本')}

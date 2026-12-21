@@ -9,15 +9,15 @@ import {DatabaseSync} from 'node:sqlite'
 import {setImmediate as flush,setTimeout as delay} from 'node:timers/promises'
 import {fileURLToPath} from 'node:url'
 import {promisify} from 'node:util'
-import {manager,planRoster} from '../src/team.mjs'
+import {manager,planRoster} from '../src/team/team.mjs'
 import {act} from '../src/core.mjs'
-import {catalog,localAPI,localReply} from '../src/catalog.mjs'
-import {autoLevels,forStage,levelsFor,validateEffort} from '../src/effort.mjs'
-import {command,researchCall,selectModel,parseAction,correctionHint,conflictHint,discussionData} from '../src/runtime.mjs'
-import {chat} from '../src/orca-chat.mjs'
-import {normalize,available,schedulable,label} from '../src/members.mjs'
-import {presets,parseTeam,preview,exportTeam} from '../src/templates.mjs'
-import {teamFile} from '../src/team-files.mjs'
+import {catalog,localAPI,localReply} from '../src/runtime/catalog.mjs'
+import {autoLevels,forStage,levelsFor,validateEffort} from '../src/runtime/effort.mjs'
+import {command,researchCall,selectModel,parseAction,correctionHint,conflictHint,discussionData} from '../src/runtime/runtime.mjs'
+import {chat} from '../src/runtime/orca-chat.mjs'
+import {normalize,available,schedulable,label} from '../src/team/members.mjs'
+import {presets,parseTeam,preview,exportTeam} from '../src/team/templates.mjs'
+import {teamFile} from '../src/team/team-files.mjs'
 import {LEGACY_USER,USER} from '../src/identity.mjs'
 import {withEnv} from '../src/platform.mjs'
 import {fakeCli,removeTree,waitExit} from './fixtures.mjs'
@@ -79,7 +79,7 @@ async function checkUpgrade(dir,legacyFile){
  const {bus,root}=await import('../src/bus.mjs')
  assert.equal(root,join(dir,'.orca-roundtable'))
  const b=bus()
- const worker=await import('../src/worker.mjs')
+ const worker=await import('../src/orca/worker.mjs')
  let request
  let timer,calls=0
  const read={room:'demo',op:'read'}

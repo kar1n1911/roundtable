@@ -1,10 +1,10 @@
 import {validateMaterials} from './materials.mjs'
 import {fitHistory,budgetBytes} from './research-budget.mjs'
-import {inWorkspace} from './runtime.mjs'
-import {forStage,frozenEffort} from './effort.mjs'
+import {inWorkspace} from '../runtime/runtime.mjs'
+import {forStage,frozenEffort} from '../runtime/effort.mjs'
 import {randomUUID,randomInt} from 'node:crypto'
-import {roles} from './profiles.mjs'
-import {researchCall} from './runtime.mjs'
+import {roles} from '../team/profiles.mjs'
+import {researchCall} from '../runtime/runtime.mjs'
 
 const stages={
  answer:'独立作答。给出可复核的推导、假设和局限。不要猜测其他人的答案。',

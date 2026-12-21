@@ -4,7 +4,7 @@ import {join,resolve} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {fileURLToPath} from 'node:url'
 import {bus,root} from './src/bus.mjs'
-import {manager} from './src/team.mjs'
+import {manager} from './src/team/team.mjs'
 import {act,previewBoard} from './src/core.mjs'
 import {USER} from './src/identity.mjs'
 

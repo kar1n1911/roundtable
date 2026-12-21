@@ -7,15 +7,15 @@ import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,readdirSync,
 import {delimiter,join,basename} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {fakeCli,removeTree} from './fixtures.mjs'
-import {planner} from '../src/plans.mjs'
-import {build,commandFor,digest,dispatch,normalize,snapshot} from '../src/build.mjs'
-import {effectiveMode} from '../src/cli-permissions.mjs'
-import {execute,cliTimeout,nativeCLI} from '../src/runtime.mjs'
-import {forStage} from '../src/effort.mjs'
+import {planner} from '../src/plan/plans.mjs'
+import {build,commandFor,digest,dispatch,normalize,snapshot} from '../src/plan/build.mjs'
+import {effectiveMode} from '../src/runtime/cli-permissions.mjs'
+import {execute,cliTimeout,nativeCLI} from '../src/runtime/runtime.mjs'
+import {forStage} from '../src/runtime/effort.mjs'
 import {resolveCommand,searchPath,systemEnv} from '../src/platform.mjs'
-import {manager} from '../src/team.mjs'
-import {presets} from '../src/templates.mjs'
-import {roles} from '../src/profiles.mjs'
+import {manager} from '../src/team/team.mjs'
+import {presets} from '../src/team/templates.mjs'
+import {roles} from '../src/team/profiles.mjs'
 
 const exec=promisify(execFile)
 
@@ -63,7 +63,7 @@ async function repository(root,seed){
   return repo
 }
 
-// Native members edit plan tasks directly in an exported copy of the task head (src/build.mjs).
+// Native members edit plan tasks directly in an exported copy of the task head (src/plan/build.mjs).
 // Real dispatch and real git run against fake codex, claude and agy CLIs from tests/fixtures.mjs.
 // One fake for all three native runtimes. It logs how it was called, then edits its working directory as the scenario script says.
 const fake=String.raw`

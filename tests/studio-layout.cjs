@@ -94,7 +94,7 @@ async function check(){
        return {room:'test',project:window.noProject?null:project,permission,edits,projectRead:true,peers,study,online,tasks,events:[],plan:window.plan}
      }}}
    })
-   await page.addScriptTag({content:bundle('src/studio.ts')})
+   await page.addScriptTag({content:bundle('src/orca/studio.ts')})
    await page.locator('article').waitFor()
    for(const online of [false,true]){
      if(online){
@@ -666,7 +666,7 @@ function raceHost(initial){
  if(initial)hold(initial,['init','studio-list'].includes(initial)?undefined:'A')
 }
 async function checkSwitches(browser){
- const script=bundle('src/studio.ts')
+ const script=bundle('src/orca/studio.ts')
  const page=await browser.newPage()
  const errors=[]
  page.on('pageerror',e=>errors.push(e.message))
@@ -870,7 +870,7 @@ async function checkSwitches(browser){
  await start()
  await run(()=>go(3))
  // Execute the sidebar's actual formatter without a JSX runtime.
- const panel=readFileSync('src/panel.tsx','utf8')
+ const panel=readFileSync('src/orca/panel.tsx','utf8')
  const formatter=['quotaTime','quotaNotice'].map(name=>panel.match(new RegExp('function '+name+'\\([^]*?\\n}'))[0]).join('\n')
  const sidebar=new Function(stripTypeScriptTypes(formatter)+'\nreturn quotaNotice')()
  for(const status of ['running','cancelled','blocked'])for(const taskLevel of [true,false]){

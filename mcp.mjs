@@ -1,4 +1,4 @@
-import {teamTools,callTeam} from './src/team-tools.mjs'
+import {teamTools,callTeam} from './src/team/team-tools.mjs'
 import {createInterface} from 'node:readline'
 import {setTimeout as delay} from 'node:timers/promises'
 import {act} from './src/core.mjs'

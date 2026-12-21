@@ -1,9 +1,9 @@
 import temml from './vendor/temml.js'
 import type {Room,Material,Workflow,SavedWorkflow,Source} from './protocol'
 import type {} from 'orca/frame'
-import {USER} from './identity.mjs'
-import {roleNames} from './profiles.mjs'
-import {effortLabel} from './effort.mjs'
+import {USER} from '../identity.mjs'
+import {roleNames} from '../team/profiles.mjs'
+import {effortLabel} from '../runtime/effort.mjs'
 import {initMembers,membersView,opened as membersOpened,resetMembers,syncOAuth} from './studio-members'
 const bridge=window.orca.plugin
 const styles=document.createElement('style')

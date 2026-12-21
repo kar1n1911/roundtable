@@ -2,17 +2,17 @@ import {execFile} from 'node:child_process'
 import {existsSync,lstatSync,mkdirSync,readFileSync,realpathSync,statSync,writeFileSync} from 'node:fs'
 import {dirname,isAbsolute,join,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {root} from './bus.mjs'
-import {act} from './core.mjs'
-import {dataDir} from './data-dir.mjs'
-import {USER} from './identity.mjs'
-import {isRoot,resolveCommand,searchPath,withEnv} from './platform.mjs'
-import {projectRoomId,registerProject} from './projects.mjs'
+import {root} from '../bus.mjs'
+import {act} from '../core.mjs'
+import {dataDir} from '../data-dir.mjs'
+import {USER} from '../identity.mjs'
+import {isRoot,resolveCommand,searchPath,withEnv} from '../platform.mjs'
+import {projectRoomId,registerProject} from '../projects.mjs'
 
 export {projectRoomId}
 
 export const ENTRY_REL_PATH='.orca/roundtable.roundtable'
-const defaultSourceFile=fileURLToPath(new URL('../main.roundtable',import.meta.url))
+const defaultSourceFile=fileURLToPath(new URL('../../main.roundtable',import.meta.url))
 const defaultFs={existsSync,lstatSync,mkdirSync,readFileSync,realpathSync,statSync,writeFileSync}
 
 // UNC and other network paths are not local projects.

@@ -1,9 +1,9 @@
 // The studio's 成员 page: the backend, each seat, adding a model and importing a team.
 // It renders plain DOM through the helpers the studio passes in, like the rest of the studio.
-import {normalize,available,label} from './members.mjs'
-import {autoLevels,effortLabel,levelsFor} from './effort.mjs'
-import {seats,roleNames,roles,nextName} from './profiles.mjs'
-import {exportTeam,parseTeam,presets,preview} from './templates.mjs'
+import {normalize,available,label} from '../team/members.mjs'
+import {autoLevels,effortLabel,levelsFor} from '../runtime/effort.mjs'
+import {seats,roleNames,roles,nextName} from '../team/profiles.mjs'
+import {exportTeam,parseTeam,presets,preview} from '../team/templates.mjs'
 import type {Room,OAuthState} from './protocol'
 
 type Peer=NonNullable<Room['peers']>[number]

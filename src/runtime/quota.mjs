@@ -1,6 +1,6 @@
 // Quota error detection and reset-time parsing across agy, Claude, Codex and ChatGPT.
 import {execFile} from 'node:child_process'
-import {resolveCommand,searchPath,withEnv} from './platform.mjs'
+import {resolveCommand,searchPath,withEnv} from '../platform.mjs'
 
 const makeNone=()=>({at:null,window:'unknown',source:''})
 

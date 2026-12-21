@@ -1,6 +1,6 @@
 import {cliPermissions,effectiveMode} from './cli-permissions.mjs'
 import {agyResult,agyTools,retryTools} from './agy.mjs'
-import {withProject} from './project-read.mjs'
+import {withProject} from '../project-read.mjs'
 import {realpathSync,statSync} from 'node:fs'
 import {isAbsolute} from 'node:path'
 import {advertised,validateEffort} from './effort.mjs'
@@ -11,8 +11,8 @@ import {mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {connection} from './oauth.mjs'
-import {instructions} from './profiles.mjs'
-import {checkCommandLine,isRoot,resolveCommand,searchPath,withEnv} from './platform.mjs'
+import {instructions} from '../team/profiles.mjs'
+import {checkCommandLine,isRoot,resolveCommand,searchPath,withEnv} from '../platform.mjs'
 const client=connection()
 const resetMonth='(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?'
 const resetTime=`[~<]?(?:\\d{1,2}:\\d{2}|\\d{1,2}\\s*(?:[ap]m\\b|[ap]\\.m\\.(?!\\w))|\\d+\\s*(?:s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)\\b)|(?:a|an)\\s+(?:minute|hour|day)\\b|\\d{4}-\\d{2}-\\d{2}(?:T|\\b)|\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?\\b|${resetMonth}\\s+\\d{1,2}\\b|\\d{1,2}\\s+${resetMonth}(?!\\w)|(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(?:day)?\\b[\\s,]+(?:at\\s+)?\\d|tomorrow\\b|today\\s+at\\b|noon\\b|midnight\\b`

@@ -16,7 +16,7 @@ test('worker reads board',async()=>{
  await w.deactivate()
 })
 test('worker notifies once when a running plan is delivered',async()=>{
- const {noticeRefresher}=await import('./notify.mjs')
+ const {noticeRefresher}=await import('../team/notify.mjs')
  const {listStudioRooms}=await import('./studio-open.mjs')
  const plan={version:3,status:'running',spec:{plan:{goal:'交付目标'}}}
  const db=new Map([['plan/main',plan]])

@@ -1,4 +1,4 @@
-import {projectFor} from './projects.mjs'
+import {projectFor} from '../projects.mjs'
 
 function body(prefix,text){
  const line=typeof text==='string'?text.split(/[\r\n\u2028\u2029]/,1)[0].trim():''

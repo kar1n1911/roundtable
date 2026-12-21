@@ -1,7 +1,7 @@
 import {execFile} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {promisify} from 'node:util'
-import {orcaCommand} from './platform.mjs'
+import {orcaCommand} from '../platform.mjs'
 const exec=promisify(execFile)
 async function call(args,signal){
  try{

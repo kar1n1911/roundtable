@@ -1,6 +1,6 @@
 import {execFile} from 'node:child_process'
 import {docxText} from './docx.mjs'
-import {findExecutable,platform} from './platform.mjs'
+import {findExecutable,platform} from '../platform.mjs'
 
 const maxFile=6*1024*1024
 export function validateMaterials(items=[]){
