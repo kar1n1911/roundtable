@@ -73,8 +73,12 @@ async function check(){
        if(input.action==='service-start')online=true
        if(input.action==='permission'){permission=input.permission;edits=[]}
        if(input.action==='apply-edit')edits=edits.filter(e=>e.id!==input.editId)
+       if(window.memberFailure){
+         Object.assign(peers[0],{health:'failed',reason:'登录失效',excluded:false,paused:true})
+         window.memberFailure=false
+       }
        if(input.action==='start')peers.push({who:input.member,role:input.role,runtime:'oauth',provider:input.provider,model:input.model,effort:input.effort,state:'空闲',paused:false,credit:2})
-       if(input.action==='pause'||input.action==='resume'){const p=peers.find(p=>p.who===input.member);p.paused=input.action==='pause'}
+       if(input.action==='pause'||input.action==='resume'){const p=peers.find(p=>p.who===input.member);p.excluded=input.action==='pause';p.health='ok';delete p.reason;p.paused=p.excluded}
        if(input.action==='detach')peers.splice(peers.findIndex(p=>p.who===input.member),1)
        if(input.action==='service-stop')online=false
        if(input.action==='plan-approve')window.plan={...window.plan,status:'running',tasks:[{...spec.plan.tasks[0],state:'approved',worker:'成员0',feedback:'首轮审查意见\n已通过不显示'},{...spec.plan.tasks[1],state:'working',worker:'成员1',feedback:'首轮门禁未通过\n第二轮修复中'}]}
@@ -415,13 +419,23 @@ async function check(){
    const started=await last()
    assert.deepEqual([started.action,started.member,started.provider,started.model,started.effort,started.role],['start','研究员甲','chatgpt','gpt-y','auto','researcher'])
    await page.getByRole('heading',{name:'成员 · 8'}).waitFor()
-   await page.getByRole('button',{name:'暂停'}).first().click()
+   await page.getByRole('button',{name:'排除',exact:true}).first().click()
    assert.deepEqual([(await last()).action,(await last()).member],['pause','成员0'])
+   await page.getByText(/^已排除 · 本轮剩余/).waitFor()
+   await page.getByRole('button',{name:'启用',exact:true}).click()
+   assert.deepEqual([(await last()).action,(await last()).member],['resume','成员0'])
+   await page.getByRole('button',{name:'启用',exact:true}).waitFor({state:'detached'})
+   await page.evaluate(()=>{window.memberFailure=true})
+   await page.locator('#refresh').click()
+   await page.getByText(/^故障：登录失效 · 本轮剩余/).waitFor()
+   await page.getByRole('button',{name:'恢复',exact:true}).click()
+   assert.deepEqual([(await last()).action,(await last()).member],['resume','成员0'])
    await page.getByRole('button',{name:'解绑'}).last().click()
    await page.locator('.confirm').getByRole('button',{name:'确认',exact:true}).click()
    assert.deepEqual([(await last()).action,(await last()).member],['detach','研究员甲'])
    await page.getByText('团队预设与导入').click()
    await page.getByRole('heading',{name:'团队预览 · 3 人'}).waitFor()
+   assert.deepEqual(await page.locator('#t-mode option').allTextContents(),['仅添加缺少的成员，保持排除','启用这支团队，保留其他成员','仅启用这支团队，排除其他成员'])
    const titleInput=page.locator('#t-title')
    const uniformInput=page.locator('#t-uniform')
    const uniformRow=page.locator('.wf-inline')
@@ -463,7 +477,7 @@ async function check(){
    await page.getByRole('button',{name:'保存为我的模板'}).click()
    await page.getByText('已保存，可跨项目选用').waitFor()
    assert.equal((await page.evaluate(()=>window.stored['team-templates']))[0].name,'ChatGPT 单入口')
-   await page.getByRole('button',{name:'导入并保持暂停'}).click()
+   await page.getByRole('button',{name:'导入并保持排除'}).click()
    const imported=await last()
    assert.equal(imported.action,'team-import');assert.equal(imported.teamMode,'paused');assert.match(imported.json,/ChatGPT 单入口/)
    await shot('members')

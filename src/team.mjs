@@ -1,3 +1,4 @@
+import {normalize,available,schedulable} from './members.mjs'
 import {normalizeWorkflow,workflowQuestion} from './workflows.mjs'
 import {permissions} from './permissions.mjs'
 import {parseTeam,preview,validName} from './templates.mjs'
@@ -26,6 +27,13 @@ async function recovery(error,signal){
  if(isTransient(error,signal))return {retries:2}
 }
 
+export function planRoster(list){
+ return list.filter(available).map(p=>{
+   const {who,model,role,runtime,session,port}=p
+   return {who,model,role,runtime,...frozenEffort(p),...(port?{port}:{}),...(session?{session}:{})}
+ })
+}
+
 export function manager(orca,read,run=execute,resolveModel=selectModel,options={}){
  const key='members-v3',jobs=new Map(),wakeups=new Map()
  let tail=Promise.resolve(),closed=false
@@ -41,8 +49,8 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
    return rights.access(room,root)
  }
  const study=research(orca.storage,serial,options.publish??publishResearch,options.invoke,accessFor)
- const load=async()=>await orca.storage.get(key)??[]
- const save=peers=>orca.storage.set(key,peers)
+ const load=async()=>(await orca.storage.get(key)??[]).map(normalize)
+ const save=peers=>orca.storage.set(key,peers.map(normalize))
  const id=p=>p.room+'/'+p.who
  const memoryKey=p=>'memory/'+id(p)
  const memory=async p=>await orca.storage.get(memoryKey(p))??[]
@@ -53,6 +61,7 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
      wakeups.delete(key)
    }
    delete p.sleepUntil
+   if(p.health==='cooldown')p.health='ok'
  }
  function resetFailures(p){
    clearWake(p)
@@ -61,7 +70,7 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
  function pause(p){
    resetFailures(p)
    delete p.retryQuestion
-   p.paused=true;p.state='暂停'
+   p.excluded=true;p.state='空闲'
  }
  function schedule(p){
    const key=id(p),{room,who}=p
@@ -86,12 +95,12 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
    if(!validName(member))throw Error('成员名限 1–48 个字母、数字、汉字、下划线或连字符，请避开保留名')
    const p=peers.find(x=>x.room===room&&x.who===member)
    if(action==='forget'){
-     if(p&&!p.paused)throw Error('请先暂停成员再清除笔记')
+     if(p&&available(p))throw Error('请先排除成员再清除笔记')
      await orca.storage.set(memoryKey({room,who:member}),[])
      return
    }
    if(action==='effort'){
-     if(!p?.paused)throw Error('请先暂停成员再调整思考等级')
+     if(!p||available(p))throw Error('请先排除成员再调整思考等级')
      const changed={...p,effort:input.effort||''}
      await resolveModel(changed)
      delete p.lastEffort
@@ -106,7 +115,7 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
      if(peers.some(x=>x.room===room&&x.who.toLowerCase()===member.toLowerCase()))throw Error('成员名已占用，请换一个名字')
      const role=input.role||def.role,model=input.model?.trim()||def.model
      if(!Object.hasOwn(roles,role)||(model&&!modelPattern.test(model)))throw Error('角色或模型无效')
-     const peer={...def,who:member,provider:def.who,room,role,model,cursor:0,credit:2,paused:false,force:true}
+     const peer={...def,who:member,provider:def.who,room,role,model,cursor:0,credit:2,excluded:false,health:'ok',force:true}
      if(def.runtime==='local'){
        if(!model)throw Error('请指定本机模型 ID')
        peer.port=localPort(input.port)
@@ -120,11 +129,11 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
      if(input.effort)peer.effort=input.effort
      if(!model&&peer.runtime==='oauth')peer.autoModel=true
      if(cache&&input.defer){
-       Object.assign(peer,{paused:true,force:false,unresolved:true,state:'暂停'})
+       Object.assign(peer,{excluded:true,force:false,unresolved:true,state:'空闲'})
      }else peer.model=await resolveModel(peer,cache)
      peers.push(peer)
    }else if(p){
-     if(action==='resume'&&!p.paused){
+     if(action==='resume'&&available(p)){
        resetFailures(p)
        p.credit=2
        return
@@ -142,7 +151,9 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
        resetFailures(p)
        delete p.retryQuestion
        p.cursor=read(room).cursor
-       p.paused=false;p.credit=2;p.force=false
+       p.excluded=false;p.health='ok';p.state='空闲';delete p.reason
+       p.credit=2;p.force=false
+       normalize(p)
      }
      else throw Error('未知操作')
    }
@@ -154,12 +165,12 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
    const current=peers.filter(p=>p.room===room)
    const rows=preview(team,current)
    if(rows.some(m=>m.status==='重名冲突'))throw Error('成员配置与现有成员冲突，请更名后再导入')
-   const others=current.filter(p=>!p.paused&&!rows.some(m=>m.who===p.who))
+   const others=current.filter(p=>available(p)&&!rows.some(m=>m.who===p.who))
    if(mode==='only'&&others.some(p=>jobs.has(id(p))))throw Error('请等待其他成员完成本次回复，再切换团队')
    const cache={}
    for(const m of rows){
      if(m.status==='新增')await start(peers,room,{...m,member:m.who,action:'start',defer:mode==='paused'},cache)
-     else if(m.status==='已暂停'&&mode!=='paused')await start(peers,room,{member:m.who,action:'resume'},cache)
+     else if(mode!=='paused'&&current.some(p=>p.who===m.who&&!available(p)))await start(peers,room,{member:m.who,action:'resume'},cache)
    }
    if(mode==='only')for(const p of others)pause(p)
    await save(peers)
@@ -171,14 +182,15 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
    const before=JSON.stringify(peers)
    for(const p of list){
      if(only&&p.who!==only)continue
-     if(reset&&!p.paused)p.credit=2
-     if(closed||p.paused||jobs.has(id(p)))continue
-     if(p.sleepUntil>Date.now()){
+     if(reset&&available(p))p.credit=2
+     if(closed||!available(p)||jobs.has(id(p)))continue
+     if(!schedulable(p)){
+       if(p.health!=='cooldown'||!Number.isFinite(p.sleepUntil))continue
        if(question)p.retryQuestion=question
        schedule(p)
        continue
      }
-     if(p.sleepUntil)clearWake(p)
+     if(p.health==='cooldown')clearWake(p)
      const pendingQuestion=question??p.retryQuestion
      delete p.retryQuestion
      const pending=board.events.some(e=>e.seq>p.cursor&&e.who!==p.who&&['say','task','submit','reject','release'].includes(e.op))
@@ -201,11 +213,11 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
        if(closed||jobs.get(id(p))!==token)return
        jobs.delete(id(p))
        const current=await load(),target=current.find(x=>id(x)===id(p))
-       if(!target||target.paused)return
+       if(!target||!available(target))return
        let posted=false,event,boardConflict=false
        try{
          if(token.signal.reason?.message==='权限已变更'||error?.message==='权限已变更'||answer?.grant?.revoked){
-           target.state='权限已变更，请核对改动后继续';target.force=false;target.paused=true;target.credit=Math.min(2,target.credit+1)
+           target.state='权限已变更，请核对改动后继续';target.force=false;target.health='confirm';target.reason=target.state;target.credit=Math.min(2,target.credit+1)
            await save(current);return
          }
          if(error)throw error
@@ -249,18 +261,19 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
              }
            }
            if(target.sleepUntil){
+             target.health='cooldown'
              target.force=force
              if(conflict)target.conflict=conflict
              if(question)target.retryQuestion=question
            }else{
-             target.paused=true;target.state=String(e?.message??e).slice(0,140)
+             target.health='failed';target.reason=target.state=String(e?.message??e).slice(0,140)
            }
          }
        }
        if(question&&!target.sleepUntil)target.lastAnswer={question,event,op:posted?answer.op:'failed'}
        await save(current)
        if(target.sleepUntil)schedule(target)
-       if(posted&&answer.op==='claim'&&target.credit>0&&!target.paused&&!closed&&!plans.busy(room)&&!study.active(await study.get(room))){
+       if(posted&&answer.op==='claim'&&target.credit>0&&schedulable(target)&&!closed&&!plans.busy(room)&&!study.active(await study.get(room))){
          if(!closed&&!plans.busy(room)&&!jobs.has(id(target)))await sync(current,room,read(room),false,question,target.who)
        }
      })
@@ -286,8 +299,8 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
  async function routeGoal({room,op,goal}){
    if(op!=='read'||typeof goal!=='string'||!goal.trim()||goal.length>4000||goal.includes('\0'))throw Error('请单独提交 1–4000 字符的目标')
    const lead=await serial(async()=>{
-     const available=(await load()).filter(p=>p.room===room&&!p.paused&&p.runtime!=='orca-chat')
-     return available.find(p=>p.role==='architect')??available[0]
+     const candidates=(await load()).filter(p=>p.room===room&&available(p)&&p.runtime!=='orca-chat')
+     return candidates.find(p=>p.role==='architect')??candidates[0]
    })
    if(!lead||closed)return {route:'research'}
    const token=new AbortController()
@@ -310,7 +323,7 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
    const r=await study.get(room),mode=rights.state(room).permission
    const busy=list.some(p=>jobs.has(id(p)))
    if(action==='mcp-status')return {room,permission:mode,busy,planBusy:plans.busy(room),study:view(r),
-     members:list.map(({who,role,runtime,model,paused,credit})=>({who,role,runtime,model,paused,credit,working:jobs.has(room+'/'+who)}))}
+     members:list.map(({who,role,runtime,model,excluded,health,reason,sleepUntil,paused,credit})=>({who,role,runtime,model,excluded,health,reason,sleepUntil,paused,credit,working:jobs.has(room+'/'+who)}))}
    if(action==='mcp-control'){
      if(mode!==permission||plans.busy(room)||!input.round||!['retry','skip','cancel'].includes(input.operation))throw Error('请核对轮次、操作与权限')
      await study.control(room,input.operation+'-research','',list,input.member,input)
@@ -322,15 +335,15 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
    if(typeof body!=='string'||!body.trim()||body.length>4000||body.includes('\0'))throw Error('题目需为 1–4000 字符')
    if(action==='mcp-ask'&&(!validName(who)||list.some(p=>p.who.toLowerCase()===who.toLowerCase())))throw Error('请使用独立的会话成员名')
    if(typeof all!=='boolean'||(all&&resume.length))throw Error('请单独选择全员或指定席位')
-   if(all)resume=list.filter(p=>p.paused).map(p=>p.who)
-   if(!Array.isArray(resume)||resume.some(name=>!list.some(p=>p.who===name&&p.paused)))throw Error('resume 只能指定已暂停的成员')
+   if(all)resume=list.filter(p=>!available(p)).map(p=>p.who)
+   if(!Array.isArray(resume)||resume.some(name=>!list.some(p=>p.who===name&&!available(p))))throw Error('resume 只能指定已排除、故障或待确认的成员')
    for(const member of new Set(resume))await start(peers,room,{member,action:'resume'})
-   const participants=list.filter(p=>!p.paused)
+   const participants=list.filter(available)
    if(!participants.length)throw Error('没有启用的成员，需明确指定 resume')
    const members=participants.map(p=>p.who)
    if(action==='mcp-research'){
      const board=read(room)
-     await study.control(room,'research',body,list,undefined,input)
+     await study.control(room,'research',body,participants,undefined,input)
      for(const p of participants){p.force=false;p.cursor=board.cursor}
      await save(peers)
      return {room,members,round:(await study.get(room)).id}
@@ -374,10 +387,7 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
      if(isPlan||plans.busy(room)){
        if(action&&!isPlan)throw Error('请先停止当前计划')
        if(study.active(await study.get(room))||list.some(p=>jobs.has(id(p))))throw Error('请等当前研究或讨论结束')
-       const roster=list.filter(p=>!p.paused).map(p=>{
-         const {who,model,role,runtime,session,port}=p
-         return {who,model,role,runtime,...frozenEffort(p),...(port?{port}:{}),...(session?{session}:{})}
-       })
+       const roster=planRoster(list)
        const access=await accessFor(room)
        if(['plan-approve','plan-decide'].includes(action)&&(!access||access.mode==='read'))throw Error('当前为只读，请切换至工作区读写后再执行')
        const plan=await plans.control(input,roster,await study.get(room),access)
@@ -402,16 +412,16 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
          const names=input.participants
          if(!Array.isArray(names)||names.length<2||new Set(names).size!==names.length)throw Error('请至少选择两位不同成员')
          selected=list.filter(p=>names.includes(p.who))
-         if(selected.length!==names.length||selected.some(p=>p.paused&&input.all!==true))throw Error('所选成员已变化，请刷新后重选')
+         if(selected.length!==names.length||selected.some(p=>!available(p)&&input.all!==true))throw Error('所选成员已变化，请刷新后重选')
          if(selected.some(p=>p.runtime==='orca-chat'))throw Error('请取消选择绑定的原生会话')
        }
        if(action==='research'&&input.all===true){
          if(study.active(await study.get(room)))throw Error('已有研究进行中')
-         for(const p of selected)if(p.paused)await start(peers,room,{member:p.who,action:'resume'})
+         for(const p of selected)if(!available(p))await start(peers,room,{member:p.who,action:'resume'})
        }
-       await study.control(room,action,input.body,selected,input.member,input,continuation)
+       await study.control(room,action,input.body,selected.filter(available),input.member,input,continuation)
        if(action==='research'){
-         for(const p of list)if(!p.paused){p.force=false;p.cursor=board.cursor}
+         for(const p of list)if(available(p)){p.force=false;p.cursor=board.cursor}
          await save(peers)
        }
      }
@@ -429,7 +439,7 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
    }),
    tick:()=>serial(async()=>{
      const peers=await load()
-     for(const room of new Set(peers.filter(p=>!p.paused).map(p=>p.room))){
+     for(const room of new Set(peers.filter(available).map(p=>p.room))){
        if(plans.busy(room))continue
        const r=await study.get(room)
        if(study.active(r))await study.advance(r)

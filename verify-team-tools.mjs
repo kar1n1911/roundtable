@@ -23,7 +23,7 @@ if(x.question){
 `)
 async function rpc(name,args={},fail=false){
  const request={id:1,jsonrpc:'2.0',method:name?'tools/call':'tools/list',params:{name,arguments:args}}
- const child=promisify(execFile)(process.execPath,['mcp.mjs'],{timeout:60000})
+ const child=promisify(execFile)(process.execPath,['mcp.mjs'],{timeout:60000,windowsHide:true})
  child.child.stdin.end(JSON.stringify(request)+'\n')
  const res=JSON.parse((await child).stdout).result
  if(!name)return res.tools.map(t=>t.name)
@@ -40,7 +40,7 @@ try{
  assert.deepEqual((await rpc('list_teams')).teams,[{room,project:'',active:0,total:2}])
  const ask={room,who:'Tester',body:'hello'}
  for(const changes of [{},{resume:['missing']},{resume,who:'one'},{resume,permission:'full'},{resume,action:'plan-approve'}])await rpc('ask_team',{...ask,...changes},true)
- assert.ok((await rpc('team_status',{room})).members.every(p=>p.paused))
+ assert.ok((await rpc('team_status',{room})).members.every(p=>p.excluded&&p.health==='ok'&&p.paused))
  const first=await rpc('ask_team',{...ask,resume:['one']})
  const answer=await rpc('wait_result',{room,round:first.round,seconds:5})
  assert.equal(answer.status,'done')

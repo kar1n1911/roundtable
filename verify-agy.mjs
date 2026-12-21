@@ -50,9 +50,11 @@ else fs.writeFileSync(log,'Print mode: soft-denying tool confirmation "Bash" at 
  assert.throws(()=>parseAction('{"op":"edit"}',{mode:'read'}))
  await team.request({room:'demo',op:'read',action:'start',member:'gemini',model:'blocked'})
  await team.request({room:'demo',op:'say',body:'test'})
- for(let i=0;i<100&&!db.get('members-v3')[0].paused;i++)await delay(30)
+ for(let i=0;i<1000&&db.get('members-v3')[0].health!=='failed';i++)await delay(30)
  const p=db.get('members-v3')[0]
- assert.ok(p.paused)
+ assert.equal(p.health,'failed')
+ assert.equal(p.excluded,false)
+ assert.match(p.reason,/拒绝 Bash/)
  assert.equal(p.credit,2)
  assert.match(p.state,/拒绝 Bash/)
  await team.tick()
@@ -69,7 +71,8 @@ else fs.writeFileSync(log,'Print mode: soft-denying tool confirmation "Bash" at 
  assert.equal(read().events.length,2)
  assert.equal(read().events.at(-1).body,'测试🌈'.repeat(6000)+'END')
  const member=db.get('members-v3').find(x=>x.who==='longagy')
- assert.equal(member.paused,false)
+ assert.equal(member.health,'ok')
+ assert.equal(member.excluded,false)
  assert.equal(member.credit,1)
  console.log('PASS concurrent agy, denial recovery, bounded retry, cleanup, invalid output, permission and credit')
 }finally{await team.drain();process.env.PATH=original;rmSync(dir,{recursive:true,force:true})}

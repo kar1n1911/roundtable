@@ -50,6 +50,7 @@ test('429 退回次数，冷却期间保留问题，到点无需轮询即可回�
  const {peer,advance,change,events,calls}=await setup(t,[limited])
  const {state}=peer()
  assert.match(state,/^暂时失败，约 \d\d:\d\d 重试（第 1 次）$/)
+ assert.equal(peer().health,'cooldown')
  assert.equal(peer().paused,false)
  assert.equal(peer().cursor,0)
  assert.equal(peer().credit,2)
@@ -68,15 +69,18 @@ test('429 退回次数，冷却期间保留问题，到点无需轮询即可回�
  assert.equal(peer().sleepUntil,undefined)
 })
 
-test('连续三次限流才暂停，暂停后不再重试',async t=>{
+test('连续三次限流才标记故障，故障后不再重试',async t=>{
  const {peer,advance,calls}=await setup(t,[limited,limited,limited])
  await advance(60000)
  assert.equal(peer().failures,2)
+ assert.equal(peer().health,'cooldown')
  assert.equal(peer().paused,false)
  assert.equal(peer().sleepUntil,Date.now()+180000)
  await advance(179999)
  assert.equal(calls(),2)
  await advance(1)
+ assert.equal(peer().health,'failed')
+ assert.equal(peer().reason,peer().state)
  assert.equal(peer().paused,true)
  assert.equal(peer().state,limited.message)
  assert.equal(peer().credit,2)
@@ -87,6 +91,7 @@ test('连续三次限流才暂停，暂停后不再重试',async t=>{
 test('额度重置时间优先于 429，重试保留提问轮次',async t=>{
  const error=Object.assign(new Error('429'),{code:'QUOTA',provider:'chatgpt',diagnostic:'Retry-After: 2'})
  const {peer,advance,calls}=await setup(t,[error],true)
+ assert.equal(peer().health,'cooldown')
  assert.equal(peer().paused,false)
  assert.equal(peer().credit,2)
  assert.match(peer().state,/^额度耗尽，约 \d\d:\d\d 自动恢复$/)
@@ -99,18 +104,22 @@ test('额度重置时间优先于 429，重试保留提问轮次',async t=>{
  assert.deepEqual(peer().lastAnswer,{question:1,event:2,op:'say'})
 })
 
-test('登录失效立即暂停',async t=>{
+test('登录失效立即标记故障',async t=>{
  const {peer,calls}=await setup(t,[new Error('登录失效')])
  assert.equal(calls(),1)
+ assert.equal(peer().health,'failed')
+ assert.equal(peer().reason,peer().state)
  assert.equal(peer().paused,true)
  assert.equal(peer().state,'登录失效')
  assert.equal(peer().sleepUntil,undefined)
 })
 
-test('协议纠正仍失败时暂停，即使错误文本包含 429',async t=>{
+test('协议纠正仍失败时标记故障，即使错误文本包含 429',async t=>{
  const malformed=Object.assign(new Error('协议错误 429'),{protocol:true})
  const {peer,calls}=await setup(t,[malformed,malformed])
  assert.equal(calls(),2)
+ assert.equal(peer().health,'failed')
+ assert.equal(peer().reason,peer().state)
  assert.equal(peer().paused,true)
  assert.equal(peer().state,malformed.message)
  assert.equal(peer().credit,2)
@@ -132,8 +141,9 @@ test('冷却时手动追加次数立即回复，原定时器不再触发',async 
  assert.equal(peer().credit,0)
 })
 
-test('手动恢复立即重试并重置失败次数，手动暂停取消重试',async t=>{
+test('手动恢复立即重试并重置失败次数，手动排除取消重试',async t=>{
  const {peer,change,advance,calls}=await setup(t,[new Error('ECONNRESET'),limited])
+ assert.equal(peer().health,'cooldown')
  assert.equal(peer().paused,false)
  await advance(10000)
  await change('resume')
@@ -152,6 +162,8 @@ test('超时只重试一次',async t=>{
  const {peer,advance,calls}=await setup(t,[timeout,timeout])
  await advance(60000)
  assert.equal(calls(),2)
+ assert.equal(peer().health,'failed')
+ assert.equal(peer().reason,peer().state)
  assert.equal(peer().paused,true)
  assert.equal(peer().state,timeout.message)
 })
