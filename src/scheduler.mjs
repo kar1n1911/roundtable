@@ -74,8 +74,15 @@ function note(s,now,text){s.log.push({at:now,text})}
 const left=m=>m.quota.remaining
 const free=(m,now)=>!m.paused&&m.running<m.profile.slots&&!(m.cooldownUntil>now)
 // New work must leave the reserve intact. Work already in hand (reviews, repairs, redesigns) only needs some quota left.
-function fits(m,kind,mode){
- if(mode==='new')return left(m)-m.profile.cost[kind]>=RESERVE
+// Profile costs are calibrated against the five-hour window. When the binding reading is the weekly window
+// (reset more than five hours away), one call takes only a small share of it, so charge a fifth.
+export const WEEKLY_SHARE=0.2
+export function costIn(m,kind,now){
+ const c=m.profile.cost[kind]
+ return m.quota.resetAt!=null&&m.quota.resetAt-now>300*MIN?Math.ceil(c*WEEKLY_SHARE):c
+}
+function fits(m,kind,mode,now){
+ if(mode==='new')return left(m)-costIn(m,kind,now)>=RESERVE
  return left(m)>0
 }
 function score(m,kind){return m.profile.skill[kind]*10+left(m)/20-m.profile.minutes[kind]/30}
@@ -115,9 +122,9 @@ function place(s,t,now){
  // Only an unexpected loss (quota exhausted mid-task, member gone) widens the pool. Pacing never moves work to another provider.
  const pool=staffed.length&&!t.remedy?staffed:s.members.filter(usable)
  const mode=t.remedy?'wrapup':'new'
- const ok=pool.filter(m=>free(m,now)&&fits(m,t.kind,mode))
+ const ok=pool.filter(m=>free(m,now)&&fits(m,t.kind,mode,now))
  if(ok.length)return best(ok,t.kind)
- const low=pool.filter(m=>!fits(m,t.kind,mode))
+ const low=pool.filter(m=>!fits(m,t.kind,mode,now))
  if(low.length===pool.length&&pool.length){
    const at=Math.min(...low.map(m=>m.quota.resetAt??Infinity))
    waitFor(s,t,now,pool.map(m=>m.who+' 剩余 '+left(m)+'%').join('、')+'，低于保留线不开新任务'+(Number.isFinite(at)?'，等待额度重置':''))
@@ -166,7 +173,7 @@ export function tick(s,now){
    m.running++
    t.running={op,who:m.who,at:now}
    delete t.waiting
-   actions.push({op,task:t.id,who:m.who,kind,estimate:m.profile.cost[kind],minutes:m.profile.minutes[kind]})
+   actions.push({op,task:t.id,who:m.who,kind,estimate:costIn(m,kind,now),minutes:m.profile.minutes[kind]})
    note(s,now,(op==='review'?'复核 ':op==='redesign'?'重新设计 ':'分配 ')+t.id+' → '+m.who+'（'+KIND_LABEL[op==='implement'?kind:op]+(op==='implement'&&t.attempts>0?'·返工':'')+(t.remedy?'·额度意外耗尽后的补救':'')+'）')
  }
  for(const t of s.tasks)if(t.state==='pending'&&t.deps.every(d=>taskOf(s,d)?.state==='integrated'))t.state='ready'
@@ -244,7 +251,7 @@ export function report(s,ev,now){
  m.running=Math.max(0,m.running-1)
  if(ev.error)return fail(s,t,m,op,ev.error,now)
  delete t.memberErrors
- m.quota.remaining=Math.max(0,left(m)-(ev.used??m.profile.cost[op==='implement'?t.kind:op==='review'?'review':'design']))
+ m.quota.remaining=Math.max(0,left(m)-(ev.used??costIn(m,op==='implement'?t.kind:op==='review'?'review':'design',now)))
  if(ev.defer){
    const {files,deps,child}=ev.defer
    if(child)s.tasks.push(task0(child))

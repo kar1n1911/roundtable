@@ -10,7 +10,7 @@ import {removeTree} from './fixtures.mjs'
 import {resolveCommand,searchPath,withEnv} from '../src/platform.mjs'
 import {planner} from '../src/plans.mjs'
 import {dispatch,gateSummary} from '../src/build.mjs'
-import {createPlan,simulate,report,tick,forecast,MIN,companyOf} from '../src/scheduler.mjs'
+import {createPlan,simulate,report,tick,forecast,MIN,companyOf,costIn} from '../src/scheduler.mjs'
 
 // Each case replays a step the designer did by hand in earlier plan rounds and checks the scheduler now does it.
 const team=(codexLeft=100,reset=null)=>[
@@ -75,6 +75,19 @@ test('pace implementation until quota resets',()=>{
  assert.equal(impl.filter(l=>l.at<120*MIN).length,1)
  assert.ok(sim.state.log.some(l=>/低于保留线不开新任务/.test(l.text)))
  assert.ok(impl.filter(l=>l.at>=120*MIN).length===2)
+})
+// Plan 47: Codex had 30% of its weekly window left, but the five-hour cost of 8 was charged against it and R1 waited
+// three days. A weekly-bound reading charges a fifth, so work starts; a five-hour-bound reading still paces.
+test('charge weekly-bound quota a fifth of the five-hour cost',()=>{
+ const one=[{id:'I1',title:'实现 1',files:['src/1.mjs']}]
+ const weekly=simulate(createPlan({tasks:one,members:team(30,3*24*60*MIN)}),{outcome:approve})
+ assert.equal(weekly.state.status,'done')
+ const first=starts(weekly,/^分配 I1 → /)[0]
+ assert.ok(first&&first.at<60*MIN&&/Codex/.test(first.text),'weekly-bound Codex starts right away')
+ assert.ok(!weekly.state.log.some(l=>/低于保留线/.test(l.text)))
+ assert.equal(weekly.state.members.find(m=>m.who==='Codex').quota.remaining,30-costIn({profile:{cost:{implement:8}},quota:{resetAt:Infinity}},'implement',0),'implementation charged 2 of the weekly window, review went to Claude')
+ const hourly=simulate(createPlan({tasks:one,members:team(30,120*MIN)}),{outcome:approve})
+ assert.ok(hourly.state.log.some(l=>/低于保留线不开新任务/.test(l.text)),'five-hour-bound Codex still waits')
 })
 // 4. Plan 32: Codex quota ran out mid-task and counted as a rejection → remedy. The task moves on once, not rejected.
 test('reassign quota failures without a rejection',()=>{
