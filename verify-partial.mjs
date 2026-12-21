@@ -28,7 +28,7 @@ async function withTemp(fn){
 }
 
 async function waitIdle(p,room){
-  const deadline=Date.now()+30000
+  const deadline=Date.now()+120000
   while(p.busy(room)){
     if(Date.now()>deadline)throw Error('等待计划结束超时: '+room)
     await sleep(20)

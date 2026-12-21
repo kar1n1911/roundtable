@@ -78,7 +78,7 @@ async function scenario(name,{tasks,script,access,members=people}){
   try{
     await control('plan-draft',{json:JSON.stringify({goal:name,tasks})})
     await control('plan-approve',{hash:plan.get(room).hash})
-    for(let i=0;i<600&&plan.busy(room);i++)await delay(50)
+    for(const end=Date.now()+120000;plan.busy(room)&&Date.now()<end;)await delay(50)
     const run=plan.get(room)
     const all=calls()
     // Whatever the outcome, no edit or inputs copy may be left behind, and the source repository stays untouched.

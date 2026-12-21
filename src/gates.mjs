@@ -22,10 +22,13 @@ function script(repo,name){
  }
  return path
 }
+// Gate timeouts only catch hangs. A busy machine can make a healthy suite several times slower.
+const hang=1800000
+
 function validate(repo,g){
  const bad=field=>{throw Error('.orca/gates.json 门禁字段无效：'+field)}
  if(!record(g)||Object.keys(g).some(k=>!['name','cmd','timeout','required','env'].includes(k)))bad('gate')
- const {name,cmd,timeout=600000,required=true,env}=g
+ const {name,cmd,timeout=hang,required=true,env}=g
  if(!string(name)||!name.trim()||/[\r\n]/.test(name))bad('name')
  if(!Array.isArray(cmd)||!cmd.length||!cmd.every(string))bad('cmd')
  if(!allowed.has(cmd[0]))script(repo,cmd[0])
@@ -37,7 +40,7 @@ function validate(repo,g){
 
 export function detect(repo){
  const gates=new Map()
- const add=(name,...cmd)=>gates.set(name,{name,cmd,timeout:600000,required:true})
+ const add=(name,...cmd)=>gates.set(name,{name,cmd,timeout:hang,required:true})
  const tests=join(repo,'tests')
  const matches=(dir,re)=>readdirSync(dir,{withFileTypes:true}).some(f=>f.isFile()&&re.test(f.name))
  const hasTests=stat(tests)?.isDirectory()

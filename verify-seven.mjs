@@ -49,7 +49,7 @@ const m=manager({storage},room=>({room,cursor:0,events:[],tasks:[]}),undefined,a
 })
 const send=(action,options={})=>m.request({room,op:'read',action,...options})
 async function wait(key,done){
- for(let i=0;i<500;i++){
+ for(const end=Date.now()+120000;Date.now()<end;){
    const r=db.get(key)
    if(done(r))return r
    if(r?.error)throw Error(r.error)

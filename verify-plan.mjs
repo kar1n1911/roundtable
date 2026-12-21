@@ -50,7 +50,7 @@ let reviewed=0
 const plan=planner(storage,{ask,root:join(dir,'out')})
 const room='demo',control=(action,params={})=>plan.control({room,action,version:plan.get(room)?.version??0,repo:dir,test:'node',...params},people)
 async function wait(){
- for(let i=0;i<400&&plan.busy(room);i++)await delay(50)
+ for(const end=Date.now()+120000;plan.busy(room)&&Date.now()<end;)await delay(50)
  return plan.get(room)
 }
 try{

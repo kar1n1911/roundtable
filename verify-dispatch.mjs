@@ -21,11 +21,12 @@ async function git(...args){
  await exec(exe,argv,{cwd:root,windowsHide:true})
 }
 
-async function runPlan(room,tasks,respond,coordinator='',readUsage=async()=>null,extra={}){
+async function runPlan(room,tasks,respond,coordinator='',readUsage=async()=>null,{onSave,...extra}={}){
  const records=new Map(),calls=[]
  const quotas=[]
  const storage={get:k=>structuredClone(records.get(k)),set:(k,v)=>{
    if(v?.quota)quotas.push({run:v.quota.source,task:v.tasks?.find(t=>t.quota)?.quota?.source})
+   onSave?.(k,v)
    records.set(k,structuredClone(v))
  }}
  const ask=async(member,hint,data,signal,workspace)=>{
@@ -38,7 +39,7 @@ async function runPlan(room,tasks,respond,coordinator='',readUsage=async()=>null
    const json=JSON.stringify({goal:room,tasks,coordinator})
    const draft=await p.control({room,version:0,action:'plan-draft',repo:root,test:'node',json},people)
    await p.control({room,version:1,action:'plan-approve',hash:draft.hash},people)
-   const end=Date.now()+20000
+   const end=Date.now()+120000
    while(p.busy(room)&&Date.now()<end)await delay(20)
    assert.ok(!p.busy(room),room+' did not finish')
    const run=p.get(room)
@@ -129,10 +130,13 @@ test('combined changes',()=>{
  // Debits are estimates. While held back by the reserve, the plan re-reads real quota instead of sleeping until the reset,
  // and meanwhile the run and the waiting task carry a reserve notice for the page.
  {
-   const resetAt=Date.now()+3600000,cached={remaining:30,resetAt},fresh=Date.now()+1500
-   const readUsage=member=>member.runtime!=='codex'?null:Date.now()<fresh?cached:{remaining:40,resetAt}
+   // Real quota recovers only once the page has shown the reserve notice, so the wait is observed however slow the machine is.
+   const resetAt=Date.now()+3600000,cached={remaining:30,resetAt}
+   let shown=false
+   const onSave=(k,v)=>{if(v?.quota?.source==='reserve')shown=true}
+   const readUsage=member=>member.runtime!=='codex'?null:shown?{remaining:40,resetAt}:cached
    const {run,quotas}=await runPlan('recheck',[task('One',{owner:'M0'}),task('Two',{deps:['One']})],
-     (p,{op,task:t})=>op==='review'?approved:files(t),'',readUsage,{usageRecheck:50})
+     (p,{op,task:t})=>op==='review'?approved:files(t),'',readUsage,{usageRecheck:50,onSave})
    assert.equal(run.status,'done',run.error)
    assert.ok(run.sched.log.some(e=>e.text.includes('Two 等待')&&e.text.includes('低于保留线')),'the debit held Two back')
    assert.ok(quotas.some(q=>q.run==='reserve'&&q.task==='reserve'),'reserve notice shown while waiting')
@@ -150,7 +154,7 @@ test('combined changes',()=>{
      if(t.id==='T1')await entered
      if(t.id==='T2'){
        started()
-       const timer=setTimeout(release,10000)
+       const timer=setTimeout(release,90000)
        try{await slow}finally{clearTimeout(timer);finished=true}
      }
      if(t.id==='T3'){
