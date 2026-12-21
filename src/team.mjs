@@ -10,8 +10,24 @@ import {seats,roles,modelPattern,localPort} from './profiles.mjs'
 import {execute,selectModel,inWorkspace} from './runtime.mjs'
 import {USER} from './identity.mjs'
 import {basename} from 'node:path'
+import {isQuotaError,quotaResetAt} from './quota.mjs'
+
+const clock=at=>new Date(at).toTimeString().slice(0,5)
+// Quota lookup can launch a CLI. Do not hold the manager queue while it runs.
+async function recovery(error,signal){
+ if(signal.aborted||error?.message==='权限已变更'||error?.protocol)return
+ if(isQuotaError(error)){
+   const {at}=await quotaResetAt(error)
+   const now=Date.now()
+   return {until:at>now&&Number.isFinite(new Date(at).getTime())?at:now+3600000}
+ }
+ if(error?.code==='TIMEOUT')return {retries:1}
+ const {isTransient}=await import('./build.mjs')
+ if(isTransient(error,signal))return {retries:2}
+}
+
 export function manager(orca,read,run=execute,resolveModel=selectModel,options={}){
- const key='members-v3',jobs=new Map()
+ const key='members-v3',jobs=new Map(),wakeups=new Map()
  let tail=Promise.resolve(),closed=false
  const serial=fn=>{
    const job=tail.then(fn)
@@ -30,6 +46,37 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
  const id=p=>p.room+'/'+p.who
  const memoryKey=p=>'memory/'+id(p)
  const memory=async p=>await orca.storage.get(memoryKey(p))??[]
+ function clearWake(p){
+   const key=id(p)
+   if(wakeups.has(key)){
+     clearTimeout(wakeups.get(key))
+     wakeups.delete(key)
+   }
+   delete p.sleepUntil
+ }
+ function resetFailures(p){
+   clearWake(p)
+   delete p.failures
+ }
+ function pause(p){
+   resetFailures(p)
+   delete p.retryQuestion
+   p.paused=true;p.state='暂停'
+ }
+ function schedule(p){
+   const key=id(p),{room,who}=p
+   if(closed||wakeups.has(key))return
+   // Long waits are rechecked by sync before dispatching.
+   const delay=Math.max(1,Math.min(2147483647,p.sleepUntil-Date.now()))
+   const timer=setTimeout(()=>serial(async()=>{
+     if(closed||wakeups.get(key)!==timer)return
+     wakeups.delete(key)
+     if(plans.busy(room)||study.active(await study.get(room)))return
+     await sync(await load(),room,read(room),false,undefined,who)
+   }).catch(()=>console.warn('Roundtable 成员恢复失败')),delay)
+   timer.unref?.()
+   wakeups.set(key,timer)
+ }
  function cancel(p){
    jobs.get(id(p))?.abort()
    jobs.delete(id(p))
@@ -78,6 +125,7 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
      peers.push(peer)
    }else if(p){
      if(action==='resume'&&!p.paused){
+       resetFailures(p)
        p.credit=2
        return
      }
@@ -85,11 +133,14 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
      if(action==='detach'){
        const key='former/'+room
        await orca.storage.set(key,[...new Set([...(await orca.storage.get(key)??[]),member])])
+       clearWake(p)
        peers.splice(peers.indexOf(p),1)
      }
-     else if(action==='pause'){p.paused=true;p.state='暂停'}
+     else if(action==='pause')pause(p)
      else if(action==='resume'){
        if(p.unresolved){p.model=await resolveModel(p,cache);delete p.unresolved}
+       resetFailures(p)
+       delete p.retryQuestion
        p.cursor=read(room).cursor
        p.paused=false;p.credit=2;p.force=false
      }
@@ -110,7 +161,7 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
      if(m.status==='新增')await start(peers,room,{...m,member:m.who,action:'start',defer:mode==='paused'},cache)
      else if(m.status==='已暂停'&&mode!=='paused')await start(peers,room,{member:m.who,action:'resume'},cache)
    }
-   if(mode==='only')for(const p of others){p.paused=true;p.state='暂停'}
+   if(mode==='only')for(const p of others)pause(p)
    await save(peers)
  }
  const taskOps=['claim','release','submit','approve','reject']
@@ -122,23 +173,31 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
      if(only&&p.who!==only)continue
      if(reset&&!p.paused)p.credit=2
      if(closed||p.paused||jobs.has(id(p)))continue
+     if(p.sleepUntil>Date.now()){
+       if(question)p.retryQuestion=question
+       schedule(p)
+       continue
+     }
+     if(p.sleepUntil)clearWake(p)
+     const pendingQuestion=question??p.retryQuestion
+     delete p.retryQuestion
      const pending=board.events.some(e=>e.seq>p.cursor&&e.who!==p.who&&['say','task','submit','reject','release'].includes(e.op))
      if(!board.events.length||(!pending&&!p.force)){if(!p.conflict)p.state='空闲';continue}
      if(!p.credit){p.state='本轮已达上限';continue}
-     const conflict=p.conflict
+     const {conflict,force}=p
      if(conflict)delete p.conflict
      p.force=false;p.credit--;p.state='工作中'
      const taskReview=board.tasks.some(t=>t.state==='review'&&t.owner!==p.who)
      const working=board.tasks.some(t=>t.state==='working'&&t.owner===p.who)
      const selected=forStage(p,taskReview?'review':working?'implement':'discussion')
      if(p.effort==='auto')p.lastEffort=selected.effort
-     batch.push({p:selected,conflict})
+     batch.push({p:selected,conflict,force,question:pendingQuestion})
    }
    if(before!==JSON.stringify(peers))await save(peers)
-   for(const {p,conflict} of batch){
+   for(const {p,conflict,force,question} of batch){
      const token=new AbortController()
      jobs.set(id(p),token)
-     const finish=(answer,error)=>serial(async()=>{
+     const finish=(answer,error,retry)=>serial(async()=>{
        if(closed||jobs.get(id(p))!==token)return
        jobs.delete(id(p))
        const current=await load(),target=current.find(x=>id(x)===id(p))
@@ -170,6 +229,7 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
          target.cursor=board.cursor
          target.force=answer.op==='claim'
          target.state='空闲'
+         resetFailures(target)
        }catch(e){
          if(boardConflict){
            target.cursor=board.cursor
@@ -178,11 +238,28 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
            target.state='上轮动作冲突：'+answer.op+(answer.id?' #'+answer.id:'')
          }else{
            if(!posted)target.credit=Math.min(2,target.credit+1)
-           target.paused=true;target.state=String(e.message).slice(0,140)
+           if(retry?.until){
+             target.sleepUntil=retry.until
+             target.state='额度耗尽，约 '+clock(target.sleepUntil)+' 自动恢复'
+           }else if(retry?.retries){
+             const n=target.failures=(target.failures??0)+1
+             if(n<=retry.retries){
+               target.sleepUntil=Date.now()+(n===1?60000:180000)
+               target.state='暂时失败，约 '+clock(target.sleepUntil)+' 重试（第 '+n+' 次）'
+             }
+           }
+           if(target.sleepUntil){
+             target.force=force
+             if(conflict)target.conflict=conflict
+             if(question)target.retryQuestion=question
+           }else{
+             target.paused=true;target.state=String(e?.message??e).slice(0,140)
+           }
          }
        }
-       if(question)target.lastAnswer={question,event,op:posted?answer.op:'failed'}
+       if(question&&!target.sleepUntil)target.lastAnswer={question,event,op:posted?answer.op:'failed'}
        await save(current)
+       if(target.sleepUntil)schedule(target)
        if(posted&&answer.op==='claim'&&target.credit>0&&!target.paused&&!closed&&!plans.busy(room)&&!study.active(await study.get(room))){
          if(!closed&&!plans.busy(room)&&!jobs.has(id(target)))await sync(current,room,read(room),false,question,target.who)
        }
@@ -196,7 +273,10 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
           if(!e?.protocol||token.signal.aborted)throw e
           return await run(p,{...input,correction:String(e.message)},token.signal)
         }
-     }).then(a=>finish(a),e=>finish(null,e)).catch(()=>console.warn('Roundtable 保存失败'))
+     }).then(a=>finish(a),async e=>{
+       const retry=await recovery(e,token.signal).catch(()=>undefined)
+       return finish(null,e,retry)
+     }).catch(()=>console.warn('Roundtable 保存失败'))
    }
    return Promise.all(list.map(async p=>({...p,notes:await memory(p)})))
  }
@@ -356,6 +436,15 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
        else await sync(peers,room,read(room),false)
      }
    }),
-   drain:async()=>{closed=true;for(const token of routing)token.abort();await plans.close();study.close();for(const token of jobs.values())token.abort();jobs.clear();return tail}
+   drain:async()=>{
+     closed=true
+     for(const timer of wakeups.values())clearTimeout(timer)
+     wakeups.clear()
+     for(const token of routing)token.abort()
+     await plans.close();study.close()
+     for(const token of jobs.values())token.abort()
+     jobs.clear()
+     return tail
+   }
  }
 }

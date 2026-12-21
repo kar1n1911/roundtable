@@ -181,7 +181,9 @@ orca plugin inspect . --json
 orca plugin dev load . --json
 ```
 
-按 Orca 输出审查权限并批准。configure 把 MCP 改为指向当前目录和 Node 的绝对路径，移动目录或更换 Node 版本后重跑。提交时用 `src/mcp-portable.json` 中的可移植启动器替换这些路径，`node verify-mcp.mjs` 检查两种写法。内置成员通过独立 Node 调度进程调用，均不依赖 MCP。插件申请 storage:own、workspace:read 和 workspace:write，但 Node Worker 本身可读写文件、联网、调用子进程。只安装自己信任的源码。
+按 Orca 输出审查权限并批准。configure 把 MCP 改为指向当前目录和 Node 的绝对路径，移动目录或更换 Node 版本后重跑。提交时用 `src/mcp-portable.json` 中的可移植启动器替换这些路径，`node verify-mcp.mjs` 检查两种写法。内置成员通过独立 Node 调度进程调用，均不依赖 MCP。插件申请 storage:own、workspace:read、workspace:write 和 notifications:show，但 Node Worker 本身可读写文件、联网、调用子进程。只安装自己信任的源码。
+
+更新后需在 Orca 批准「显示桌面通知」权限。自动生成的草案待批准、计划交付或受阻（含待决定）、研究完成时，通知会显示目标、问题、错误或研究题目的首行，多房间时还会显示房间名。
 
 ## 团队预设与导入
 
