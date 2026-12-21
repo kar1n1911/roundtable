@@ -5,6 +5,11 @@
 export const MIN=60000
 // Percent of the five-hour window kept back. Below it a member gets no new task and only finishes work in hand.
 export const RESERVE=25
+// Once a plan has started, its remaining tasks are work in hand: they only stop below this floor, so an approved
+// plan is not left half done. The reserve is checked once, against the whole plan, before its first task starts.
+export const FLOOR=10
+// A plan too large for the reserve still starts on a nearly fresh window and pauses at the floor when it runs low.
+const FRESH=90
 export const KINDS=['design','implement','docs','review']
 const BACKOFF=[1*MIN,3*MIN]
 const COOLDOWN=10*MIN
@@ -81,9 +86,23 @@ export function costIn(m,kind,now){
  const c=m.profile.cost[kind]
  return m.quota.resetAt!=null&&m.quota.resetAt-now>300*MIN?Math.ceil(c*WEEKLY_SHARE):c
 }
-function fits(m,kind,mode,now){
- if(mode==='new')return left(m)-costIn(m,kind,now)>=RESERVE
- return left(m)>0
+// Plans saved before the begun flag existed count as started once any task has been handed out.
+const begun=s=>!!s?.begun||!!s?.tasks?.some(t=>t.worker||t.attempts>0||t.state==='integrated')
+// Implementation this member is expected to carry for the rest of the plan. Reviews are work in hand and not counted.
+export function planCost(s,m,now){
+ let c=0
+ for(const t of s.tasks){
+   if(TERMINAL.has(t.state)||!['pending','ready'].includes(t.state))continue
+   const pool=s.staffing[t.kind]??[]
+   const share=t.pinned?(t.pinned===m.who?1:0):pool.includes(m.who)?1/pool.length:0
+   c+=share*costIn(m,t.kind,now)
+ }
+ return Math.ceil(c)
+}
+function fits(m,kind,mode,now,s){
+ if(mode!=='new')return left(m)>0
+ if(begun(s))return left(m)-costIn(m,kind,now)>=FLOOR
+ return left(m)-planCost(s,m,now)>=RESERVE||left(m)>=FRESH
 }
 function score(m,kind){return m.profile.skill[kind]*10+left(m)/20-m.profile.minutes[kind]/30}
 const best=(list,kind,bonus=()=>0)=>[...list].sort((a,b)=>score(b,kind)+bonus(b)-score(a,kind)-bonus(a)||a.who.localeCompare(b.who))[0]
@@ -122,12 +141,13 @@ function place(s,t,now){
  // Only an unexpected loss (quota exhausted mid-task, member gone) widens the pool. Pacing never moves work to another provider.
  const pool=staffed.length&&!t.remedy?staffed:s.members.filter(usable)
  const mode=t.remedy?'wrapup':'new'
- const ok=pool.filter(m=>free(m,now)&&fits(m,t.kind,mode,now))
+ const ok=pool.filter(m=>free(m,now)&&fits(m,t.kind,mode,now,s))
  if(ok.length)return best(ok,t.kind)
- const low=pool.filter(m=>!fits(m,t.kind,mode,now))
+ const low=pool.filter(m=>!fits(m,t.kind,mode,now,s))
  if(low.length===pool.length&&pool.length){
    const at=Math.min(...low.map(m=>m.quota.resetAt??Infinity))
-   waitFor(s,t,now,pool.map(m=>m.who+' 剩余 '+left(m)+'%').join('、')+'，低于保留线不开新任务'+(Number.isFinite(at)?'，等待额度重置':''))
+   const why=begun(s)?'，低于计划内底线 '+FLOOR+'%，暂停计划':'，整轮预计 '+pool.map(m=>planCost(s,m,now)+'%').join('、')+'，低于保留线不开新任务'
+   waitFor(s,t,now,pool.map(m=>m.who+' 剩余 '+left(m)+'%').join('、')+why+(Number.isFinite(at)?'，等待额度重置':''))
  }else waitFor(s,t,now,'等待 '+pool.map(m=>m.who).join('、')+' 空闲')
  return null
 }
@@ -171,6 +191,7 @@ export function tick(s,now){
  const actions=[]
  const start=(t,op,m,kind)=>{
    m.running++
+   if(op==='implement')s.begun=true
    t.running={op,who:m.who,at:now}
    delete t.waiting
    actions.push({op,task:t.id,who:m.who,kind,estimate:costIn(m,kind,now),minutes:m.profile.minutes[kind]})
