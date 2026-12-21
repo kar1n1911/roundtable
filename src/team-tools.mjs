@@ -1,5 +1,6 @@
 import {setTimeout as delay} from 'node:timers/promises'
 import {basename} from 'node:path'
+import {normalize,available} from './members.mjs'
 import {bus} from './bus.mjs'
 import {act,reports} from './core.mjs'
 import {view} from './research.mjs'
@@ -7,7 +8,7 @@ import {view} from './research.mjs'
 const room={type:'string',minLength:1,maxLength:48}
 const question={
  room,body:{type:'string',minLength:1,maxLength:4000},
- resume:{type:'array',items:{type:'string'},uniqueItems:true,description:'Only when authorized, resume these paused names. They stay active.'},
+ resume:{type:'array',items:{type:'string'},uniqueItems:true,description:'Only when authorized, resume these excluded, failed or unconfirmed members. They stay active.'},
  permission:{type:'string',enum:['read','workspace','full'],description:'Expected existing room permission, default read. Never changes permissions.'}
 }
 function tool(name,description,properties,required=[]){
@@ -16,7 +17,7 @@ function tool(name,description,properties,required=[]){
 const settings={
  budget:{type:'integer',enum:[32,64,96],description:'Input budget in KiB per research turn, default 64.'},
  recover:{type:'boolean',description:'Retry transient failures and interruptions twice per stage, default true.'},
- all:{type:'boolean',description:'Only when explicitly authorized, resume ALL paused seats and leave active.'}
+ all:{type:'boolean',description:'Only when explicitly authorized, resume ALL excluded, failed or unconfirmed seats and leave active.'}
 }
 const scope=' Uses all active seats, may send project context and consume quota. Use only for user-requested work. Pass returned room and round to wait_result.'
 export const teamTools=[
@@ -34,7 +35,7 @@ function listing(b){
    if(!rooms.has(p.room))rooms.set(p.room,{room:p.room,project:basename(b.get('project/'+p.room)?.path??''),active:0,total:0})
    const group=rooms.get(p.room)
    group.total++
-   if(!p.paused)group.active++
+   if(available(normalize(p)))group.active++
  }
  return {online:b.online(),teams:[...rooms.values()]}
 }
@@ -45,7 +46,7 @@ function result(b,room,round){
    const peers=(b.get('members-v3')??[]).filter(p=>p.room===room)
    const answers=ask.members.map(who=>{
      const p=peers.find(x=>x.who===who),a=p?.lastAnswer
-     if(a?.question!==ask.question)return {who,op:p&&!p.paused&&p.state==='工作中'?'pending':'interrupted'}
+     if(a?.question!==ask.question)return {who,op:p&&available(normalize(p))&&(p.state==='工作中'||p.retryQuestion===ask.question)?'pending':'interrupted'}
      if(!a.event)return {who,op:a.op}
      const event=act({room,who,after:a.event-1}).events[0]
      if(event?.seq!==a.event||event.who!==who)throw Error('回复记录不匹配')

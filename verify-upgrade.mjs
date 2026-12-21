@@ -15,7 +15,9 @@ assert.equal(root,join(dir,'.orca-roundtable'))
 const b=bus()
 const worker=await import('./src/worker.mjs')
 let request
-await worker.default({storage:{get:async()=>[]},panels:{handle:(name,fn)=>{if(name==='room')request=fn}}})
+await worker.default({storage:{get:async()=>[{room:'legacy',who:'claude',paused:false}]},panels:{handle:(name,fn)=>{if(name==='room')request=fn}}})
+const [upgraded]=b.get('members-v3')
+assert.deepEqual([upgraded.health,upgraded.reason,upgraded.excluded,upgraded.paused],['confirm','升级后待确认',false,true])
 const read={room:'demo',op:'read'}
 const input={...read,member:'',action:'team-import',teamMode:'paused',json:JSON.stringify(presets[7])}
 let timer,calls=0
@@ -42,7 +44,7 @@ try{
  const result=await request(input)
  assert.equal(result.legacyService,false)
  assert.equal(result.peers.length,7)
- assert.ok(result.peers.every(p=>p.paused))
+ assert.ok(result.peers.every(p=>p.excluded&&p.health==='ok'&&p.paused))
  assert.equal((await request(input)).peers.length,7)
 
  // Rooms written before 1.1 keep the user's own messages and claimed tasks.

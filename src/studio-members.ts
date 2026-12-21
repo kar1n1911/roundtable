@@ -1,5 +1,6 @@
 // The studio's 成员 page: the backend, each seat, adding a model and importing a team.
 // It renders plain DOM through the helpers the studio passes in, like the rest of the studio.
+import {normalize,available,label} from './members.mjs'
 import {autoLevels,effortLabel,levelsFor} from './effort.mjs'
 import {seats,roleNames,roles,nextName} from './profiles.mjs'
 import {exportTeam,parseTeam,presets,preview} from './templates.mjs'
@@ -120,7 +121,7 @@ function input(parent:HTMLElement,label:string,id:string,value:string,change:(v:
 
 function serviceView(content:HTMLElement,d:Room){
  const bar=kit.box(content,'row spread wrap divider')
- kit.el(bar,'span',d.online?'● 后台在线。停止会结束所有房间的调度，正在进行的请求可能继续运行。':'○ 后台离线。启动后各房间未暂停的成员会继续工作。',d.online?'good':'muted')
+ kit.el(bar,'span',d.online?'● 后台在线。停止会结束所有房间的调度，正在进行的请求可能继续运行。':'○ 后台离线。启动后各房间已启用的成员会继续工作。',d.online?'good':'muted')
  if(d.online)kit.btn(bar,'停止所有房间',()=>kit.confirm('停止后台会结束所有房间的调度和执行中的计划，已发出的请求可能继续运行。确认停止？',()=>kit.command('service-stop')),'warn')
  else kit.btn(bar,'启动后台',()=>kit.command('service-start'),'primary')
  if(d.legacyService)kit.el(content,'p','后台版本不匹配。请等待各房间任务结束，先停止所有房间，再启动后台。','warn')
@@ -180,21 +181,21 @@ function addView(content:HTMLElement,d:Room){
 }
 
 function seatView(content:HTMLElement,d:Room,peer:Peer,active:boolean){
- const who=peer.who
+ const who=peer.who,enabled=available(peer)
  const card=kit.box(content,'divider')
  const head=kit.box(card,'row spread wrap')
  kit.el(head,'strong',who)
- kit.el(head,'span',(roleNames[peer.role as keyof typeof roleNames]||peer.role)+(peer.paused?' · 暂停':''),peer.paused?'muted':'good')
+ kit.el(head,'span',roleNames[peer.role as keyof typeof roleNames]||peer.role,enabled?'good':'muted')
  kit.el(card,'div',peer.runtime+(peer.port?' :'+peer.port:'')+' · '+(peer.model||(peer.runtime==='orca-chat'?'会话指定':'默认模型')))
  if(peer.runtime!=='orca-chat')kit.el(card,'small','思考 · '+effortLabel(peer.effort)+(peer.lastEffort?' · 最近讨论 '+effortLabel(peer.lastEffort):''))
- kit.el(card,'div',peer.state+' · 本轮剩余 '+peer.credit+' 次','muted')
+ kit.el(card,'div',label(peer)+' · 本轮剩余 '+peer.credit+' 次','muted')
  const actions=kit.box(card,'row wrap')
  if(!active){
-   kit.btn(actions,peer.paused?'继续':'暂停',()=>kit.command(peer.paused?'resume':'pause',who),peer.paused?'primary':'line')
-   if(!peer.paused&&!peer.credit)kit.btn(actions,'追加两次',()=>kit.command('resume',who),'line')
+   kit.btn(actions,enabled?'排除':peer.excluded?'启用':'恢复',()=>kit.command(enabled?'pause':'resume',who),enabled?'line':'primary')
+   if(enabled&&!peer.credit)kit.btn(actions,'追加两次',()=>kit.command('resume',who),'line')
    kit.btn(actions,'复制配置',()=>copy(peer),'line')
    kit.btn(actions,'解绑',()=>kit.confirm('解绑 '+who+'？其历史任务和笔记保留，重新使用此名称会继承。',()=>kit.command('detach',who)),'warn')
-   if(peer.paused&&peer.runtime!=='orca-chat'){
+   if(!enabled&&peer.runtime!=='orca-chat'){
      const s=select(actions,'思考等级','effort-'+who,peer.effort||'default',choices(peer.runtime,peer.model,peer.levels,peer.effort),v=>kit.command('effort',who,{effort:v==='default'?'':v}))
      s.disabled=!d.online
    }
@@ -204,7 +205,7 @@ function seatView(content:HTMLElement,d:Room,peer:Peer,active:boolean){
    const list=kit.box(card)
    if(!peer.notes?.length)kit.el(list,'small','暂无笔记')
    for(const n of peer.notes??[])kit.el(list,'div','#'+n.seq+' · '+n.role+' · '+n.text,'muted copy')
-   if(!active&&peer.paused&&d.online)kit.btn(list,clearing===who?'确认清空':'清空笔记',()=>{
+   if(!active&&!enabled&&d.online)kit.btn(list,clearing===who?'确认清空':'清空笔记',()=>{
      if(clearing===who){clearing='';return kit.command('forget',who)}
      clearing=who;kit.rerender()
    },clearing===who?'warn':'line')
@@ -253,14 +254,14 @@ function teamView(content:HTMLElement,d:Room){
  const tools=kit.box(section,'row wrap')
  kit.btn(tools,'导入 JSON 文件',()=>teamFile('open'),'line').disabled=busy
  const capture=(activeOnly=false)=>{
-   const source=peers.filter(p=>(!activeOnly||!p.paused)&&p.runtime!=='orca-chat')
+   const source=peers.filter(p=>(!activeOnly||available(p))&&p.runtime!=='orca-chat')
    if(!source.length){team.notice='没有可提取的独立模型成员。Orca 原生会话需在目标房间单独绑定。';return kit.rerender()}
    fill(stringify(exportTeam(source,'我的团队')))
    if(peers.some(p=>p.runtime==='orca-chat'))team.notice='已跳过 Orca 原生会话，请在目标房间单独绑定。'
    kit.rerender()
  }
  kit.btn(tools,'提取当前团队',()=>capture(),'line').disabled=busy||!peers.length
- if(peers.some(p=>p.paused))kit.btn(tools,'仅提取启用成员',()=>capture(true),'line').disabled=busy
+ if(peers.some(p=>!available(p)))kit.btn(tools,'仅提取启用成员',()=>capture(true),'line').disabled=busy
  kit.btn(tools,team.editor?'收起 JSON':'粘贴或编辑 JSON',()=>{team.editor=!team.editor;kit.rerender()},'line')
  if(team.editor){
    const area=kit.el(section,'textarea','','json') as HTMLTextAreaElement
@@ -278,7 +279,7 @@ function teamView(content:HTMLElement,d:Room){
    const current=parsed
    const rows=preview(current,peers,d.former??[]) as (Team['members'][number]&{status:string})[]
    const conflict=rows.some(m=>m.status==='重名冲突')
-   const others=peers.filter(p=>!p.paused&&!rows.some(m=>m.who===p.who))
+   const others=peers.filter(p=>available(p)&&!rows.some(m=>m.who===p.who))
    const same=rows.length>0&&rows.every(m=>m.provider===rows[0].provider)
    const names=kit.box(section,'wf-grid')
    input(names,'团队名称','t-title',team.title,name=>{team.title=name;if(name.trim())team.text=stringify({...current,name});team.selected='custom';team.notice=''},'','wide')
@@ -300,7 +301,7 @@ function teamView(content:HTMLElement,d:Room){
      const row=kit.box(section,'divider')
      const head=kit.box(row,'row spread wrap')
      kit.el(head,'strong',m.who)
-     kit.el(head,'span',m.status,m.status==='重名冲突'?'warn':'muted')
+     kit.el(head,'span',m.status==='已暂停'?'未启用':m.status,m.status==='重名冲突'?'warn':'muted')
      const meta=kit.box(row,'row spread wrap member-row')
      kit.el(meta,'small',[m.provider,m.port,m.model||'默认模型',roleNames[m.role as keyof typeof roleNames],effortLabel(m.effort)].filter(Boolean).join(' · '),'grow')
      const open=team.seat===m.who,label=open?'收起 · '+m.who:'配置 · '+m.who
@@ -340,15 +341,15 @@ function teamView(content:HTMLElement,d:Room){
    },'line').disabled=busy
    if(conflict)kit.el(section,'p','请在 JSON 中修改冲突的成员名，现有配置不会被覆盖。','warn')
    const grid2=kit.box(section,'wf-grid')
-   select(grid2,'导入方式','t-mode',team.mode,[{value:'paused',label:'仅添加缺少的成员，保持暂停'},{value:'start',label:'启用这支团队，保留其他成员'},{value:'only',label:'仅启用这支团队，暂停其他成员'}],v=>{team.mode=v;kit.rerender()},busy,'wide')
-   if(team.mode==='only'&&others.length)kit.el(section,'p','将暂停 '+others.map(p=>p.who).join('、'),'warn')
+   select(grid2,'导入方式','t-mode',team.mode,[{value:'paused',label:'仅添加缺少的成员，保持排除'},{value:'start',label:'启用这支团队，保留其他成员'},{value:'only',label:'仅启用这支团队，排除其他成员'}],v=>{team.mode=v;kit.rerender()},busy,'wide')
+   if(team.mode==='only'&&others.length)kit.el(section,'p','将排除 '+others.map(p=>p.who).join('、'),'warn')
    if(team.mode!=='paused')kit.el(section,'p','启用将向对应服务发送本房间近期讨论和任务，可能消耗额度。请先完成对应入口的登录。','warn')
-   if(!d.online)kit.el(section,'small','导入将启动后台，其他房间未暂停的成员也可能继续运行。')
-   kit.btn(section,team.mode==='paused'?'导入并保持暂停':'确认并启用团队',async()=>{
+   if(!d.online)kit.el(section,'small','导入将启动后台，其他房间已启用的成员也可能继续运行。')
+   kit.btn(section,team.mode==='paused'?'导入并保持排除':'确认并启用团队',async()=>{
      const teamMode=team.mode
      team.notice=''
      if(await kit.command('team-import','',{json:stringify(parseTeam(team.text)),teamMode})){
-       team.notice=teamMode==='paused'?'已导入。新增成员保持暂停。':'已应用团队，请在成员列表查看运行状态。';kit.rerender()
+       team.notice=teamMode==='paused'?'已导入。新增成员保持排除。':'已应用团队，请在成员列表查看运行状态。';kit.rerender()
      }
    },'primary').disabled=busy||!!d.legacyService||conflict||!team.title.trim()
  }
@@ -356,6 +357,7 @@ function teamView(content:HTMLElement,d:Room){
 }
 
 export function membersView(content:HTMLElement,d:Room,active:boolean){
+ d={...d,peers:d.peers?.map(p=>normalize({...p}))}
  serviceView(content,d)
  if(active)kit.el(content,'p','研究或计划进行中，成员配置暂不可改，结束后再调整。','muted')
  const peers=d.peers??[]

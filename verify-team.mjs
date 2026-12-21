@@ -109,8 +109,9 @@ try{
     assert.match(seen[1],hint,name+' 重试带纠正提示')
     assert.equal(creditAt[0],creditAt[1],name+' 重试不额外扣次数')
     if(expected===3){assert.equal(seen[2],undefined,name+' 领取后立即续跑不带纠正提示');assert.equal(creditAt[2],creditAt[1]-1,name+' 领取后立即续跑消耗 1 次')}
-    assert.equal(member(name).paused,paused,name+' 暂停状态')
-    if(paused){assert.match(member(name).state,hint,name+' 暂停原因');assert.equal(member(name).credit,Math.min(2,creditAt[1]+1),name+' 失败退回本轮次数')}
+    assert.equal(member(name).health,paused?'failed':'ok',name+' 健康状态')
+    assert.equal(member(name).excluded,false)
+    if(paused){assert.match(member(name).reason,hint,name+' 故障原因');assert.equal(member(name).credit,Math.min(2,creditAt[1]+1),name+' 失败退回本轮次数')}
    }
    assert.equal(read2('retry-ok').events.at(-1).body,'ok')
    assert.equal(read2('retry-ok-body').events.at(-1).body,'ok')
@@ -138,7 +139,8 @@ try{
     calls3[0].resolve(op==='approve'?{op,id:taskId}:{op,id:taskId,body:'detail'})
     await settle()
     const stateAfter=member3(r)
-    assert.equal(stateAfter.paused,false,op+' 冲突不暂停')
+    assert.equal(stateAfter.health,'ok',op+' 冲突不算故障')
+    assert.equal(stateAfter.excluded,false)
     assert.equal(stateAfter.credit,1,op+' 冲突扣除 1 次且不退还')
     assert.ok(stateAfter.state.startsWith('上轮动作冲突'),op+' state 应以上轮动作冲突开头')
     await m3.request({room:r,op:'say',body:'next'})

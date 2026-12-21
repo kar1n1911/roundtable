@@ -1,3 +1,4 @@
+import {normalize} from './members.mjs'
 import {workflowStore} from './workflows.mjs'
 import {materialReader} from './materials.mjs'
 import {execFile} from 'node:child_process'
@@ -84,10 +85,10 @@ export default async function activate(orca){
    return {items:[...items.values()].reverse()}
  })
  orca.panels.handle('oauth',({action})=>auth.request(action))
- // Keep old bindings paused until the user explicitly resumes them.
+ // Require confirmation for old bindings until the user explicitly resumes them.
  if(!client.get('members-v3')){
    const old=await orca.storage.get('members-v3')??[]
-   client.set('members-v3',old.map(p=>({...p,paused:true,state:'升级后暂停'})))
+   client.set('members-v3',old.map(p=>normalize({...p,health:'confirm',reason:'升级后待确认',state:'升级后待确认'})))
  }
  orca.panels.handle('report',input=>{
      const entry=reports(input.room,undefined,input.round).find(x=>x.round===input.round&&x.phase===input.phase)
@@ -159,7 +160,7 @@ export default async function activate(orca){
    const board=previewBoard(act({...input,who:USER}))
    // Match the daemon's JSON transport. Orca rejects undefined optional fields.
    const study=view(client.get('research/v1/'+input.room))
-   return JSON.parse(JSON.stringify({...board,project,oauth:auth.request('status'),former:former(),plan:client.get('plan/'+input.room),study,online:false,peers:(client.get('members-v3')??[]).filter(p=>p.room===input.room)}))
+   return JSON.parse(JSON.stringify({...board,project,oauth:auth.request('status'),former:former(),plan:client.get('plan/'+input.room),study,online:false,peers:(client.get('members-v3')??[]).filter(p=>p.room===input.room).map(normalize)}))
  })
  let stopped=false,statusBusy=false
  const refreshNotices=noticeRefresher(orca,currentClient,listStudioRooms,()=>stopped)
