@@ -386,6 +386,23 @@ async function check(){
    await page.getByText('交付补丁 · /tmp/demo-run/delivery.patch',{exact:true}).waitFor()
    assert.equal(await page.getByText('部分交付补丁').count(),0)
    assert.equal(await page.getByText('/tmp/demo-run/partial.patch').count(),0)
+   await page.evaluate(()=>{
+     window.plan.branch={name:'roundtable/plan-v8',commit:'1234567890abcdef'}
+     window.plan.summary='完成两项任务\n已提交到分支 roundtable/plan-v8（未合并）'
+   })
+   await page.locator('#refresh').click()
+   await page.getByText('已提交到分支 roundtable/plan-v8 · 1234567890（未合并）',{exact:true}).waitFor()
+   await page.getByText('完成两项任务',{exact:true}).waitFor()
+   assert.equal(await page.getByText('已提交到分支',{exact:false}).count(),1)
+   await page.evaluate(()=>{
+     delete window.plan.branch
+     delete window.plan.summary
+     window.plan.branchError='无法创建分支 <test>'
+   })
+   await page.locator('#refresh').click()
+   await page.locator('#content .warn').filter({hasText:'分支交付失败 · 无法创建分支 <test>'}).waitFor()
+   assert.equal(await page.getByText('已提交到分支',{exact:false}).count(),0)
+   await page.getByText('交付补丁 · /tmp/demo-run/delivery.patch',{exact:true}).waitFor()
    // Seats, adding a model and team presets live on the main page's 成员 tab.
    await page.locator('nav button',{hasText:'成员'}).click()
    await page.getByRole('heading',{name:'成员 · 7'}).waitFor()

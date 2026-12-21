@@ -432,15 +432,19 @@ export async function build(run,save,signal,ask=dispatch,options={}){
  const {spec,dir}=run
  const {repo,base,people,plan,command}=spec
  const gates=spec.gates??[{name:'test',cmd:command,timeout:120000,required:true}]
- async function test(cwd,log){
+ async function test(cwd,log,reuse=false){
    const target=log+'.checkout'
-   if(gates.length){
+   if(gates.length&&!reuse){
      mkdirSync(target)
      await git(cwd,'checkout-index','--all','--prefix='+target+'/')
    }
-   const {ok,gateNotes,summary}=await runGates(gates,target,log,signal)
+   const {ok,timedOut,gateNotes,summary}=await runGates(gates,target,log,signal,options.gateOptions)
    if(gateNotes.length)run.gateNotes=[...new Set([...(run.gateNotes??[]),...gateNotes])]
-   check(ok,'测试未通过 '+log+'\n'+summary)
+   if(!ok){
+     const error=new TaskError('测试未通过 '+log+'\n'+summary)
+     if(timedOut)error.environment=true
+     throw error
+   }
    return summary
  }
  const integrated=join(dir,'integration')
@@ -465,6 +469,7 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    check(lstatSync(join(integrated,'.git')).isDirectory(),'集成仓库无效')
    // sync replaces testing with pending. Keep the intent across restarts in the queue or during checkout.
    for(const t of run.tasks){
+     delete t.waiting
      if(t.state!=='testing'&&!t.retest)continue
      delete t.retest
      if(!t.commit)continue
@@ -717,30 +722,54 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    t.commit=await git(tree,'rev-parse','HEAD')
    return testCommit(t,tree)
  }
+ const envDelays=Array.isArray(options.envRetryDelays)?options.envRetryDelays.slice(0,2):[300000,900000]
+ async function retryGate(t,error,retry){
+   signal.throwIfAborted()
+   if(!error.environment||retry>=envDelays.length)return false
+   const ms=Math.max(0,Number(envDelays[retry])||0)
+   t.waiting='门禁因机器繁忙超时，约 '+Math.ceil(ms/60000)+' 分钟后重跑'
+   sched.log.push({at:nowFn(),text:t.id+' '+t.waiting})
+   try{
+     update()
+     await waitWithSignal(sleepFn,ms,signal)
+   }finally{
+     delete t.waiting
+     update()
+   }
+   return true
+ }
  async function testCommit(t,tree){
    t.state='testing';t.log=tree+'.log';update()
-   try{t.gateSummary=await test(tree,t.log)}
-   catch(e){signal.throwIfAborted();return {gate:false,reason:e instanceof TaskError?e.message:e.message.slice(-1500)}}
-   finally{delete t.retest}
-   return {}
+   try{
+     for(let retry=0;;retry++){
+       try{
+         t.gateSummary=await test(tree,t.log,retry>0)
+         return {}
+       }catch(e){
+         if(!await retryGate(t,e,retry))return {gate:false,reason:e instanceof TaskError?e.message:e.message.slice(-1500)}
+       }
+     }
+   }finally{delete t.retest}
  }
  let integrationQueue=Promise.resolve()
  async function integrate(t){
    signal.throwIfAborted()
    const before=run.head||base
    const log=join(dir,'integration-'+t.id+'-'+t.turn+'.log')
-   try{
-     await git(integrated,'merge','--no-ff','-qm','Integrate '+t.id,t.commit)
-     await test(integrated,log)
-     const head=await git(integrated,'rev-parse','HEAD')
-     signal.throwIfAborted()
-     run.head=head
-     run.log=log
-     return {approved:true}
-   }catch(e){
-     await git(integrated,'reset','--hard',before)
-     signal.throwIfAborted()
-     return {approved:false,reason:'集成门禁失败 '+(e instanceof TaskError?e.message:e.message.slice(-1500))}
+   for(let retry=0;;retry++){
+     try{
+       await git(integrated,'merge','--no-ff','-qm','Integrate '+t.id,t.commit)
+       await test(integrated,log,retry>0)
+       const head=await git(integrated,'rev-parse','HEAD')
+       signal.throwIfAborted()
+       run.head=head
+       run.log=log
+       return {approved:true}
+     }catch(e){
+       await git(integrated,'reset','--hard',before)
+       if(await retryGate(t,e,retry))continue
+       return {approved:false,reason:'集成门禁失败 '+(e instanceof TaskError?e.message:e.message.slice(-1500))}
+     }
    }
  }
  async function review(t){
