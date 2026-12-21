@@ -64,17 +64,39 @@ test('dispatch as dependencies integrate with cross-company review',()=>{
  for(const t of sim.state.tasks)assert.notEqual(company[t.worker],company[t.reviewer],t.id+' cross-company review')
  assert.match(forecast(sim),/预计 \d+ 分钟完成 4 个任务/)
 })
-// 3. Checking quota and wrapping up by hand → pacing. Codex at 40%: one task, then no new work below the 25% line,
-//    no shuffling to Claude, resume after the reset.
+// 3. Checking quota and wrapping up by hand → pacing. The reserve is checked once against the whole plan; once the plan
+//    has started its own tasks are work in hand and only stop at the floor. No shuffling to Claude either way.
 test('pace implementation until quota resets',()=>{
  const many=[1,2,3].map(i=>({id:'I'+i,title:'实现 '+i,files:['src/'+i+'.mjs']}))
+ // Codex at 40%: the whole plan needs 24, which would cut into the reserve, so nothing starts before the reset.
  const sim=simulate(createPlan({tasks:many,members:team(40,120*MIN)}),{outcome:approve})
  assert.equal(sim.state.status,'done')
  const impl=starts(sim,/^分配 I\d → /)
  assert.ok(impl.every(l=>/Codex/.test(l.text)),'implementation stays with Codex')
- assert.equal(impl.filter(l=>l.at<120*MIN).length,1)
- assert.ok(sim.state.log.some(l=>/低于保留线不开新任务/.test(l.text)))
- assert.ok(impl.filter(l=>l.at>=120*MIN).length===2)
+ assert.equal(impl.filter(l=>l.at<120*MIN).length,0)
+ assert.ok(sim.state.log.some(l=>/整轮预计 24%，低于保留线不开新任务/.test(l.text)))
+ assert.equal(impl.length,3)
+ // Codex at 60%: the plan fits above the reserve and runs to the end without waiting.
+ const fits=simulate(createPlan({tasks:many,members:team(60,120*MIN)}),{outcome:approve})
+ assert.equal(starts(fits,/^分配 I\d → /).filter(l=>l.at<120*MIN).length,3)
+ assert.ok(!fits.state.log.some(l=>/低于/.test(l.text)))
+})
+test('started plans finish down to the floor',()=>{
+ const two=[{id:'I1',title:'实现 1',files:['src/1.mjs']},{id:'I2',title:'实现 2',files:['src/2.mjs'],deps:['I1']}]
+ const heavy=used=>a=>a.op==='implement'&&a.task==='I1'?{used}:approve(a)
+ // 45% covers the plan's 16 above the reserve. I1 then costs 25: I2 still clears the 10% floor and runs at once.
+ const near=simulate(createPlan({tasks:two,members:team(45,120*MIN)}),{outcome:heavy(25)})
+ assert.ok(starts(near,/^分配 I2 → Codex/).every(l=>l.at<120*MIN))
+ assert.ok(!near.state.log.some(l=>/低于/.test(l.text)))
+ // I1 costs 30 instead: I2 would end below the floor, so the plan pauses until the reset.
+ const low=simulate(createPlan({tasks:two,members:team(45,120*MIN)}),{outcome:heavy(30)})
+ assert.equal(low.state.status,'done')
+ assert.ok(low.state.log.some(l=>/I2 等待：Codex 剩余 15%，低于计划内底线 10%，暂停计划/.test(l.text)))
+ assert.ok(starts(low,/^分配 I2 → Codex/).every(l=>l.at>=120*MIN))
+ // A plan larger than the reserve allows still starts on a nearly fresh window.
+ const big=[1,2,3,4,5,6,7,8,9,10].map(i=>({id:'B'+i,title:'实现 '+i,files:['src/b'+i+'.mjs']}))
+ const fresh=simulate(createPlan({tasks:big,members:team(95,120*MIN)}),{outcome:approve})
+ assert.ok(starts(fresh,/^分配 B1 → Codex/)[0].at<MIN)
 })
 // Plan 47: Codex had 30% of its weekly window left, but the five-hour cost of 8 was charged against it and R1 waited
 // three days. A weekly-bound reading charges a fifth, so work starts; a five-hour-bound reading still paces.
@@ -398,14 +420,14 @@ describe('planner dispatch',()=>{
 
  // A pinned task can finish on the reserve. Its unpinned successor must wait for Codex.
  test('wait for quota reset after pinned work',async t=>{
-   const initial={remaining:30,resetAt:null}
+   const initial={remaining:15,resetAt:null}
    const starts=[]
    let reviewed=false,resetAt,debit
    const readUsage=(member,{now})=>{
      if(member.runtime!=='codex')return null
      if(!reviewed)return initial
      resetAt??=now+250
-     return now>=resetAt?{remaining:100,resetAt:null}:{remaining:30,resetAt}
+     return now>=resetAt?{remaining:100,resetAt:null}:{remaining:15,resetAt}
    }
    const {run}=await runPlan(t,'usage',[task('First',{owner:'M0'}),task('Next',{deps:['First']})],
      (p,{op,task:t},saved)=>{
@@ -420,9 +442,9 @@ describe('planner dispatch',()=>{
        return files(t)
      },'',readUsage)
    assert.equal(run.status,'done',run.error)
-   assert.equal(debit,22)
-   assert.deepEqual(starts.map(s=>s.slice(0,3)),[['First','codex',30],['Next','codex',100]])
-   assert.ok(run.sched.log.some(e=>e.text.includes('Next 等待')&&e.text.includes('30%')))
+   assert.equal(debit,7)
+   assert.deepEqual(starts.map(s=>s.slice(0,3)),[['First','codex',15],['Next','codex',100]])
+   assert.ok(run.sched.log.some(e=>e.text.includes('Next 等待')&&e.text.includes('15%')))
    assert.ok(starts[1][3]>=resetAt)
    assert.ok(run.usage.M0.at>=resetAt)
    assert.ok(!run.usage.M2)
@@ -432,14 +454,14 @@ describe('planner dispatch',()=>{
  // and meanwhile the run and the waiting task carry a reserve notice for the page.
  test('recheck reserve and clear notices',async t=>{
    // Real quota recovers only once the page has shown the reserve notice, so the wait is observed however slow the machine is.
-   const resetAt=Date.now()+3600000,cached={remaining:30,resetAt}
+   const resetAt=Date.now()+3600000,cached={remaining:15,resetAt}
    let shown=false
    const onSave=(k,v)=>{if(v?.quota?.source==='reserve')shown=true}
    const readUsage=member=>member.runtime!=='codex'?null:shown?{remaining:40,resetAt}:cached
    const {run,quotas}=await runPlan(t,'recheck',[task('One',{owner:'M0'}),task('Two',{deps:['One']})],
      (p,{op,task:t})=>op==='review'?approved:files(t),'',readUsage,{usageRecheck:50,onSave})
    assert.equal(run.status,'done',run.error)
-   assert.ok(run.sched.log.some(e=>e.text.includes('Two 等待')&&e.text.includes('低于保留线')),'the debit held Two back')
+   assert.ok(run.sched.log.some(e=>e.text.includes('Two 等待')&&e.text.includes('低于计划内底线')),'the debit held Two back at the floor')
    assert.ok(quotas.some(q=>q.run==='reserve'&&q.task==='reserve'),'reserve notice shown while waiting')
    assert.ok(!run.quota&&run.tasks.every(t=>!t.quota),'reserve notices are cleared after the wait')
  })

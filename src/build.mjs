@@ -905,7 +905,7 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    if(sched.status==='waiting'){
      // Debits are estimates, so a member held back by the reserve may really have quota left.
      // With a usage reader, wake at least every recheck interval and let the next pass read real quota again.
-     const now=nowFn(),low=sched.tasks.filter(t=>t.waiting?.includes('低于保留线'))
+     const now=nowFn(),low=sched.tasks.filter(t=>/低于保留线|低于计划内底线/.test(t.waiting??''))
      if(low.length){
        const quota={until:new Date(sched.wakeAt).toISOString(),window:sched.wakeAt-now>300*60000?'weekly':'five-hour',source:'reserve'}
        run.quota={...quota,task:low[0].id}
