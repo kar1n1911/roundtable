@@ -1,28 +1,73 @@
-import {manager} from './src/team.mjs'
-import {act,publishResearch,reports} from './src/core.mjs'
-import {mkdtempSync,rmSync} from 'node:fs'
+import assert from 'node:assert/strict'
+import {test} from 'node:test'
+import {execFile} from 'node:child_process'
+import {randomUUID} from 'node:crypto'
+import {mkdtempSync,realpathSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {setImmediate as flush} from 'node:timers/promises'
-import assert from 'node:assert/strict'
-const dir=mkdtempSync(join(tmpdir(),'rt-research-'))
-const store=new Map(),calls=[]
-const storage={get:k=>structuredClone(store.get(k)),set:(k,v)=>store.set(k,structuredClone(v))}
-const read=(room,after=0,input={})=>act({who:'用户',...input,room,after},dir)
-function create(){
- return manager({storage},read,()=>{throw Error('unexpected ordinary action')},async p=>p.model,{
-  publish:(...args)=>{publishResearch(...args,dir);publishResearch(...args,dir)},
-  invoke:(p,system,input,signal)=>new Promise((resolve,reject)=>calls.push({p,system,input:JSON.parse(input),signal,resolve,reject}))
+import {setImmediate as flush,setTimeout as delay} from 'node:timers/promises'
+import {manager} from './src/team.mjs'
+import {act,publishResearch,reports} from './src/core.mjs'
+import {research,researchDraft,view} from './src/research.mjs'
+import {resolveContinuation} from './src/continuation.mjs'
+import {workflowStore} from './src/workflows.mjs'
+import {extractMaterial,materialReader,validateMaterials} from './src/materials.mjs'
+import {resolveCommand,searchPath} from './src/platform.mjs'
+import {fitHistory} from './src/research-budget.mjs'
+import {writeDocx} from './tests/fixtures.mjs'
+
+function workspace(t,{keepHome=false,drain}={}){
+ const dir=realpathSync(mkdtempSync(join(tmpdir(),'rt-research-')))
+ const previous={HOME:process.env.HOME,USERPROFILE:process.env.USERPROFILE}
+ t.after(async()=>{
+   try{await drain?.()}finally{
+     for(const [key,value] of Object.entries(previous)){
+       if(value===undefined)delete process.env[key]
+       else process.env[key]=value
+     }
+     rmSync(dir,{recursive:true,force:true,maxRetries:5})
+   }
  })
+ if(!keepHome)process.env.HOME=process.env.USERPROFILE=dir
+ return dir
 }
-let m=create()
-const ask=(action='',member='',body='',room='demo')=>m.request({room,op:'read',action,member,body})
-const start=()=>ask('research','','same problem')
-try{
+
+function memoryStorage(store=new Map()){
+ return {get:k=>structuredClone(store.get(k)),set:(k,v)=>store.set(k,structuredClone(v))}
+}
+
+function board(dir){
+ return (room,after=0,input={})=>act({who:'用户',...input,room,after},dir)
+}
+
+function capture(calls){
+ return (p,system,input,signal)=>new Promise((resolve,reject)=>calls.push({p,system,input:JSON.parse(input),signal,resolve,reject}))
+}
+
+async function researchTeam(t){
+ let m
+ const dir=workspace(t,{drain:()=>m?.drain()}),storage=memoryStorage(),calls=[],read=board(dir)
+ function create(){
+  return manager({storage},read,()=>{throw Error('unexpected ordinary action')},async p=>p.model,{
+   publish:(...args)=>{publishResearch(...args,dir);publishResearch(...args,dir)},
+   invoke:capture(calls)
+  })
+ }
+ m=create()
+ const ask=(action='',member='',body='',room='demo')=>m.request({room,op:'read',action,member,body})
+ const start=()=>ask('research','','same problem')
  for(const who of ['chatgpt','codex','claude']){
    await ask('start',who)
    storage.set('memory/demo/'+who,[{text:'PRIVATE NOTE'}])
  }
+ return {dir,storage,calls,read,ask,start,restart:async()=>{
+   await m.drain()
+   m=create();await m.tick()
+ },get team(){return m}}
+}
+
+test('isolated inputs, sealed submissions, restart, retry, atomic reveal, anonymous peer reviews, dispute, consensus, rotation, cancellation',async t=>{
+ const {dir,calls,read,ask,start,storage,restart}=await researchTeam(t)
  await start();await flush()
  assert.equal(calls.length,3)
  for(const x of calls)assert.deepEqual(x.input,{question:'same problem'})
@@ -37,8 +82,7 @@ try{
  assert.equal(reports('demo',dir).length,0)
  await assert.rejects(start())
  await assert.rejects(ask('pause',a.p.who))
- await m.drain()
- m=create();await m.tick()
+ await restart()
  c.resolve('stale');await flush()
  assert.equal(calls.length,0)
  for(const x of [b,c])await ask('retry-research',x.p.who)
@@ -86,7 +130,10 @@ try{
  assert.equal((await ask()).study.phase,'cancelled')
  assert.ok(!JSON.stringify(storage.get('research/v1/demo')).includes('DO NOT PUBLISH'))
  assert.equal(reports('demo',dir).length,7)
- calls.length=0
+})
+
+test('selected seats, bounded material excerpts, cleanup',async t=>{
+ const {team:m,calls,ask,storage}=await researchTeam(t)
  const materials=[{name:'study.csv',text:'PRIVATE DATA'+ '证据'.repeat(7800)+'final'}]
  const run=participants=>m.request({room:'demo',op:'read',action:'research',body:'audit',participants,materials,budget:32})
  await assert.rejects(run(['chatgpt','unknown']),/重选/)
@@ -107,6 +154,222 @@ try{
  }
  assert.equal((await ask()).study.phase,'done')
  assert.ok(!storage.get('research/v1/demo').materials)
- console.log('PASS selected seats, bounded material excerpts, cleanup')
- console.log('PASS isolated inputs, sealed submissions, restart, retry, atomic reveal, anonymous peer reviews, dispute, consensus, rotation, cancellation')
-}finally{await m.drain();rmSync(dir,{recursive:true,force:true})}
+})
+
+const live=process.argv.includes('--live')
+test('continuation: source isolation, selected publication, new round, budget, provenance, immutable parent and result',async t=>{
+ // Live acceptance needs the caller's CLI configuration.
+ const dir=workspace(t,{keepHome:live}),room='acceptance',round=randomUUID()
+ const storage=new Map(),participants=['codex','claude'],token=randomUUID().slice(0,8)
+ const read=board(dir)
+ const lookup=(room,_,id)=>reports(room,dir,id)
+ const source={round,phase:'summary',kind:'ask'}
+ const workflow={name:'验收',mode:'quick',budget:32,recover:false,brief:'只使用公开材料中的记录，不调用任何工具。',requirement:'仅使用上轮综合报告。',output:'严格按这一行中文格式输出，替换括号中的值：编号（原始编号），合计（第一批）+（第二批）=（总数）条，未经交叉审查。不要加其他文字。',minFiles:0,participants}
+ const calls=[]
+ const team=manager({storage:memoryStorage(storage)},read,undefined,undefined,{
+  reports:lookup,publish:(r,p,d)=>publishResearch(r,p,d,dir),
+  invoke:async(p,s,json,...rest)=>{
+    calls.push({p:p.who,json})
+    return live?researchDraft(p,s,json,...rest):token+' 17+26=43'
+  }
+ })
+ try{
+  read(room)
+  const original={id:round,room,question:'合成数据，两次独立采集分别有多少条有效记录？',people:[{who:'first'},{who:'second'}]}
+  publishResearch(original,'answer',{first:'EXCLUDED DRAFT',second:'EXCLUDED DRAFT'},dir)
+  publishResearch(original,'summary',{first:'编号 '+token+'。第一批 17 条。'+(live?'':'背景材料'.repeat(5000))+'第二批 26 条。'},dir)
+  const before=lookup(room,null,round)
+  for(const kind of ['ask','experiment','review','revise'])assert.ok(resolveContinuation(room,{...source,kind},'测试',lookup).prior['summary A'].includes(token))
+  assert.throws(()=>resolveContinuation('unrelated',source,'测试',lookup),/本房间/)
+  assert.throws(()=>resolveContinuation(room,{...source,phase:'verify'},'测试',lookup),/公开/)
+  assert.throws(()=>resolveContinuation(room,source,'',lookup),/追问/)
+  const request=x=>team.request({room,op:'read',...x})
+  storage.set('members-v3',participants.map(who=>({room,who,runtime:who,provider:who,role:who==='claude'?'recorder':'researcher',model:'',cursor:read(room).cursor,paused:false,force:false,credit:0})))
+  const result=await request({action:'research',body:'上轮两批有效记录共有多少条？请给出报告中的编号。',workflow,participants,continuation:{...source,prior:'FORGED'}})
+  const id=result.study.round
+  assert.notEqual(id,round)
+  for(let i=0;i<3300;i++){
+    const r=storage.get('research/v1/'+room)
+    if(r.phase==='done')break
+    if(Object.keys(r.errors).length)throw Error(JSON.stringify(r.errors))
+    await delay(100)
+  }
+  const state=storage.get('research/v1/'+room)
+  assert.equal(state.phase,'done')
+  assert.equal(state.prior,undefined)
+  assert.equal(calls.length,3)
+  for(const {json} of calls){
+    assert.ok(Buffer.byteLength(json)<=32768)
+    assert.ok(!json.includes('EXCLUDED')&&!json.includes('FORGED'))
+    const text=JSON.parse(json).prior['summary A']
+    assert.ok(text.includes(token)&&text.includes('26'))
+    if(!live)assert.ok(text.includes('节选'))
+  }
+  assert.deepEqual(lookup(room,null,round),before)
+  const next=lookup(room,null,id)
+  assert.deepEqual(next.map(x=>x.phase),['answer','summary'])
+  for(const entry of next)assert.deepEqual(entry.source,source)
+  const final=next.at(-1).documents[0].body
+  console.log(live?'LIVE':'MOCK',calls.map(c=>c.p),{length:final.length,lines:final.split('\n').length})
+  assert.ok(final.length<=150&&!final.includes('\n')&&final.includes('17')&&final.includes('26'))
+  assert.ok(final.includes(token)&&final.includes('43'))
+  if(live){
+    console.log({chinese:/[一-鿿]/.test(final),english:/[a-zA-Z]{5}/.test(final.replaceAll(token,'')),math:/17\s*[+＋]\s*26\s*[=＝]\s*43/.test(final)})
+    assert.ok(/[一-鿿]/.test(final)&&!/[a-zA-Z]{5}/.test(final.replaceAll(token,''))&&/17\s*[+＋]\s*26\s*[=＝]\s*43/.test(final),'验收需要中文单行算式，且不得包含英文说明')
+  }
+ }finally{await team.drain()}
+})
+
+test('workflows: room isolation, save/update/delete, material gate, selected seats, frozen workflow and three stage policies',async t=>{
+ workspace(t)
+ const storage=memoryStorage()
+ const templates=workflowStore(storage)
+ const room='demo',participants=['codex','claude']
+ const list=()=>templates({room,action:'list'}).items
+ assert.equal(list().length,4)
+ const paper={...list()[0],participants}
+ const value={...paper,name:'我的审阅',materials:['secret'],body:'private',budget:32,recover:false}
+ const saved=templates({room,action:'save',value}).items[0]
+ assert.equal(saved.builtin,false)
+ assert.equal(templates({room:'other',action:'list'}).items.length,4)
+ assert.ok(!JSON.stringify(saved).includes('secret')&&!JSON.stringify(saved).includes('private'))
+ assert.throws(()=>templates({room,action:'save',value}),/已存在/)
+ assert.throws(()=>templates({room,action:'delete',id:paper.id}),/无法/)
+ assert.throws(()=>templates({room,action:'save',value:{...value,mode:'bad'}}),/阶段/)
+ const updated=templates({room,action:'save',value:{...value,mode:'quick'},id:saved.id}).items[0]
+ assert.equal(updated.mode,'quick')
+ assert.equal(updated.id,saved.id)
+ const calls=[],published=[]
+ const m=manager({storage},()=>({room,cursor:0,events:[],tasks:[]}),()=>{throw Error('unexpected ordinary call')},async p=>p.model,{
+  publish:(_,stage)=>published.push(stage),
+  invoke:capture(calls)
+ })
+ const request=x=>m.request({room,op:'read',...x})
+ const run=(workflow,materials=[])=>request({action:'research',body:'',participants,workflow,materials})
+ try{
+  for(const member of [...participants,'chatgpt'])await request({action:'start',member})
+  await assert.rejects(run(paper),/至少需要/)
+  await assert.rejects(run({...paper,participants:['codex','chatgpt']}),/不一致/)
+  assert.equal(calls.length,0)
+  for(const [mode,expected] of [['quick',['answer','summary']],['full',['answer','review','verify','summary']],['auto',['answer','review','summary']]]){
+    const start=await run({...updated,mode},[{name:'paper.md',text:'data'}]);await flush()
+    assert.equal(start.study.budget,32)
+    assert.equal(start.study.recover,false)
+    assert.equal(start.study.workflow.mode,mode)
+    if(mode==='quick')templates({room,action:'delete',id:saved.id})
+    for(const stage of expected){
+      assert.equal((await request({})).study.phase,stage)
+      assert.equal(calls.length,stage==='summary'?1:2)
+      for(const c of calls.splice(0)){
+        assert.ok(participants.includes(c.p.who))
+        assert.ok(c.input.question.includes(value.output)&&c.input.question.includes(value.brief))
+        assert.ok(!c.system.includes(value.output))
+        c.resolve('ok [OK]')
+      }
+      await flush()
+    }
+    assert.deepEqual(published.splice(0),expected)
+    assert.equal((await request({})).study.phase,'done')
+  }
+  assert.equal(list().length,4)
+ }finally{await m.drain()}
+})
+
+function wordSample(format){
+ const [file,args]=resolveCommand('textutil',['-convert',format,'-format','txt','-stdin','-stdout','-encoding','UTF-8'],searchPath())
+ return new Promise((resolve,reject)=>{
+   const child=execFile(file,args,{windowsHide:true,encoding:'buffer',timeout:15000},(error,stdout)=>error?reject(error):resolve(stdout))
+   child.stdin.on('error',reject)
+   child.stdin.end('研究结果 test')
+ })
+}
+
+test('materials: material chunks, limits, text excerpts, invalid input and Word extraction',async t=>{
+ workspace(t)
+ const read=materialReader()
+ const data=Buffer.from('实验结果\na,b\n'+'1,2\n'.repeat(16000)+'end')
+ const send=(offset,last)=>read({id:'demo',name:'test.csv',offset,last,chunk:data.subarray(offset,offset+49152).toString('base64')})
+ assert.deepEqual(await send(0,false),{})
+ await assert.rejects(send(12,true),/过期/)
+ const {file}=await send(49152,true)
+ assert.ok(file.clipped&&file.text.startsWith('实验结果')&&file.text.endsWith('end'))
+ assert.throws(()=>validateMaterials([file,file]),/重名/)
+ assert.throws(()=>validateMaterials([{name:'../secret',text:'demo'}]),/无效/)
+ assert.throws(()=>validateMaterials([{name:'test',text:'a'.repeat(200000)}]),/超过/)
+ await assert.rejects(extractMaterial('bad.pdf',Buffer.from('hello')),/不符/)
+ await assert.rejects(extractMaterial('a.bin',Buffer.from([0,5])),/可读文字/)
+ // .docx is read in JavaScript everywhere. Legacy .doc needs macOS textutil.
+ assert.equal((await extractMaterial('sample.docx',writeDocx('研究结果 test\n第二段\t&<>'))).text,'研究结果 test\n第二段\t&<>')
+ if(process.platform==='darwin'){
+  for(const format of ['doc','docx']){
+    const binary=await wordSample(format)
+    assert.equal((await extractMaterial('sample.'+format,binary)).text,'研究结果 test')
+  }
+ }else await assert.rejects(extractMaterial('old.doc',Buffer.from('d0cf11e0a1b11ae1'+'00'.repeat(64),'hex')),/docx/)
+ await assert.rejects(extractMaterial('broken.docx',Buffer.from('504b030400000000','hex')),/无法提取/)
+})
+
+test('recovery: bounded retries, restart, sealed barriers, budget, skip disclosure and cancellation',async t=>{
+ workspace(t)
+ const storage=memoryStorage()
+ const seats=['one','two','three'].map(who=>({who,role:'reviewer',runtime:'claude'}))
+ const requests=[],published=[]
+ let now=Date.now(),clock=Date.now
+ const make=()=>research(storage,fn=>fn(),(r,phase,docs)=>published.push([phase,structuredClone(docs)]),
+  (p,system,input,signal)=>new Promise((resolve,reject)=>requests.push({p,input,signal,resolve,reject})))
+ let job=make()
+ const get=()=>job.get('test')
+ const tick=async()=>{await job.advance(await get());await flush()}
+ const start=async(recover=true)=>{await job.control('test','research','proof',seats,'',{budget:32,recover});await flush()}
+ const finish=async(q,text)=>{q.resolve(text);await flush()}
+ try{
+  Date.now=()=>now
+  const huge='头😀"'.repeat(5000)+'[DISPUTE]'
+  const input={question:'keep',review:{A:huge,B:'short',C:huge}}
+  assert.equal(fitHistory(input,2000),2)
+  assert.ok(Buffer.byteLength(JSON.stringify(input))<=2000)
+  assert.ok(input.review.A.endsWith('[DISPUTE]')&&input.review.C.startsWith('头'))
+  assert.equal(input.review.B,'short')
+  await start()
+  const [a,b,c]=requests.splice(0)
+  await finish(a,huge)
+  b.reject(Error('HTTP 429 SECRET'))
+  await flush()
+  assert.equal(view(await get()).status.find(x=>x.who===b.p.who).retryIn,30)
+  assert.ok(!JSON.stringify(view(await get())).includes('SECRET'))
+  job.close();job=make();await tick()
+  assert.equal(requests.length,0)
+  now+=5000;await tick()
+  assert.equal(requests[0].p.who,c.p.who)
+  await finish(c,'stale')
+  await finish(requests.shift(),'new')
+  now+=25000;await tick()
+  assert.equal(requests[0].p.who,b.p.who)
+  requests.shift().reject(Error('fetch failed'));await flush()
+  now+=9000;await tick()
+  requests.shift().reject(Error('fetch failed'));await flush()
+  assert.equal(published.length,0)
+  assert.equal(view(await get()).status.find(x=>x.who===b.p.who).state,'需重试')
+  await assert.rejects(job.control('test','skip-research','',seats,b.p.who,{round:'old'}))
+  await job.control('test','skip-research','',seats,b.p.who,{round:(await get()).id});await flush()
+  assert.equal(published[0][1][a.p.who],huge)
+  assert.equal(published[0][1][c.p.who],'new')
+  assert.equal(requests.length,2)
+  for(const q of requests.splice(0)){
+    assert.ok(Buffer.byteLength(q.input)<=32768)
+    await finish(q,'[OK]')
+  }
+  assert.equal(requests.length,1)
+  await finish(requests.shift(),'summary')
+  const result=view(await get())
+  assert.equal(result.phase,'done')
+  assert.equal(result.progress.length,3)
+  assert.match(Object.values(published.at(-1)[1])[0],/覆盖不完整/)
+  await start(false)
+  requests[0].reject(Error('网络中断'));await flush()
+  now+=90000;await tick()
+  assert.equal(requests.length,3)
+  await job.control('test','cancel-research','',seats)
+  assert.equal(view(await get()).phase,'cancelled')
+ }finally{Date.now=clock;job.close()}
+})
