@@ -462,6 +462,21 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    members:people.map(({who,runtime,model,role})=>({who,runtime,model,role}))})
  const resumedReviews=new Set()
  if(options.resume){
+   check(lstatSync(join(integrated,'.git')).isDirectory(),'集成仓库无效')
+   // sync replaces testing with pending. Keep the intent across restarts in the queue or during checkout.
+   for(const t of run.tasks){
+     if(t.state!=='testing'&&!t.retest)continue
+     delete t.retest
+     if(!t.commit)continue
+     signal.throwIfAborted()
+     try{
+       await git(integrated,'cat-file','-e',t.commit+'^{commit}')
+       t.retest=true
+     }catch(e){
+       if(typeof e.code!=='number')throw e
+       delete t.commit
+     }
+   }
    if(!restored){
      for(const [i,t] of run.tasks.entries())if(t.state==='integrated')sched.tasks[i].state='integrated'
    }
@@ -572,7 +587,6 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    return normalizeGraph({...candidate,tasks:candidate.tasks.filter(t=>!replaced.has(t.id))},people)
  })
  if(options.resume){
-   check(lstatSync(join(integrated,'.git')).isDirectory(),'集成仓库无效')
    await git(integrated,'checkout','-q','-f','-B','integration',run.head||base)
  }else{
    mkdirSync(integrated,{recursive:true,mode:0o700})
@@ -603,6 +617,14 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    return {defer:{files:t.files,deps:t.deps,child}}
  }
  async function implement(t){
+   if(t.retest){
+     t.turn=(t.turn??0)+1
+     const tree=treeOf(t)
+     sched.log.push({at:nowFn(),text:t.id+' 恢复后直接重跑门禁'})
+     update()
+     await git(integrated,'worktree','add','-q','--detach',tree,t.commit)
+     return testCommit(t,tree)
+   }
    const member=people.find(p=>p.who===t.worker)
    const native=nativeCLI(member)
    const {sourceBudgetLimit,priorDiffLimit}=nativeBudgets[member.runtime]??nativeBudgets.default
@@ -693,9 +715,13 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    }finally{if(edit)dropEdit(edit)}
    await git(tree,'commit','-qm',t.id+' '+t.title.slice(0,100))
    t.commit=await git(tree,'rev-parse','HEAD')
+   return testCommit(t,tree)
+ }
+ async function testCommit(t,tree){
    t.state='testing';t.log=tree+'.log';update()
    try{t.gateSummary=await test(tree,t.log)}
    catch(e){signal.throwIfAborted();return {gate:false,reason:e instanceof TaskError?e.message:e.message.slice(-1500)}}
+   finally{delete t.retest}
    return {}
  }
  let integrationQueue=Promise.resolve()
