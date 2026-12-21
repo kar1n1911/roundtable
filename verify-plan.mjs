@@ -103,7 +103,8 @@ test('values',async()=>{for(const [file,n] of [['a',1],['b',2],['sum',3]])if(exi
  await control('plan-generate',{goal:'overlap'})
  run=await wait()
  assert.equal(run.status,'blocked')
- assert.match(run.error,/重叠/)
+ assert.match(run.error,/missing-input.*a\.mjs/)
+ assert.ok(run.repairs[0].errors.some(e=>e.code==='overlap'))
  assert.deepEqual(JSON.parse(run.raw),overlapDraft)
  assert.equal(run.spec,undefined)
  const missingInputDraft={...clone(),tasks:[{id:'T-F',title:'f',owner:'codex',files:['new-out.mjs'],inputs:['check.test.mjs','package.json'],deps:[],acceptance:'ok'}]}

@@ -52,6 +52,10 @@ async function check(){
      window.stored=store
      let auth={authorized:true,pending:false,notice:''}
      window.orca={document:{get:async()=>({})},storage:{get:async k=>store[k]??null,set:async(k,v)=>{store[k]=v},onDidChange:()=>({dispose(){}})},plugin:{on:()=>{},request:async(name,input)=>{
+       if(name==='goal-route'){
+         window.routes.push(input)
+         return {route:window.route}
+       }
        if(name==='oauth')return auth
        if(name==='project'){
          (window.projects=window.projects||[]).push(input)
@@ -76,7 +80,13 @@ async function check(){
        if(input.action==='plan-approve')window.plan={...window.plan,status:'running',tasks:[{...spec.plan.tasks[0],state:'approved',worker:'成员0',feedback:'首轮审查意见\n已通过不显示'},{...spec.plan.tasks[1],state:'working',worker:'成员1',feedback:'首轮门禁未通过\n第二轮修复中'}]}
        if(input.action==='plan-stop')window.plan={...window.plan,status:'cancelled',quota:undefined,tasks:[{...spec.plan.tasks[0],state:'integrated',worker:'成员0',commit:'abc123456789',feedback:'首轮门禁失败\n已集成不显示'},{...spec.plan.tasks[1],state:'blocked',worker:'成员1',error:'agy 超时',feedback}]}
        if(input.action==='plan-draft'||input.action==='plan-generate')window.plan={version:window.plan.version+1,status:'draft',hash:'h2',spec}
-       return {room:'test',project,permission,edits,projectRead:true,peers,study,online,tasks,events:[],plan:window.plan}
+       if(window.routes&&input.action==='research')study.question=input.body
+       if(window.routes&&input.action==='plan-generate'){
+         window.plan.spec={...spec,plan:{...spec.plan,goal:input.goal},
+           gates:[{name:'单测',cmd:['node','--test'],required:true,timeout:600000}],
+           repairs:[{round:1,errors:[{code:'overlap',task:'T2',detail:'补依赖'}],action:'自检通过'}]}
+       }
+       return {room:'test',project:window.noProject?null:project,permission,edits,projectRead:true,peers,study,online,tasks,events:[],plan:window.plan}
      }}}
    })
    await page.addScriptTag({content:bundle('src/studio.ts')})
@@ -298,6 +308,7 @@ async function check(){
    await page.getByRole('button',{name:'修订计划'}).click()
    assert.match(await page.inputValue('#plan-json'),/"goal": "实现登录"/)
    await page.locator('#plan-json').fill(JSON.stringify({...JSON.parse(await page.inputValue('#plan-json')),constraints:'不改接口'}))
+   await page.locator('.plan-form summary').filter({hasText:'高级'}).click()
    await page.getByRole('button',{name:'python',exact:true}).click()
    await page.getByRole('button',{name:'校验并保存为新版本'}).click()
    const draft=await last()
@@ -462,6 +473,46 @@ async function check(){
    await page.getByRole('button',{name:'新建空目录'}).click()
    await page.locator('#notice').filter({hasText:'请填写项目目录'}).waitFor()
    await page.getByRole('button',{name:'收起'}).click()
+   // One goal, two routes. Switching uses the original goal without classifying again.
+   await page.evaluate(()=>{window.routes=[];window.route='research';window.noProject=true})
+   await page.locator('#start').click()
+   await page.locator('#access').waitFor({state:'hidden'})
+   const goal=page.locator('#compose textarea')
+   const begin=page.getByRole('button',{name:'开始',exact:true})
+   await goal.fill('分析缓存')
+   await begin.click()
+   assert.deepEqual(await page.evaluate(()=>window.routes),[{room:'test',goal:'分析缓存'}])
+   assert.equal((await last()).action,'research')
+   assert.equal((await last()).body,'分析缓存')
+   await page.evaluate(()=>{window.route='plan'})
+   await goal.fill('修复缓存')
+   const before=await page.evaluate(()=>window.calls.length)
+   await begin.click()
+   await page.locator('#notice').filter({hasText:'干净的 Git 仓库'}).waitFor()
+   assert.equal(await goal.inputValue(),'修复缓存')
+   assert.equal(await page.evaluate(()=>window.calls.length),before)
+   await page.evaluate(()=>{window.noProject=false})
+   await page.locator('#refresh').click()
+   await page.locator('#access').waitFor()
+   assert.equal(await page.locator('#setup details.advanced').evaluate(e=>e.open),false)
+   await begin.click()
+   await page.getByText('overlap T2 补依赖').waitFor()
+   await page.getByText('必需 · 单测 · node --test · 600 秒').waitFor()
+   const generated=await last()
+   assert.equal(generated.action,'plan-generate')
+   assert.equal(generated.goal,'修复缓存')
+   assert.equal(generated.repo,await page.evaluate(()=>window.plan.spec.repo))
+   assert.ok(!('test' in generated))
+   await page.getByRole('button',{name:'改为研究'}).click()
+   assert.equal((await last()).action,'research')
+   assert.equal((await last()).body,'修复缓存')
+   await page.getByRole('button',{name:'改为生成计划'}).click()
+   assert.equal((await last()).action,'plan-generate')
+   assert.equal((await last()).goal,'修复缓存')
+   assert.equal(await page.evaluate(()=>window.routes.length),3)
+   await page.evaluate(()=>{window.plan.status='done';window.plan.gateNotes=['已跳过可选检查']})
+   await page.locator('#refresh').click()
+   await page.getByText('已跳过可选检查').waitFor()
    await checkSwitches(browser)
    console.log('PASS 24 studio layouts: scroll containment, rail, footer and offline controls; edits, task actions, permission, plans, members and projects on the main page')
  }finally{await browser.close()}

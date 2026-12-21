@@ -14,6 +14,33 @@ const room='demo',read=(room,after=0,input={})=>act({who:'用户',...input,room,
 const m=manager(host,read,p=>new Promise(resolve=>calls.push({p,resolve})),async p=>p.model)
 const change=(member,action,options={})=>m.request({room,op:'read',member,action,...options})
 try{
+ const routes=[],answers=['plan','research','unclear',null]
+ const routing=manager(host,read,undefined,async p=>p.model,{invoke:async(p,rules,json,signal,workspace,permission)=>{
+   routes.push({who:p.who,rules,goal:JSON.parse(json).goal,workspace,permission})
+   const result=answers.shift()
+   if(!result)throw Error('offline')
+   return result
+ }})
+ try{
+   const request={room:'routing',op:'read',action:'goal-route',goal:'添加测试'}
+   const route=extra=>routing.request({...request,...extra})
+   assert.deepEqual(await route(),{route:'research'})
+   await route({action:'start',member:'claude',role:'analyst'})
+   await route({action:'start',member:'chatgpt',model:'test',role:'architect'})
+   await assert.rejects(route({op:'say'}),/单独提交/)
+   await assert.rejects(route({goal:' '}),/单独提交/)
+   assert.deepEqual(await route(),{route:'plan'})
+   for(const goal of ['分析方案','不确定','调用失败'])assert.deepEqual(await route({goal}),{route:'research'})
+   assert.equal(routes.length,4)
+   assert.equal(routes[0].goal,request.goal)
+   for(const call of routes){
+     assert.equal(call.who,'chatgpt')
+     assert.match(call.rules,/只读/)
+     assert.ok(!call.workspace)
+     assert.ok(!call.permission||call.permission==='read')
+   }
+   assert.equal(read(request.room).events.length,0)
+ }finally{await routing.drain()}
  await change('chatgpt','start',{model:'test'})
  await change('claude','start',{role:'analyst'})
  await change('gemini','start',{session:'orca_session_id:12345678'})

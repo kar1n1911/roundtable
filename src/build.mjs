@@ -3,16 +3,18 @@ import {forStage} from './effort.mjs'
 import {collaboration,protocol,specTask} from './collaboration.mjs'
 import {execFile} from 'node:child_process'
 import {setTimeout as sleep} from 'node:timers/promises'
-import {promisify,stripVTControlCharacters} from 'node:util'
+import {promisify} from 'node:util'
 import {homedir,tmpdir} from 'node:os'
 import {copyFileSync,mkdtempSync,rmSync,mkdirSync,writeFileSync,readFileSync,existsSync,lstatSync,readdirSync,realpathSync} from 'node:fs'
-import {join,dirname,isAbsolute} from 'node:path'
+import {join,dirname,isAbsolute,posix} from 'node:path'
 import {createPlan,tick,report} from './scheduler.mjs'
 import {createHash} from 'node:crypto'
 import {nativeCLI,researchCall,parseReply} from './runtime.mjs'
 import {chat} from './orca-chat.mjs'
 import {isWindows,reservedName,resolveCommand,samePath,searchPath,systemEnv} from './platform.mjs'
 import {isQuotaError,quotaResetAt} from './quota.mjs'
+import {run as runGates,gateSummary} from './gates.mjs'
+export {gateSummary}
 const exec=promisify(execFile)
 class TaskError extends Error{}
 const check=(x,msg)=>{if(!x)throw new TaskError(msg)}
@@ -42,43 +44,81 @@ function fileList(a){
  check(Array.isArray(a)&&a.length<=40&&a.every(pathOK),'需要仓库相对文件路径，不支持目录、通配符、.git 或 .env')
  return [...new Set(a)]
 }
-export function normalize(raw,people){
+export function normalize(raw,people,fixes){
  check(str(raw?.goal)&&Array.isArray(raw.tasks)&&raw.tasks.length&&raw.tasks.length<=24,'请提供目标与 1–24 项任务')
- return normalizeGraph(raw,people)
+ if(fixes)check(raw.tasks.length<=6,'自动草案最多 6 项任务')
+ return normalizeGraph(raw,people,fixes)
 }
 // The approved draft is bounded at 24 tasks. Each original can expand once into at most four parts.
-function normalizeGraph(raw,people){
+function normalizeGraph(raw,people,fixes){
  const ids=new Set(),names=people.map(x=>x.who)
  const coordinator=raw.coordinator||''
  check(!coordinator||names.includes(coordinator),'协调人未启用')
- const tasks=raw.tasks.map(t=>{
-   check(typeof t.id==='string'&&/^[A-Za-z][A-Za-z0-9_-]{0,30}$/.test(t.id)&&!ids.has(t.id.toLowerCase()),'任务编号无效或重复')
-   ids.add(t.id.toLowerCase())
-   check(str(t.title)&&str(t.acceptance)&&Array.isArray(t.deps??[]),'缺少任务描述、验收标准或依赖格式错误')
-   const files=fileList(t.files)
-   check(files.length&&(!t.owner||names.includes(t.owner)),'需指定输出文件，指定的执行者必须在线')
-   return {id:t.id,title:t.title,acceptance:t.acceptance,deps:[...new Set(t.deps??[])],files,inputs:fileList(t.inputs??[]),owner:t.owner||''}
+ const tasks=raw.tasks.map((t,i)=>{
+   try{
+     check(typeof t?.id==='string'&&/^[A-Za-z][A-Za-z0-9_-]{0,30}$/.test(t.id)&&!ids.has(t.id.toLowerCase()),'任务编号无效或重复')
+     ids.add(t.id.toLowerCase())
+     check(str(t.title)&&str(t.acceptance)&&Array.isArray(t.deps??[]),'缺少任务描述、验收标准或依赖格式错误')
+     const files=fileList(t.files)
+     check(files.length&&(!t.owner||names.includes(t.owner)),'需指定输出文件，指定的执行者必须在线')
+     return {id:t.id,title:t.title,acceptance:t.acceptance,deps:[...new Set(t.deps??[])],files,inputs:fileList(t.inputs??[]),owner:t.owner||''}
+   }catch(e){
+     e.task=typeof t?.id==='string'&&t.id.length<=31?t.id:'#'+(i+1)
+     throw e
+   }
  })
  const done=new Map()
+ const overlap=(a,b)=>a.some(f=>b.some(g=>f.toLowerCase()===g.toLowerCase()))
+ const conflicts=(a,b)=>overlap(a.files,[...b.files,...b.inputs])||overlap(a.inputs,b.files)
  for(let i=0;i<tasks.length;i++){
    const t=tasks.find(x=>!done.has(x.id)&&x.deps.every(d=>done.has(d)))
-   check(t,'依赖不存在或存在循环')
+   if(!t){
+     const pending=tasks.filter(x=>!done.has(x.id))
+     const unknown=pending.find(x=>x.deps.some(d=>!tasks.some(y=>y.id===d)))
+     throw Object.assign(new TaskError(unknown?'依赖不存在':'依赖存在循环'),{code:unknown?'invalid':'cycle',task:(unknown??pending[0]).id})
+   }
    const parents=new Set(t.deps.flatMap(d=>[d,...done.get(d)]))
-   for(const prev of tasks.filter(x=>done.has(x.id)&&!parents.has(x.id))){
-     const overlap=(a,b)=>a.some(f=>b.some(g=>f.toLowerCase()===g.toLowerCase()))
-     check(!overlap(t.files,[...prev.files,...prev.inputs])&&!overlap(t.inputs,prev.files),'并行任务读写重叠，请添加依赖')
+   if(!fixes)for(const prev of tasks.filter(x=>done.has(x.id)&&!parents.has(x.id))){
+     check(!conflicts(t,prev),'并行任务读写重叠，请添加依赖')
    }
    done.set(t.id,parents)
+ }
+ // Only generated plans opt in. Preserve explicit ordering, including forward references.
+ if(fixes)for(const [i,t] of tasks.entries()){
+   for(const prev of tasks.slice(0,i)){
+     if(done.get(t.id).has(prev.id)||done.get(prev.id).has(t.id)||!conflicts(t,prev))continue
+     t.deps.push(prev.id)
+     for(const [id,parents] of done){
+       if(id!==t.id&&!parents.has(t.id))continue
+       parents.add(prev.id)
+       for(const ancestor of done.get(prev.id))parents.add(ancestor)
+     }
+     fixes.push({code:'overlap',task:t.id,detail:`与 ${prev.id} 读写重叠，已添加依赖 ${prev.id}`})
+   }
  }
  check(!raw.constraints||str(raw.constraints),'约束应为文本')
  return {goal:raw.goal,constraints:raw.constraints||'',coordinator,tasks}
 }
-export async function snapshot(repo){
+export async function snapshot(repo,inventory=false){
  check(typeof repo==='string'&&isAbsolute(repo),'填写本机 Git 仓库绝对路径')
  repo=realpathSync(repo)
  check(samePath(await git(repo,'rev-parse','--show-toplevel'),repo),'请填写 Git 根目录')
  check(!(await git(repo,'status','--porcelain','--untracked-files=normal')),'仓库有未提交内容，请先提交或选用干净的仓库')
- return {repo,base:await git(repo,'rev-parse','HEAD')}
+ const base=await git(repo,'rev-parse','HEAD')
+ if(!inventory)return {repo,base}
+ const {stdout}=await gitExec(repo,['ls-tree','-rz','--name-only',base]).catch(e=>{
+   if(e.code!=='ERR_CHILD_PROCESS_STDIO_MAXBUFFER')throw e
+   return e
+ })
+ const files=[]
+ let bytes=0
+ for(const path of stdout.slice(0,stdout.lastIndexOf('\0')).split('\0')){
+   if(!pathOK(path))continue
+   bytes+=Buffer.byteLength(JSON.stringify(path))+1
+   if(bytes>16000||files.length>=500)break
+   files.push(path)
+ }
+ return {repo,base,files}
 }
 export const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex')
 export const parse=parseReply
@@ -100,29 +140,6 @@ export function commandFor(name){
  check(Object.hasOwn(commands,name),'测试方式必须是 node、python 或 npm')
  return commands[name]
 }
-export function gateSummary(output,limit=1000){
- const failed=new Set()
- for(const line of stripVTControlCharacters(output).split('\n')){
-   const match=/^\s*(?:✖|not ok \d+ -)\s+(verify-.*?\.mjs)(?=\s|$)/.exec(line)
-   if(match)failed.add(match[1])
- }
- return (failed.size?'失败脚本：'+[...failed].join('、')+'\n':'')+output.slice(-limit)
-}
-async function test(cwd,command,log,signal){
- const [exe,args]=resolveCommand(command[0],command.slice(1),env.PATH)
- const target=log+'.checkout'
- mkdirSync(target)
- await git(cwd,'checkout-index','--all','--prefix='+target+'/')
- try{
-   const r=await exec(exe,args,{cwd:target,env:{...systemEnv(),PATH:env.PATH,HOME:target,...(isWindows?{USERPROFILE:target}:{}),CI:'true',LANG:env.LANG},timeout:120000,maxBuffer:2000000,signal,windowsHide:true})
-   const result=r.stdout+'\n'+r.stderr
-   writeFileSync(log,result)
-   check(!/(?:^|\n)(?:# |ℹ )?tests 0\b|Ran 0 tests\b/m.test(result),'没有发现测试')
- }catch(e){
-   if(!existsSync(log))writeFileSync(log,(e.message+'\n'+(e.stdout||'')+'\n'+(e.stderr||'')))
-   throw new TaskError('测试未通过 '+log+'\n'+gateSummary(readFileSync(log,'utf8')))
- }
-}
 function file(dir,name){
  let path=dir
  for(const part of name.split('/')){
@@ -130,6 +147,28 @@ function file(dir,name){
    try{check(!lstatSync(path).isSymbolicLink(),'拒绝符号链接')}catch(e){if(e.code!=='ENOENT')throw e}
  }
  return path
+}
+async function assessExtension(tree,t,gates,request,files){
+ const deleting=request.delete||request.action==='delete'||(Array.isArray(request.deleted)?request.deleted.length:request.deleted)
+ if(deleting)return {locked:'扩展不允许删除'}
+ if(!files.every(pathOK)||files.some(f=>f.split('/').some(part=>part.endsWith('.'))))return {locked:'路径不允许扩展'}
+ if(t.files.length+files.length>40)return {locked:'扩展超过文件上限'}
+ try{
+   for(const name of files){
+     const path=file(tree,name)
+     if(existsSync(path)&&!lstatSync(path).isFile())return {locked:'扩展只接受普通文件'}
+   }
+ }catch{return {locked:'扩展路径不可用或含符号链接'}}
+ const commands=new Set(gates.flatMap(g=>g.cmd.map(arg=>posix.normalize(arg.replaceAll('\\','/')).toLowerCase())))
+ const isTest=f=>/^verify-[^/]+\.mjs$/.test(f)||/^tests\/.+\.(?:[cm]?[jt]sx?|py)$/.test(f)
+ const definition=f=>commands.has(f.toLowerCase())||/(^|\/)(?:gates?\.[^/]+|package\.json|pytest\.ini|pyproject\.toml|verify\.test\.mjs)$/i.test(f)
+ if(files.some(f=>!isTest(f)||definition(f)))return {issue:'超出自动批准的测试范围或属于门禁定义'}
+ try{
+   const {analyze}=await import('./impact.mjs')
+   const {direct,transitive,strings}=analyze(tree,t.files)
+   const impacted=new Set([...direct,...transitive,...strings].map(x=>x.file))
+   return files.every(f=>impacted.has(f))?{}:{issue:'申请文件未全部命中影响分析'}
+ }catch{return {issue:'无法确认影响范围'}}
 }
 export async function withInputs(tree,task,invoke){
  const workspace=realpathSync(mkdtempSync(join(tmpdir(),'roundtable-inputs-')))
@@ -252,9 +291,10 @@ function legacy(tree,t,answer){
   return [...seen]
 }
 // Returns the paths now changed in the tree. Without an edit directory this is the old protocol.
-export async function adopt(tree,edit,t,answer){
+export async function adopt(tree,edit,t,answer,extended=new Set()){
   if(edit){
     const changed=changes(edit,t)
+    check(!changed.some(c=>c.deleted&&extended.has(c.path)),'扩展文件不允许删除')
     const files=Array.isArray(answer.files)&&answer.files.length>0
     check(!changed.length||!files,'回复同时带有 files 和目录改动，请只选一种：直接编辑文件，或在回复里给出 files')
     if(changed.length)return harvest(tree,edit,t,changed,answer)
@@ -391,6 +431,18 @@ export async function build(run,save,signal,ask=dispatch,options={}){
  const delays=Array.isArray(options?.retryDelays)?options.retryDelays.slice(0,2):[60000,180000]
  const {spec,dir}=run
  const {repo,base,people,plan,command}=spec
+ const gates=spec.gates??[{name:'test',cmd:command,timeout:120000,required:true}]
+ async function test(cwd,log){
+   const target=log+'.checkout'
+   if(gates.length){
+     mkdirSync(target)
+     await git(cwd,'checkout-index','--all','--prefix='+target+'/')
+   }
+   const {ok,gateNotes,summary}=await runGates(gates,target,log,signal)
+   if(gateNotes.length)run.gateNotes=[...new Set([...(run.gateNotes??[]),...gateNotes])]
+   check(ok,'测试未通过 '+log+'\n'+summary)
+   return summary
+ }
  const integrated=join(dir,'integration')
  const update=()=>{
    signal.throwIfAborted()
@@ -423,7 +475,8 @@ export async function build(run,save,signal,ask=dispatch,options={}){
  const queues=new Map()
  const call=async(who,op,hint,input,tree,edit)=>{
    signal.throwIfAborted()
-   const member=forStage(people.find(p=>p.who===who),op==='implement'&&input.feedback?'repair':op)
+   const stage=op==='extend'?'consult':op==='implement'&&input.feedback?'repair':op
+   const member=forStage(people.find(p=>p.who===who),stage)
    run.calls++
    if(member.effort)(run.effortLog??=[]).push({call:run.calls,who,op,task:input.task?.id,effort:member.effort})
    update()
@@ -532,6 +585,11 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    for(;;){
      t.state=op==='review'?'review':'working'
      const reply=await call(who,op,hint+protocol,{task:specTask(t),...input,...team.context(who,t)},tree,edit)
+     if(reply?.op==='extend'){
+       check(op==='implement'&&!reply.done&&!reply.ask&&!reply.waitFor&&!reply.supplement&&!reply.revision&&!reply.blocked,'扩展仅可在实现阶段单独申请')
+       team.post(t,who,reply.message)
+       return reply
+     }
      const action=await team.exchange(t,who,reply)
      if(action==='defer')return null
      if(action==='finish')return reply
@@ -554,42 +612,75 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    delete t.reviewer
    delete t.commit
    delete t.log
+   delete t.gateSummary
    update()
    const tree=treeOf(t)
    await git(integrated,'worktree','add','-q','-b','task/'+t.id+'-'+t.turn,tree,run.head||base)
-   let budget=sourceBudgetLimit
-   const names=native?[...new Set([...t.files,...t.inputs])]:[...new Set([...t.inputs,...t.files])]
-   const sources=Object.fromEntries(names.map(name=>{
-     const path=file(tree,name)
-     const editable=t.files.includes(name)
-     const placeholder=editable?'请在工作目录中读取并直接编辑':'请在工作目录中读取原始文件'
-     if(!existsSync(path)){
-       check(!t.inputs.includes(name),'缺少输入文件 '+name)
-       return [name,native&&sourceBudgetLimit===0?placeholder:null]
-     }
-     const stat=lstatSync(path)
-     check(stat.isFile(),'需要常规输入文件')
-     if(native){
-       // The member edits or reads files in its own copy, so only small text files within the total budget are embedded.
-       if(budget===0||stat.size>=(editable?20000:80000))return [name,placeholder]
-       const text=readFileSync(path,'utf8')
-       if(/[\0\uFFFD]/.test(text))return [name,placeholder]
-       const cost=Buffer.byteLength(JSON.stringify(text))
-       if(cost>budget)return [name,placeholder]
-       budget-=cost
-       return [name,text]
-     }
-     check(stat.size<80000,'当前入口需要小型文本，较大或二进制输入请分配给原生 CLI')
-     const content=readFileSync(path,'utf8')
-     check(!content.includes('\0')&&!content.includes('\uFFFD'),'输出仅支持 UTF-8 文本，二进制输入请分配给原生 CLI')
-     return [name,content]
-   }))
-   const edit=native?await editDir(tree,t):null
+   function readSources(source){
+     let budget=sourceBudgetLimit
+     const names=native?[...new Set([...t.files,...t.inputs])]:[...new Set([...t.inputs,...t.files])]
+     return Object.fromEntries(names.map(name=>{
+       const path=file(source,name)
+       const editable=t.files.includes(name)
+       const placeholder=editable?'请在工作目录中读取并直接编辑':'请在工作目录中读取原始文件'
+       if(!existsSync(path)){
+         check(!t.inputs.includes(name)||source!==tree&&editable,'缺少输入文件 '+name)
+         return [name,native&&sourceBudgetLimit===0?placeholder:null]
+       }
+       const stat=lstatSync(path)
+       check(stat.isFile(),'需要常规输入文件')
+       if(native){
+         // The member edits or reads files in its own copy, so only small text files within the total budget are embedded.
+         if(budget===0||stat.size>=(editable?20000:80000))return [name,placeholder]
+         const text=readFileSync(path,'utf8')
+         if(/[\0\uFFFD]/.test(text))return [name,placeholder]
+         const cost=Buffer.byteLength(JSON.stringify(text))
+         if(cost>budget)return [name,placeholder]
+         budget-=cost
+         return [name,text]
+       }
+       check(stat.size<80000,'当前入口需要小型文本，较大或二进制输入请分配给原生 CLI')
+       const content=readFileSync(path,'utf8')
+       check(!content.includes('\0')&&!content.includes('\uFFFD'),'输出仅支持 UTF-8 文本，二进制输入请分配给原生 CLI')
+       return [name,content]
+     }))
+   }
+   let sources=readSources(tree)
+   let edit=native?await editDir(tree,t):null
+   async function expand(request){
+     check(!t.extensionDenied,'扩展已被拒绝，请按现有范围完成或返回 blocked')
+     check(Array.isArray(request.files)&&request.files.length<=40&&request.files.every(f=>typeof f==='string'&&f.length<=240),'扩展文件列表无效')
+     // Validate against the OLD permissions before promoting any read-only input.
+     const dirty=edit?changes(edit,t):[]
+     for(const c of dirty)if(!c.deleted)check(lstatSync(file(edit,c.path)).size<=editLimit,'文件超过 2MB '+c.path)
+     const approved=await team.extend(t,request,files=>assessExtension(tree,t,gates,request,files),nowFn())
+     if(!approved||!edit)return
+     const old=edit
+     edit=await editDir(tree,t)
+     try{
+       // Keep the new baseline at the task head so harvest sees the earlier edits.
+       for(const c of dirty){
+         const dst=file(edit,c.path)
+         if(c.deleted)rmSync(dst,{force:true})
+         else{
+           mkdirSync(dirname(dst),{recursive:true})
+           copyFileSync(file(old,c.path),dst)
+         }
+       }
+     }finally{dropEdit(old)}
+   }
    try{
-     const answer=await interact(t,t.worker,'implement',edit?'实现任务（已批准的计划，属于用户明确要求的实际修改）。当前工作目录是只含 task.inputs 与 task.files 的任务起点副本，不含 .git 和其他项目文件。请用原生文件工具直接编辑 task.files 中的文件，可新建其中尚不存在的文件，task.inputs 只读，不得修改、新建其他任何文件或目录，不得创建符号链接，越界改动会被整次作废。禁止运行 git、安装依赖或访问当前目录以外的路径。删除文件请直接删除并列入 deleted。完成后只返回 {"done":true,"summary":"改动摘要","deleted":[]}，不要在回复里放文件内容。若方案不可行返回 {"blocked":"原因"}。有 feedback 时据此修正。':'实现任务。返回 {"files":[{"path":"相对路径","content":"完整文件内容"}]}。仅修改 files 中的文件，保留其余功能。若方案不可行返回 {"blocked":"原因"}。',{sources,feedback,priorDiff},tree,edit)
+     let answer
+     for(;;){
+       answer=await interact(t,t.worker,'implement',edit?'实现任务（已批准的计划，属于用户明确要求的实际修改）。当前工作目录是只含 task.inputs 与 task.files 的任务起点副本，不含 .git 和其他项目文件。请用原生文件工具直接编辑 task.files 中的文件，可新建其中尚不存在的文件，task.inputs 只读，不得修改、新建其他任何文件或目录，不得创建符号链接，越界改动会被整次作废。禁止运行 git、安装依赖或访问当前目录以外的路径。删除文件请直接删除并列入 deleted。完成后只返回 {"done":true,"summary":"改动摘要","deleted":[]}，不要在回复里放文件内容。若方案不可行返回 {"blocked":"原因"}。有 feedback 时据此修正。':'实现任务。返回 {"files":[{"path":"相对路径","content":"完整文件内容"}]}。仅修改 files 中的文件，保留其余功能。若方案不可行返回 {"blocked":"原因"}。',{sources,feedback,priorDiff,extensionDenied:t.extensionDenied},tree,edit)
+       if(answer?.op!=='extend')break
+       await expand(answer)
+       sources=readSources(edit??tree)
+     }
      if(!answer)return deferred(t)
      try{
-       const paths=await adopt(tree,edit,t,answer)
+       const extended=new Set(run.extensions.flatMap(x=>x.files))
+       const paths=await adopt(tree,edit,t,answer,extended)
        await git(tree,'add','-A','--',...paths)
        check(await git(tree,'diff','--cached','--no-ext-diff','--no-textconv'),'没有可提交的改动')
      }catch(e){
@@ -600,7 +691,7 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    await git(tree,'commit','-qm',t.id+' '+t.title.slice(0,100))
    t.commit=await git(tree,'rev-parse','HEAD')
    t.state='testing';t.log=tree+'.log';update()
-   try{await test(tree,command,t.log,signal)}
+   try{t.gateSummary=await test(tree,t.log)}
    catch(e){signal.throwIfAborted();return {gate:false,reason:e instanceof TaskError?e.message:e.message.slice(-1500)}}
    return {}
  }
@@ -611,7 +702,7 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    const log=join(dir,'integration-'+t.id+'-'+t.turn+'.log')
    try{
      await git(integrated,'merge','--no-ff','-qm','Integrate '+t.id,t.commit)
-     await test(integrated,command,log,signal)
+     await test(integrated,log)
      const head=await git(integrated,'rev-parse','HEAD')
      signal.throwIfAborted()
      run.head=head
@@ -631,7 +722,7 @@ export async function build(run,save,signal,ask=dispatch,options={}){
      await git(integrated,'worktree','add','-q','--detach',treeOf(t),t.commit)
    }
    const diff=reviewDiff(await diffOf(t.commit))
-   const tests=gateSummary(readFileSync(t.log,'utf8'),2500)
+   const tests=t.gateSummary??gateSummary(readFileSync(t.log,'utf8'),2500)
    const reply=await interact(t,t.reviewer,'review','独立审查实现、测试与验收标准，拒绝绕过测试的实现。返回 {"approved":true,"reason":"审查依据"}。',{diff,tests},treeOf(t))
    if(!reply)return deferred(t)
    check(str(reply.reason),'缺少审查意见')
@@ -771,6 +862,7 @@ export async function build(run,save,signal,ask=dispatch,options={}){
  check(patch.stdout.length,'集成结果为空')
  run.patch=join(dir,'delivery.patch')
  writeFileSync(run.patch,patch.stdout)
+ run.summary=[plan.goal,...(run.gateNotes??[])].join('\n')
  run.completedAt=new Date().toISOString();run.status='done';update()
 }
 export async function partialDelivery(run){
@@ -785,6 +877,7 @@ export async function partialDelivery(run){
    writeFileSync(out,patch.stdout)
    run.partial=out
    run.partialTasks=(run.tasks??[]).filter(t=>t?.state==='integrated').map(t=>t.id)
+   run.summary=['部分交付 '+run.partialTasks.join('、'),...(run.gateNotes??[])].join('\n')
    return out
  }catch{
    return null

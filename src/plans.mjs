@@ -25,11 +25,14 @@ function terminate(x,status,error){
  x.status=status
  if(error!==undefined)x.error=error
 }
-const inHead=(repo,path,signal)=>new Promise((ok,fail)=>execFile('git',['cat-file','-e','HEAD:'+path.replaceAll('\\','/')],{cwd:repo,windowsHide:true,...(signal?{signal}:{})},err=>{
- if(!err)ok(true)
- else if(!signal?.aborted&&typeof err.code==='number')ok(false)
- else fail(err)
-}))
+const inHead=(repo,path,signal,resolveCommand)=>new Promise((ok,fail)=>{
+ const [file,args]=resolveCommand('git',['cat-file','-e','HEAD:'+path.replaceAll('\\','/')])
+ execFile(file,args,{cwd:repo,windowsHide:true,...(signal?{signal}:{})},err=>{
+   if(!err)ok(true)
+   else if(!signal?.aborted&&typeof err.code==='number')ok(false)
+   else fail(err)
+ })
+})
 async function checkInputs(repo,tasks,signal){
  const byId=new Map(tasks.map(t=>[t.id,t])),need=new Set(),perTask=[]
  for(const t of tasks){
@@ -47,20 +50,21 @@ async function checkInputs(repo,tasks,signal){
    for(const p of check)need.add(p)
    if(check.length)perTask.push([t.id,check])
  }
- if(!need.size)return
+ if(!need.size)return []
+ const {resolveCommand}=await import('./platform.mjs')
  const list=[...need],exists=new Map()
  let idx=0
  await Promise.all(Array.from({length:Math.min(8,list.length)},async()=>{
    while(idx<list.length){
      const p=list[idx++]
-     exists.set(p,await inHead(repo,p,signal))
+     exists.set(p,await inHead(repo,p,signal,resolveCommand))
    }
  }))
  const missing=perTask.flatMap(([id,check])=>{
    const bad=check.filter(p=>!exists.get(p))
-   return bad.length?[`${id} 的输入文件不存在：${bad.join('、')}`]:[]
+   return bad.length?[{code:'missing-input',task:id,detail:`${id} 的输入文件不存在：${bad.join('、')}`}]:[]
  })
- if(missing.length)throw Error(missing.join('；'))
+ return missing
 }
 const clipBytes=(text,max=64*1024)=>{
  if(Buffer.byteLength(text)<=max)return text
@@ -76,6 +80,8 @@ async function probeUsage(member,options){
  const {readUsage}=await import('./usage.mjs')
  return readUsage(member,options)
 }
+const isTest=file=>/(^|\/)(tests?\/|__tests__\/|verify-|test_)|[._](test|spec)\./i.test(file)
+const planRules='仓库 files 清单可能截断。按一条门禁能验证的范围拆分，单模块单验收只出 1 项，最多 6 项。无门禁时写明可操作的验收步骤。把只读文件逐个列入 inputs，共享读写必须串行。不要分配执行人，owner 和 coordinator 留空，由调度器分配。收到 errors 时根据 previous 重写完整草案。possibly-missing 仅提示可能漏列的测试，可列入 files 或 inputs，或在 reason 中说明无需改动并保持原样。返回 {"goal":"目标","constraints":"约束","reason":"","tasks":[{"id":"T1","title":"描述","acceptance":"验收标准","deps":[],"inputs":[],"files":["可写的具体文件路径"]}]}。'
 export function planner(storage,options={}){
  const jobs=new Map(),ask=options.ask??dispatch
  const readUsage=options.readUsage??(process.env.ROUNDTABLE_USAGE_PROBE==='0'?undefined:probeUsage)
@@ -170,28 +176,78 @@ export function planner(storage,options={}){
    }
    if(!['plan-draft','plan-generate'].includes(action))throw Error('无效计划操作')
    if(people.length<2)throw Error('执行与复核需要至少两位已启用的成员')
-   const source=await snapshot(input.repo)
-   const command=commandFor(input.test)
+   const generate=action==='plan-generate'
+   const repo=input.repo||(await import('./projects.mjs')).projectFor(storage,room)?.path
+   if(!repo)throw Error('请先打开房间项目')
+   const {files=[],...source}=await snapshot(repo,generate)
+   const gates=input.test===undefined
+     ?(await import('./gates.mjs')).detect(source.repo)
+     :[{name:input.test,cmd:commandFor(input.test),timeout:120000,required:true}]
+   const command=gates[0]?.cmd??[]
    const x={room,version:version+1,status:'planning'}
-   const finish=async(raw,signal)=>{
-     const plan=normalize(raw,people)
-     await checkInputs(source.repo,plan.tasks,signal)
-     signal?.throwIfAborted()
-     x.spec={...source,command,people,plan}
+   const finish=(plan,repairs=[])=>{
+     x.spec={...source,command,gates,people,plan,repairs}
      x.hash=digest(x.spec);x.status='draft';save(x)
    }
-   if(action==='plan-draft')await finish(JSON.parse(input.json))
-   else{
-     const summary=study?.phase==='done'?Object.values(study.public.summary)[0]:''
+   if(!generate){
+     const plan=normalize(JSON.parse(input.json),people)
+     const missing=await checkInputs(source.repo,plan.tasks)
+     if(missing.length)throw Error(missing.map(e=>e.detail).join('；'))
+     finish(plan)
+   }else{
+     const summary=study?.phase==='done'?Object.values(study.public?.summary??{})[0]??'':''
      const goal=input.goal?.trim()||study?.question
      if(!goal)throw Error('请填写目标或先完成独立研究')
      launch(x,async signal=>{
        const lead=people.find(p=>p.role==='architect')??people[0]
-       const raw=await inWorkspace(lead,access?.root===input.repo?access:null,'把执行所需的只读文件逐个列入 inputs。根据 roster 的角色专长分工，优先把实现交给工程师，实验设计与测试交给实验分析员。把目标拆分为可独立测试的小任务。返回 {"goal":"目标","constraints":"约束","coordinator":"","tasks":[{"id":"T1","title":"描述","acceptance":"验收标准","deps":[],"inputs":[],"files":["可写的具体文件路径"],"owner":""}]}。coordinator 和 owner 留空表示自主认领，或填成员名。共享读写必须串行。',{op:'plan',goal,summary,command,roster:people.map(({who,role})=>({who,role})),people:people.map(p=>p.who)},(rules,data,workspace,permission)=>ask(forStage(lead,'plan'),rules,data,signal,workspace,permission))
-       signal.throwIfAborted()
-       try{await finish(raw,signal)}catch(e){
-         if(signal.aborted)return
-         terminate(x,'blocked',(e?.message??String(e)).slice(-1500))
+       const context={op:'plan',goal,summary:clipBytes(String(summary),16000),files,command,
+         gates:gates.map(({env,...gate})=>gate),roster:people.map(({who,role})=>({who,role})),people:people.map(p=>p.who)}
+       const repairs=[],reported=new Set(),cache=new Map()
+       let revision={}
+       if(!gates.length)repairs.push({round:0,errors:[],action:'未检测到门禁，执行时不会自动验证，请核对验收标准'})
+       for(let round=1;round<=3;round++){
+         signal.throwIfAborted()
+         const raw=await inWorkspace(lead,access?.root===repo?access:null,planRules,{...context,...revision},
+           (rules,data,workspace,permission)=>ask(forStage(lead,'plan'),rules,data,signal,workspace,permission))
+         signal.throwIfAborted()
+         const fixes=[],errors=[]
+         let plan
+         try{plan=normalize(raw,people,fixes)}
+         catch(e){errors.push({code:e.code??'invalid',task:e.task??'',detail:e.message})}
+         if(plan){
+           errors.push(...await checkInputs(source.repo,plan.tasks,signal))
+           signal.throwIfAborted()
+           const {analyze}=await import('./impact.mjs')
+           for(const task of plan.tasks){
+             signal.throwIfAborted()
+             const key=JSON.stringify(task.files)
+             if(!cache.has(key))cache.set(key,analyze(source.repo,task.files))
+             const {direct,transitive,strings}=cache.get(key)
+             const listed=new Set([...task.files,...task.inputs])
+             for(const {file} of [...direct,...transitive,...strings]){
+               const id=task.id+'|'+file
+               if(!isTest(file)||listed.has(file)||reported.has(id))continue
+               reported.add(id)
+               errors.push({code:'possibly-missing',task:task.id,detail:file})
+             }
+           }
+         }
+         const invalid=errors.some(e=>e.code!=='possibly-missing')
+         const retry=round<3&&errors.length>0
+         const action=retry?'请架构席位重写':invalid?'等待用户确认':'自检通过'
+         repairs.push({round,errors:[...fixes,...errors],action,reason:typeof raw?.reason==='string'?clipBytes(raw.reason,2000):''})
+         if(retry){
+           revision={previous:plan??raw,errors}
+           if(Buffer.byteLength(JSON.stringify({...context,...revision}))>96000){
+             revision.previous=clipBytes(JSON.stringify(plan??raw)??'',12000)
+             // Keep the full diagnostics in repairs even if the model input must be shortened.
+             revision.errors=errors.slice(0,40).map(e=>({...e,detail:clipBytes(e.detail,800)}))
+           }
+           continue
+         }
+         if(!invalid)return finish(plan,repairs)
+         terminate(x,'blocked','需要合并任务、串行执行，还是缩小范围？\n'+errors.map(e=>[e.code,e.task,e.detail].join(' ')).join('\n'))
+         x.repairs=repairs
          const text=JSON.stringify(raw,null,2)
          if(text!==undefined)x.raw=clipBytes(text)
          save(x)

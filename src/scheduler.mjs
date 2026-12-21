@@ -81,6 +81,14 @@ function fits(m,kind,mode){
 function score(m,kind){return m.profile.skill[kind]*10+left(m)/20-m.profile.minutes[kind]/30}
 const best=(list,kind,bonus=()=>0)=>[...list].sort((a,b)=>score(b,kind)+bonus(b)-score(a,kind)-bonus(a)||a.who.localeCompare(b.who))[0]
 
+// Like consultations, decisions queue behind any current call for this member.
+export function extensionArchitect(s,worker,now){
+ const live=s.members.filter(m=>m.who!==worker&&!m.paused&&m.cooldownUntil<=now&&fits(m,'design','wrapup'))
+ const explicit=live.filter(m=>m.role==='architect')
+ const staffed=live.filter(m=>s.staffing.design.includes(m.who))
+ return best(explicit.length?explicit:staffed.length?staffed:live,'design')?.who
+}
+
 function refresh(s,now){
  for(const m of s.members)if(m.quota.resetAt!=null&&now>=m.quota.resetAt){
    m.quota={remaining:100,resetAt:null}

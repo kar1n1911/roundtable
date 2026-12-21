@@ -74,7 +74,7 @@ function quotaTime(until:string){
  const now=new Date(),hm=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')
  return d.getFullYear()===now.getFullYear()&&d.getMonth()===now.getMonth()&&d.getDate()===now.getDate()?hm:(d.getMonth()+1)+'月'+d.getDate()+'日 '+hm
 }
-const runners=['node','python','npm']
+const runners=['','node','python','npm']
 const approval='批准后将向对应模型发送所列源码、改动和测试日志。成员可在批准范围内拆分任务、调整依赖并相互咨询，共享模块信息和消息，可能增加调用量。测试会以你的本机权限运行新代码，可访问本机和网络。仅在可信环境执行。系统不会自动推送或合并至原仓库。'
 const fullAccess='本房间所有成员都能读取并向模型发送项目外文件。原生 CLI 可直接写入项目外文件，Codex 将解除命令沙箱，可能访问网络。仅在可信环境开启。后台重启恢复只读。'
 const short=(v:string,n=90)=>v.length>n?v.slice(0,n)+'…':v
@@ -98,7 +98,7 @@ function switching(){
 let taskForm:{id:number,op:'submit'|'reject',text:string}|null=null
 let taskConfirm:{id:number,op:'reclaim'|'close'}|null=null
 // The plan form: the goal for a generated draft, a pasted or revised JSON plan, and the test runner.
-let planForm={goal:'',json:'',test:'node',editing:false,rawVersion:null as number|null,jsonEdited:false}
+let planForm={goal:'',json:'',test:'',editing:false,rawVersion:null as number|null,jsonEdited:false}
 let history:{round:string,question:string,source?:Source,phases:string[]}[]=[]
 const cache=new Map<string,{label:string,who:string,body:string}[]>()
 function el(parent:HTMLElement,tag:string,text='',cls=''){
@@ -332,20 +332,23 @@ async function request(id:string|null,project?:ProjectRequest,init=false){
    for(const x of data.rooms)picker.add(new Option(x.project?.name??(x.room==='main'?'无项目讨论':x.room),x.room))
    picker.add(new Option('＋ 打开项目目录…','+'))
    if(project)$<HTMLInputElement>('#path').value=''
-   commit(id||data.current||data.rooms[0]?.room||'main')
+   commit(id||data.current||data.rooms[0]?.room||'main',project?.mode==='open'||project?.mode==='create')
  }catch(e){
    if(gen!==navGen)return
    pending=null;heading();note(errorText(e))
  }
 }
-function commit(id:string){
+let waitingGoal=''
+function commit(id:string,carry=false){
+ const transfer=carry&&tab===0&&waitingGoal&&area.value.trim()===waitingGoal?waitingGoal:''
+ waitingGoal=''
  drafts.set(room+':'+tab,area.value)
  pending=null;room=id;roomGen++
  taskForm=null;taskConfirm=null;resetMembers()
- planForm={goal:'',json:'',test:'node',editing:false,rawVersion:null,jsonEdited:false}
+ planForm={goal:'',json:'',test:'',editing:false,rawVersion:null,jsonEdited:false}
  resetSetup();board=null;history=[];report='';signature='';historyRound='';cache.clear()
  if(tab!==4)tab=0
- area.value=drafts.get(id+':'+tab)??'';renderFiles()
+ area.value=drafts.get(id+':'+tab)||transfer;renderFiles()
  $('.confirm').hidden=true;$('#switch').hidden=true;$('#access').hidden=true;$('#edit-alert').hidden=true
  $('#start').hidden=true;$('#state').replaceChildren();$('nav').replaceChildren()
  content.replaceChildren();$('#roster').replaceChildren();$('footer').hidden=true
@@ -411,7 +414,7 @@ async function command(action:string,op='read',body='',extra:Record<string,unkno
      if(sentTab===tab&&body===area.value)area.value=''
      if(drafts.get(key)===body)drafts.delete(key)
    }
-   if(action==='research'){report='';resetSetup();renderFiles()}
+   if(action==='research'){report='';waitingGoal='';resetSetup();renderFiles()}
    note();acceptBoard(next)
    return true
  }catch(e){
@@ -502,11 +505,64 @@ function editsView(d:Room,blocked:boolean){
    btn(actions,'放弃编辑',()=>command('reject-edit','read','',{editId:e.id}),'line').disabled=blocked||!d.online
  }
 }
-function planCommand(d:Room,action:string){
+function advanced(parent:HTMLElement,repo:string){
+ const previous=parent.querySelector<HTMLDetailsElement>(':scope > details.advanced')
+ const details=el(parent,'details','','advanced') as HTMLDetailsElement
+ details.open=previous?.open??false
+ previous?.remove()
+ el(details,'summary','高级')
+ el(details,'div',repo||'未选择项目','muted copy')
+ btn(details,'选择仓库',()=>{picker.value='+';picker.dispatchEvent(new Event('change'))},'line')
+ const runner=box(details,'row wrap')
+ el(runner,'small','测试方式')
+ for(const k of runners)btn(runner,k||'自动推断',()=>{
+   planForm.test=k;rerender()
+ },planForm.test===k?'sel':'line')
+}
+async function generateGoal(d:Room,goal:string){
+ if(switching())return
+ if(!d.project?.path){
+   if(tab!==0)navigate(0)
+   area.value=waitingGoal=goal
+   area.focus();fit()
+   note('请先选择一个干净的 Git 仓库，再点击开始。')
+   return
+ }
+ const gen=roomGen
+ if(await planCommand(d,'plan-generate',goal)&&gen===roomGen){
+   planForm.goal=goal;planForm.editing=false
+   if(tab===0&&area.value.trim()===goal){area.value='';waitingGoal=''}
+   if(tab===0)navigate(3)
+ }
+}
+async function startGoal(){
+ if(switching()||!board?.online||reading||writer?.gen===roomGen)return
+ // A continuation, attachments or an explicit research setup already specify intent.
+ if(continuation||flow.value||materials.length||excluded.size||all.checked)return post('research')
+ const goal=area.value.trim()
+ if(!goal){note('请先输入目标');area.focus();return}
+ const lock={gen:roomGen},d=board
+ writer=lock
+ serial.board++
+ note('正在判断目标…')
+ let route:'research'|'plan'
+ try{
+   route=(await bridge.request('goal-route',{room,goal})).route
+ }finally{
+   if(writer===lock)writer=null
+ }
+ if(lock.gen!==roomGen||switching())return
+ note()
+ if(tab!==0||area.value.trim()!==goal||continuation||flow.value||materials.length||reading||excluded.size||all.checked)return
+ if(route==='plan')return generateGoal(d,goal)
+ return post('research')
+}
+function planCommand(d:Room,action:string,goal=planForm.goal.trim()){
  const x=d.plan
  const repo=d.project?.path??x?.spec?.repo??''
- return command(action,'read','',{version:x?.version??0,hash:x?.hash??'',repo,test:planForm.test,
-   json:action==='plan-draft'?planForm.json:'',goal:action==='plan-generate'?planForm.goal.trim():''})
+ return command(action,'read','',{version:x?.version??0,hash:x?.hash??'',repo,
+   ...(planForm.test?{test:planForm.test}:action==='plan-approve'&&!x?.spec?.gates?{test:'node'}:{}),
+   json:action==='plan-draft'?planForm.json:'',goal:action==='plan-generate'?goal:''})
 }
 async function savePlan(d:Room,action:'plan-generate'|'plan-draft'){
  const gen=roomGen
@@ -527,6 +583,20 @@ function planView(d:Room,study:boolean){
  if(x?.error)el(content,'p',x.error,'warn copy')
  if(x?.status==='running'&&x.quota)el(content,'p',(x.quota.source==='reserve'?'额度接近上限，暂不开新任务 · 最迟约 ':'额度耗尽 · 约 ')+quotaTime(x.quota.until)+' 自动继续（'+(quotaWindows[x.quota.window]||'额度')+'）','warn copy')
  if(x?.status==='blocked'&&x.raw)el(content,'p','架构师草案未通过校验，可修订后提交','muted copy')
+ const repairs=s?.repairs??x?.repairs
+ if(repairs?.length){
+   const log=el(content,'section','','box')
+   el(log,'h3','自动修复记录')
+   for(const r of repairs){
+     el(log,'div',[r.round?'第 '+r.round+' 轮':'门禁检查',r.action,r.reason].filter(Boolean).join(' · '),'copy')
+     for(const e of r.errors)el(log,'div',[e.code,e.task,e.detail].filter(Boolean).join(' '),'muted copy')
+   }
+ }
+ if(!busy&&(s||planForm.goal))btn(head,'改为研究',async()=>{
+   const goal=s?.plan.goal||planForm.goal
+   const gen=roomGen
+   if(await command('research','read',goal)&&gen===roomGen)navigate(0)
+ },'line').disabled=!d.online
  if(busy){
    el(content,'p',x?.status==='planning'?'架构师正在拆分任务，完成后生成待批准的草案。':'计划执行中，可随时停止。已完成的任务保留在运行目录。','muted')
    btn(content,'停止执行',()=>confirmAction('停止当前计划？已发出的请求可能继续运行。',()=>planCommand(d,'plan-stop')),'warn').disabled=!d.online
@@ -541,18 +611,17 @@ function planView(d:Room,study:boolean){
    }
    const form=el(content,'section','','box plan-form')
    const repo=d.project?.path||s?.repo||''
-   el(form,'div',repo+' · 执行需要干净的 Git 仓库和可运行的测试','muted copy')
-   const runner=box(form,'row wrap')
-   el(runner,'small','测试命令')
-   for(const k of runners)btn(runner,k,()=>{planForm.test=k;rerender()},planForm.test===k?'sel':'line')
+   advanced(form,repo)
    if(!d.online||people<2)el(form,'p',!d.online?'生成和执行计划需要后台在线，请先在右上角启动后台。':'执行与复核需要至少两位已启用的成员，请先在成员设置中启用。','warn')
-   const goal=el(form,'textarea','') as HTMLTextAreaElement
-   goal.id='plan-goal';goal.rows=3;goal.maxLength=4000;goal.value=planForm.goal
-   goal.placeholder='计划目标。留空则使用最近一轮研究的题目，草案会参考已完成研究的综合报告。'
-   goal.oninput=()=>{planForm.goal=goal.value}
-   const actions=box(form,'row wrap')
-   btn(actions,'生成草案',()=>savePlan(d,'plan-generate'),'primary').disabled=!d.online||people<2||!repo
-   if(planForm.editing&&s)btn(actions,'取消修订',()=>{planForm.editing=false;rerender()},'line')
+   if(planForm.editing||x?.status==='blocked'){
+     const goal=el(form,'textarea','') as HTMLTextAreaElement
+     goal.id='plan-goal';goal.rows=3;goal.maxLength=4000;goal.value=planForm.goal
+     goal.placeholder='计划目标。留空则使用最近一轮研究的题目，草案会参考已完成研究的综合报告。'
+     goal.oninput=()=>{planForm.goal=goal.value}
+     const actions=box(form,'row wrap')
+     btn(actions,'生成草案',()=>savePlan(d,'plan-generate'),'primary').disabled=!d.online||people<2||!repo
+     if(planForm.editing&&s)btn(actions,'取消修订',()=>{planForm.editing=false;rerender()},'line')
+   }else btn(form,'输入目标',()=>{navigate(0);area.focus()},'primary')
    const paste=el(form,'details') as HTMLDetailsElement
    paste.open=!!planForm.json||prefill
    el(paste,'summary','粘贴或修订计划 JSON')
@@ -568,7 +637,17 @@ function planView(d:Room,study:boolean){
  const plan=el(content,'section')
  el(plan,'h3',s.plan.goal,'copy')
  el(plan,'p',s.plan.constraints||'无附加约束','muted copy')
- el(plan,'small',s.repo+' · '+s.base.slice(0,12)+' · '+s.command.join(' ')+' · '+(s.plan.coordinator||'自主领取'))
+ el(plan,'small',s.base.slice(0,12)+' · '+(s.plan.coordinator||'自主领取'))
+ const source=el(plan,'details')
+ el(source,'summary','高级')
+ el(source,'div',s.repo,'muted copy')
+ el(plan,'h3','门禁')
+ if(s.gates?.length)for(const g of s.gates)el(plan,'div',[g.required?'必需':'可选',g.name,g.cmd.join(' '),g.timeout/1000+' 秒'].join(' · '),'copy')
+ else el(plan,'div',s.command.join(' ')||'未配置门禁','muted copy')
+ if(x?.status==='done'||x?.partial){
+   if(x.summary)el(plan,'div',x.summary,'copy')
+   for(const n of x.gateNotes??[])if(!x.summary?.includes(n))el(plan,'div',n,'copy')
+ }
  const roster=el(plan,'details') as HTMLDetailsElement
  el(roster,'summary','参与成员 · '+s.people.length)
  for(const p of s.people)el(roster,'div',[p.who,p.runtime+(p.port?' :'+p.port:''),p.model||'默认模型',effortLabel(p.effort),roleNames[p.role as keyof typeof roleNames]||p.role,p.session||''].filter(Boolean).join(' · '),'muted')
@@ -621,7 +700,7 @@ function planView(d:Room,study:boolean){
  if(!busy)btn(content,'修订计划',()=>revise(s),'line')
 }
 function revise(spec:NonNullable<NonNullable<Room['plan']>['spec']>,proposal?:unknown){
- planForm={...planForm,editing:true,json:JSON.stringify(proposal??spec.plan,null,2),test:spec.command[0]==='python3'?'python':spec.command[0]==='npm'?'npm':'node',jsonEdited:false}
+ planForm={...planForm,editing:true,json:JSON.stringify(proposal??spec.plan,null,2),test:'',jsonEdited:false}
  rerender()
 }
 const kit={el,box,btn,confirm:confirmAction,rerender:()=>rerender(),note,command:(action:string,member='',extra:Record<string,unknown>={})=>command(action,'read','',extra,member)}
@@ -797,8 +876,8 @@ function studyView(d:Room){
  const s=d.study
  if(!s){
    const empty=box(content,'empty')
-   el(empty,'h2','这次想请团队研究什么？')
-   el(empty,'p','每位成员独立回答，再匿名互审。遇到分歧时复核一次，由记录员整理结论和待验证事项。')
+   el(empty,'h2','这次想完成什么？')
+   el(empty,'p','输入一句目标。分析问题会发起研究，修改项目会先生成计划，等你批准后再执行。')
    for(const topic of ['审查项目中证据最薄弱的三个结论，列出文件依据和可复现实验。','比较两个设计方案的限制、实现成本和验收标准。','检查研究计划中的对照组、统计假设和潜在混杂因素。']){
      btn(empty,topic,()=>{area.value=topic;area.focus()},'line')
    }
@@ -807,6 +886,7 @@ function studyView(d:Room){
  const running=!['done','cancelled'].includes(s.phase)
  const top=el(content,'section')
  const info=box(top,'row spread wrap')
+ if(!running)btn(info,'改为生成计划',()=>generateGoal(d,s.question),'line').disabled=!d.online||['planning','running'].includes(d.plan?.status??'')
  el(info,'span',phases[s.phase]+(running&&s.total?'   '+s.submitted+' / '+s.total+' 已交':''),'good')
  el(info,'span',s.calls===undefined?'历史研究':time(s.elapsed)+' · '+s.calls+' 次席位调度 · '+s.budget+' KiB','muted mono')
  const question=el(top,'details') as HTMLDetailsElement
@@ -907,8 +987,11 @@ function paint(){
  $('#allLabel').hidden=enabled.length===members.length
  renderFlow(n);sourceBar()
  const actions=$('#actions');actions.replaceChildren()
- area.placeholder=[continuation?(continuation.kind==='ask'?'输入针对上轮材料的问题…':'补充'+intents[continuation.kind]+'要求（可选）…'):flow.value?'补充本轮研究对象或要求（可选）…':'输入研究题目…','向团队发言…','输入任务说明…'][tab]||''
- if(tab===0)btn(actions,(continuation?'发起续研':'发起研究')+' · '+n+' 人',()=>post('research'),'primary').disabled=reading||!d.online||n<2||!!missing.length||materials.length<Number(field('min').value)
+ area.placeholder=[continuation?(continuation.kind==='ask'?'输入针对上轮材料的问题…':'补充'+intents[continuation.kind]+'要求（可选）…'):flow.value?'补充本轮研究对象或要求（可选）…':'输入目标，例如分析故障原因或修复登录错误…','向团队发言…','输入任务说明…'][tab]||''
+ if(tab===0){
+   btn(actions,'开始',startGoal,'primary').disabled=reading||!d.online||n<2||!!missing.length||materials.length<Number(field('min').value)
+   advanced($('#setup'),d.project?.path??'')
+ }
  else if(tab<=2)btn(actions,tab===1?'发送讨论':'发布任务',()=>post(tab===1?'say':'task'),'primary').disabled=!d.online
  const estimate=mode.value==='quick'?String(n+1):mode.value==='full'?String(3*n+1):(2*n+1)+'–'+(3*n+1)
  $('#hint').textContent=blocked?'当前工作进行中，切换页面不会中止调度。':tab===0?n<2?'独立研究至少需要两位成员。':'预计 '+estimate+' 次席位调度，重试另计。材料可能发送给供应商。':tab<3?'⌘ / Ctrl + Enter 发送':''
@@ -968,7 +1051,7 @@ $('#refresh').onclick=()=>refresh(true)
 all.onchange=rerender
 picker.onchange=guard(async()=>{
  const id=picker.value
- if(id!=='+'){navGen++;commit(id);return}
+ if(id!=='+'){navGen++;commit(id,true);return}
  heading();$('#switch').hidden=false;$('#path').focus()
  $<HTMLInputElement>('#room-name').value=room
  const current=ticket('recent')
@@ -997,7 +1080,7 @@ $('#none').onclick=guard(()=>openProject('none'))
 $('#close-switch').onclick=()=>{$('#switch').hidden=true}
 $('#open').onclick=guard(()=>openProject('open',pathValue()))
 foot.addEventListener('focusin',fit);foot.addEventListener('focusout',()=>setTimeout(fit));area.oninput=fit;area.onkeydown=e=>{
- if(!e.isComposing&&(e.metaKey||e.ctrlKey)&&e.key==='Enter'&&!$('#compose').hidden){e.preventDefault();void guard(()=>post(['research','say','task'][tab]))()}
+ if(!e.isComposing&&(e.metaKey||e.ctrlKey)&&e.key==='Enter'&&!$('#compose').hidden){e.preventDefault();void guard(()=>tab===0?startGoal():post(['','say','task'][tab]))()}
 }
 bridge.on('studio.open',({room:id})=>{void request(id)})
 setInterval(()=>{if(!document.hidden)refresh()},4000)
