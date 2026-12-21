@@ -110,10 +110,16 @@ export default async function activate(orca){
  orca.panels.handle('project',input=>projects(client,orca.host,input))
  orca.panels.handle('team-file',input=>teamFile(input))
  orca.panels.handle('message-page',input=>messagePage(input))
+ orca.panels.handle('goal-route',async ({room,goal})=>{
+   if(!client.online())throw Error('请先启动后台服务')
+   const {route}=await client.send({room,goal,op:'read',action:'goal-route'})
+   return {route:route==='plan'?'plan':'research'}
+ })
  orca.panels.handle('room',async input=>{
    if(input.action==='team-import')input={...input,json:JSON.stringify(parseTeam(input.json))}
    const permissionAction=['permission','apply-edit','reject-edit'].includes(input.action)
    const project=projectFor(client,input.room)
+   if(['plan-draft','plan-generate'].includes(input.action)&&input.repo===undefined&&project)input={...input,repo:project.path}
    if(['plan-draft','plan-generate','plan-approve'].includes(input.action)&&(!project||input.repo!==project.path))throw Error('当前项目与计划目录不一致，请重新选择项目')
    if(input.action==='service-stop'){
      if(client.online()){

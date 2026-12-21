@@ -1,7 +1,9 @@
-// The approved spec is immutable. Only the execution graph may acquire prerequisites.
+import {extensionArchitect} from './scheduler.mjs'
+// The approved spec is immutable. Only the execution graph may acquire prerequisites or outputs.
 export const protocol=`可同时附带 message 字段发布接口约定。不确定时先沟通。下列控制动作一次只选一个，不能同时提交文件。
 {"ask":{"to":"成员名或任务编号","question":"问题"}} 请求成员给出接口建议。
 {"waitFor":"任务编号","reason":"依赖原因"} 等另一已批准模块集成后再继续。
+{"op":"extend","files":["相对路径"],"reason":"必须修改的原因"} 仅实现阶段可申请增加可写文件。不可同时提交内容或删除。获批后在新副本继续，保留已有编辑。拒绝后按原范围完成或返回 blocked。
 {"supplement":{"title":"补充步骤","files":["父任务的一个输出"],"acceptance":"可测试的附加条件"}} 将父任务部分文件拆出先行实现，至少留一个父任务输出，不能扩大权限。
 {"revision":{"reason":"具体原因","change":{"inputs":["完整读入列表"]},"add":{"id":"T4","title":"新增工作","files":["新增输出"],"deps":[],"acceptance":"标准"}} 请求重新审批。change 仅修改当前任务，add 可选且会成为前置任务。变更约束、目标和接口时说明原因。没有授权的行为不得自行执行。所有通信只写技术要点，勿转发日志、密钥或源码。`
 const clean=v=>typeof v==='string'?v.trim().slice(0,1200):''
@@ -12,6 +14,63 @@ export function collaboration(run,update,call,normalize){
  const names=people.map(p=>p.who)
  run.messages??=[]
  run.proposals??=[]
+ run.extensions??=[]
+ const pending=new Set()
+ const key=f=>f.normalize().toLowerCase()
+ function conflict(t,keys){
+   for(const other of run.tasks){
+     if(other===t||['integrated','replaced','dropped'].includes(other.state))continue
+     if([...other.files,...other.inputs].some(f=>keys.has(key(f))))return '与未完成任务 '+other.id+' 的读写范围冲突'
+   }
+   return ''
+ }
+ async function extend(t,request,assess,now){
+   const reason=clean(request.reason),files=[...new Set(request.files)]
+   requireValue(reason&&files.length,'扩展须提供文件及原因')
+   const keys=new Set(files.map(key))
+   requireValue(keys.size===files.length&&!t.files.some(f=>keys.has(key(f))),'重复申请扩展文件')
+   const deny=why=>{
+     t.extensionDenied={files,reason:why}
+     post(t,'调度器','扩展被拒绝：'+why+'。请按原范围完成或返回 blocked。',t.worker,'扩展')
+     return false
+   }
+   // Reserve the whole batch before yielding to the architect. A later applicant
+   // cannot acquire it even if the first task finishes while the decision is pending.
+   const busy=[...keys].some(k=>pending.has(k))
+   const clash=busy?'同一文件已有在先申请':conflict(t,keys)
+   if(!clash)for(const k of keys)pending.add(k)
+   try{
+     const {locked,issue}=clash?{locked:clash}:await assess(files)
+     let by='自动审批'
+     if(locked||issue){
+       by=extensionArchitect(run.sched,t.worker,now)
+       if(!by)return deny('没有可用的独立架构席位。'+(locked||issue))
+       let decision
+       try{
+         decision=await call(by,'extend','仅裁定本次扩展申请。不得批准读写冲突、非法路径、删除或绕过门禁。返回 {"approved":true,"reason":"依据"} 或 {"approved":false,"reason":"拒绝原因"}。',
+           {task:specTask(t),files,reason,issue:locked||issue,...context(by,t)})
+       }catch(e){
+         if(!e.actionError)throw e
+         return deny('架构席位未能完成裁定。'+(locked||issue))
+       }
+       if(locked||decision?.approved!==true)return deny(locked||clean(decision?.reason)||issue)
+     }
+     // Recheck the live graph after any await. Publish both views and the audit
+     // entry together through post's single synchronous update.
+     const collision=conflict(t,keys)
+     if(collision)return deny(collision)
+     const scheduled=run.sched.tasks.find(x=>x.id===t.id)
+     const outputs=[...t.files,...files]
+     scheduled.files=[...outputs]
+     t.files=outputs
+     t.inputs=t.inputs.filter(f=>!keys.has(key(f)))
+     run.extensions.push({task:t.id,files,reason,at:new Date().toISOString(),by})
+     post(t,by,'扩展已批准，已保留原改动。'+files.join('、'),t.worker,'扩展')
+     return true
+   }finally{
+     if(!clash)for(const k of keys)pending.delete(k)
+   }
+ }
  function post(task,from,text,to='全员',kind='消息'){
    const body=clean(text)
    if(!body)return
@@ -74,6 +133,11 @@ export function collaboration(run,update,call,normalize){
  }
  async function exchange(t,from,reply){
    post(t,from,reply.message)
+   if(reply.blocked&&from===t.worker&&t.extensionDenied){
+     const original=plan.tasks.find(x=>x.id===(t.parent||t.id))
+     const files=[...new Set([...original.files,...t.files,...t.extensionDenied.files])]
+     proposed(t,from,{reason:reply.blocked,change:{files}})
+   }
    if(reply.revision)proposed(t,from,reply.revision)
    if(reply.waitFor){wait(t,from,reply.waitFor,reply.reason);return 'defer'}
    if(reply.supplement){split(t,from,reply.supplement);return 'defer'}
@@ -95,5 +159,5 @@ export function collaboration(run,update,call,normalize){
    post(t,peer,result.reply,from,'答复')
    return 'retry'
  }
- return {post,context,exchange}
+ return {post,context,exchange,extend}
 }
