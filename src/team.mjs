@@ -77,6 +77,10 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
      }else peer.model=await resolveModel(peer,cache)
      peers.push(peer)
    }else if(p){
+     if(action==='resume'&&!p.paused){
+       p.credit=2
+       return
+     }
      cancel(p)
      if(action==='detach'){
        const key='former/'+room
@@ -86,7 +90,8 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
      else if(action==='pause'){p.paused=true;p.state='暂停'}
      else if(action==='resume'){
        if(p.unresolved){p.model=await resolveModel(p,cache);delete p.unresolved}
-       p.paused=false;p.credit=2;p.force=true
+       p.cursor=read(room).cursor
+       p.paused=false;p.credit=2;p.force=false
      }
      else throw Error('未知操作')
    }
