@@ -148,6 +148,7 @@ function file(dir,name){
  }
  return path
 }
+const isVerify=f=>/^(?:tests\/)?verify-[^/]+\.mjs$/.test(f)
 async function assessExtension(tree,t,gates,request,files){
  const deleting=request.delete||request.action==='delete'||(Array.isArray(request.deleted)?request.deleted.length:request.deleted)
  if(deleting)return {locked:'扩展不允许删除'}
@@ -160,7 +161,7 @@ async function assessExtension(tree,t,gates,request,files){
    }
  }catch{return {locked:'扩展路径不可用或含符号链接'}}
  const commands=new Set(gates.flatMap(g=>g.cmd.map(arg=>posix.normalize(arg.replaceAll('\\','/')).toLowerCase())))
- const isTest=f=>/^verify-[^/]+\.mjs$/.test(f)||/^tests\/.+\.(?:[cm]?[jt]sx?|py)$/.test(f)
+ const isTest=f=>isVerify(f)||/^tests\/.+\.(?:[cm]?[jt]sx?|py)$/.test(f)
  const definition=f=>commands.has(f.toLowerCase())||/(^|\/)(?:gates?\.[^/]+|package\.json|pytest\.ini|pyproject\.toml|verify\.test\.mjs)$/i.test(f)
  if(files.some(f=>!isTest(f)||definition(f)))return {issue:'超出自动批准的测试范围或属于门禁定义'}
  try{
@@ -793,7 +794,7 @@ export async function build(run,save,signal,ask=dispatch,options={}){
  }
  async function redesign(t,who){
    const diff=reviewDiff(await diffOf(t.commit))
-   const reply=await call(who,'redesign','把原任务拆成 1–4 个更小的任务，返回 {"tasks":[{"id":"新编号","title":"描述","acceptance":"验收标准","deps":[],"files":[],"inputs":[]}]}。编号不得重复。只允许原输出或新增根目录 verify-*.mjs，输入限原任务读写范围和前置任务产物。原依赖自动继承，共享文件须串行。',{task:specTask(t),feedback:t.feedback,diff})
+   const reply=await call(who,'redesign','把原任务拆成 1–4 个更小的任务，返回 {"tasks":[{"id":"新编号","title":"描述","acceptance":"验收标准","deps":[],"files":[],"inputs":[]}]}。编号不得重复。只允许原输出或新增测试文件（tests/verify-*.mjs 或根目录 verify-*.mjs），输入限原任务读写范围和前置任务产物。原依赖自动继承，共享文件须串行。',{task:specTask(t),feedback:t.feedback,diff})
    return {tasks:reply?.tasks}
  }
  // Validate the graph produced by the scheduler before publishing any replacements.
@@ -809,7 +810,7 @@ export async function build(run,save,signal,ask=dispatch,options={}){
        const files=fileList(p.files)
        for(const f of files){
          if(t.files.includes(f))continue
-         check(/^verify-[^/]+\.mjs$/.test(f)&&!outputs.has(f.toLowerCase())&&!existsSync(file(treeOf(t),f)),'拆分输出越界')
+         check(isVerify(f)&&!outputs.has(f.toLowerCase())&&!existsSync(file(treeOf(t),f)),'拆分输出越界')
          allowed.add(f)
        }
        return {...specTask(p),files,owner:'',deps:[...new Set(p.deps??[])],inputs:fileList(p.inputs??[])}

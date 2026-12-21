@@ -6,15 +6,15 @@ import {existsSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,rmSync,writeF
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {setImmediate as tick,setTimeout as delay} from 'node:timers/promises'
-import {removeTree} from './tests/fixtures.mjs'
-import {resolveCommand,searchPath,withEnv} from './src/platform.mjs'
-import {planner} from './src/plans.mjs'
-import {normalize,partialDelivery} from './src/build.mjs'
-import {act} from './src/core.mjs'
-import {USER} from './src/identity.mjs'
-import {deliverBranch} from './src/deliver.mjs'
-import {detect} from './src/gates.mjs'
-import {createPlan,tick as schedule} from './src/scheduler.mjs'
+import {removeTree} from './fixtures.mjs'
+import {resolveCommand,searchPath,withEnv} from '../src/platform.mjs'
+import {planner} from '../src/plans.mjs'
+import {normalize,partialDelivery} from '../src/build.mjs'
+import {act} from '../src/core.mjs'
+import {USER} from '../src/identity.mjs'
+import {deliverBranch} from '../src/deliver.mjs'
+import {detect} from '../src/gates.mjs'
+import {createPlan,tick as schedule} from '../src/scheduler.mjs'
 
 const exec=promisify(execFile)
 const gate="import test from 'node:test'\ntest('gate',()=>{})\n"
@@ -360,7 +360,7 @@ describe('planner lifecycle',async()=>{
    `
  }
  const dataUrl=code=>'data:text/javascript;base64,'+Buffer.from(code).toString('base64')
- const source=readFileSync(new URL('./src/plans.mjs',import.meta.url),'utf8').replace(
+ const source=readFileSync(new URL('../src/plans.mjs',import.meta.url),'utf8').replace(
    /from\s+(['"])([^'"]+)\1/g,
    (all,quote,name)=>Object.hasOwn(modules,name)?`from ${quote}${dataUrl(modules[name])}${quote}`:all
  )
@@ -765,7 +765,7 @@ describe('plan decisions',()=>{
 
  test('plan-decide requires workspace write access',async t=>{
    workspace(t)
-   const {manager}=await import('./src/team.mjs')
+   const {manager}=await import('../src/team.mjs')
    const storage=new Map([['project/'+room,{path:process.cwd()}]])
    const team=manager({storage},()=>({events:[],tasks:[],cursor:0}))
    try{

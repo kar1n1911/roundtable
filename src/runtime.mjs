@@ -235,7 +235,7 @@ export async function selectModel(p,cache={}){
  }
  const models=await (cache.chatgpt??=client.models())
  const found=p.model?models.find(m=>m.slug===p.model):models.find(m=>!/codex/i.test(m.slug))
- if(!found)throw Error('请运行 node chatgpt.mjs models 选择可用模型')
+ if(!found)throw Error('请运行 node scripts/chatgpt.mjs models 选择可用模型')
  p.levels=advertised(found)
  validateEffort('oauth',found.slug,p.effort,p.levels)
  return found.slug

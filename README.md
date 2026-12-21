@@ -97,11 +97,11 @@
 
 1. 切换到需要执行的项目，在主页面「成员」页启用至少两位不同成员。打开主页面的「计划」页，填写计划目标，留空则使用最近一轮研究的题目。
 2. 当前项目会自动作为执行目录，需为有初始提交且无未提交修改的 Git 仓库根目录。测试方式可选 node（node --test）、python（python3 -m unittest discover）或 npm（npm test）。没有安装依赖的步骤，请用能从干净检出直接测试的项目。测试需在 120 秒内完成。
-3. 点击「生成草案」优先由架构师（未配置时由首位启用成员）读取目标和最近完成的研究摘要，或在「粘贴或修订计划 JSON」中粘贴 example-plan.json。生成阶段可使用当前项目源码，需核对文件名、依赖和验收标准。输入文件不存在时，粘贴的草案直接提示，生成的草案保留原文与原因并在计划页填入修订框。修订后保存为新版本。coordinator 留空让成员按偏好领取，或填写已启用的席位名负责本计划的分配。owner 可指定某个任务的执行人。协调人不能替代用户批准。
+3. 点击「生成草案」优先由架构师（未配置时由首位启用成员）读取目标和最近完成的研究摘要，或在「粘贴或修订计划 JSON」中粘贴 `scripts/example-plan.json` 的内容。生成阶段可使用当前项目源码，需核对文件名、依赖和验收标准。输入文件不存在时，粘贴的草案直接提示，生成的草案保留原文与原因并在计划页填入修订框。修订后保存为新版本。coordinator 留空让成员按偏好领取，或填写已启用的席位名负责本计划的分配。owner 可指定某个任务的执行人。协调人不能替代用户批准。
 4. 审核所有成员和路径。inputs 是只读输入，files 是可读取和改写的文件。每项任务至少一份输出。读写冲突必须通过 deps 排序。批准仅对这个版本、配置和基准提交生效。系统会复查仓库和人员。新版本必须再次审批。
 5. 执行器把基准提交取到本机 ~/.orca-roundtable/runs 下的新 Git 仓库。每批并发任务基于上一批已集成的提交，使用独立分支和 worktree。OAuth 与本地 HTTP 成员提交完整 UTF-8 文件，由程序检查范围并写入。原生 CLI 成员在只含该任务 inputs 与 files 的副本中直接编辑，执行器只收取 files 中的改动，越界即作废重试。原生 CLI 实现时，Codex、Claude 会在提示词中附带不超过 60 KB 的小型任务文件，agy 不附带源码，直接在任务副本中读取，以减少重复发送。支持新增和覆盖，原生 CLI 的实现与复核可在单独的临时工作区读取任务列出的原始 inputs 和已有 files，包括二进制输入；agy 复核在一次性副本中可以读取文件，写入不会进入任务。原生 CLI 可写调用缺省时限为 1200 秒（复核 600 秒、只读 150 秒）；实现阶段超时且已有改动时，保留改动续跑一次。输出不支持删除、重命名、二进制、符号链接、子模块或任意终端脚本。单个源文件小于 80 KB、每次模型输入小于 105 KB 的限制只适用于提交完整文件的 OAuth 与本地 HTTP 成员；原生 CLI 成员在副本中直接编辑，单个文件上限为 2 MB。每个计划最多 24 项任务，适用于所有成员。绑定的 Orca Antigravity 会话通过 Orca CLI 调用。其他席位使用各自的客户端。worktree 由 Git 本地管理，不会自动出现在 Orca 的项目列表。
 6. 每个任务都必须能独立通过所选测试。另一成员根据差异、日志和验收标准审查。复核人优先选与执行人不同公司的审查员、数学审稿人或架构师，没有时才由同公司审查员复核。测试失败或审查不通过可自动返工一次。计划页每个任务可展开「最近反馈」查看最近一次门禁失败或复核意见。成员调用遇到限流或网络中断时，在 60 秒、180 秒后各重试一次，不计入两次尝试；成员遇到额度耗尽时，执行器读取重置时间（agy 用 agy usage，Claude、Codex 读错误提示，ChatGPT 读 retry-after），在重置后约 1 分钟自动继续，不计入尝试次数，单次调用最多等待 3 次；重置时间超过 6 小时（如每周额度）则受阻并写明重置时间；读不到重置时间时仍按 60 秒、180 秒重试。只按 CLI 错误输出的尾部判断额度，普通失败不会进入等待；带时区或日期的重置时间按其标注换算。计划页与侧栏显示「额度耗尽，约 HH:MM 自动继续」，等待期间可停止。回复格式错误会就地纠正一次。无人认领、重试后仍越界写入、两次失败、集成冲突、要求修改计划或服务中断时停止交付。按需修订后重新审批，新执行从批准的基线重新开始。运行中可「停止执行」，停止执行会立即结束等待，已发送的请求及已启动的外部程序可能继续直至退出。
-7. 计划完成且有新提交时，执行器会在项目仓库新建 `roundtable/plan-v<版本>` 分支（重名时依次追加 `-2`、`-3` 等），把集成结果压缩为一个提交，不切换分支、不推送，由你决定是否合并。即使建分支失败，交付补丁也会保留。成功时查看运行目录的 integration、record.json、各任务日志及 delivery.patch。计划受阻或被停止时，若已有任务通过门禁并集成，执行器在运行目录写出 partial.patch，计划页显示「部分交付补丁」与已集成任务；可先应用它再修订计划，修订后的计划从当时的仓库重新开始。用 `node plan-history.mjs main` 查版本，追加版本号查看记录。仅在复核补丁后自行决定是否应用。可在原仓库用 `git apply --check /绝对路径/delivery.patch` 检查兼容性。没有推送或自动合并到用户分支的步骤。
+7. 计划完成且有新提交时，执行器会在项目仓库新建 `roundtable/plan-v<版本>` 分支（重名时依次追加 `-2`、`-3` 等），把集成结果压缩为一个提交，不切换分支、不推送，由你决定是否合并。即使建分支失败，交付补丁也会保留。成功时查看运行目录的 integration、record.json、各任务日志及 delivery.patch。计划受阻或被停止时，若已有任务通过门禁并集成，执行器在运行目录写出 partial.patch，计划页显示「部分交付补丁」与已集成任务；可先应用它再修订计划，修订后的计划从当时的仓库重新开始。用 `node scripts/plan-history.mjs main` 查版本，追加版本号查看记录。仅在复核补丁后自行决定是否应用。可在原仓库用 `git apply --check /绝对路径/delivery.patch` 检查兼容性。没有推送或自动合并到用户分支的步骤。
 
 **信任边界**：worktree 隔离文件修改，不是 OS 安全沙箱。执行会把审批范围内的源码、差异与测试日志传给参与的模型。测试在单独的检出目录运行，可以执行生成代码和项目脚本，具有本机文件及网络访问能力。对不受信任的项目请使用隔离虚拟机。批准前请核对测试脚本和数据范围。日志和产物保留在本地。通过测试和模型复核仍然需要人工验收。
 
@@ -116,7 +116,7 @@
 
 ### 试跑
 
-在插件目录运行 `node demo.mjs` 建立临时 Git 仓库。在「切换项目」中打开输出路径，选择 node，粘贴 example-plan.json。该计划包含两个可并行的函数和一个依赖项。真实审批会产生模型调用。只验证本地执行器时运行 `node verify-plan.mjs` 、`node verify-collaboration.mjs` 和 `node verify-service.mjs`，三者仅使用模拟成员和临时仓库。
+在插件目录运行 `node scripts/demo.mjs` 建立临时 Git 仓库。在「切换项目」中打开输出路径，选择 node，粘贴 `scripts/example-plan.json` 的内容。该计划包含两个可并行的函数和一个依赖项。真实审批会产生模型调用。只验证本地执行器时运行 `node tests/verify-plan.mjs`、`node tests/verify-build.mjs` 和 `node tests/verify-service.mjs`，三者仅使用模拟成员和临时仓库。
 
 ## 独立研究
 
@@ -125,7 +125,7 @@
 3. 在文本框写完整问题，点击「发起独立研究」。本轮冻结当前未暂停的成员、模型和角色。题目最多 4000 字符。普通发言与发布任务仍可在研究外使用。
 4. 第一阶段只提供题目及角色说明。所有人提交后，调度器一次性公开这一批文稿。每位成员只审阅其他人的编号答案，审稿输出也一起公开。有争议或未给出 OK 标记时全员复核一次。研究助手优先担任记录员，未配置时轮换。记录员整理共识、证据与未决分歧。不会把分歧自动改判为一致。需要实测时由用户另发任务。
 5. 每次研究预期调用 2n+1 至 3n+1 次，不计手动重试。超时、空稿、超过 24000 字符或进程中断会保留已交稿件并提示重试。面板及 MCP 返回预设的错误类别，不公开原始报错和私稿。旧版失败记录可能缺少原因。取消会丢弃当前阶段未公开稿件，已公开材料仍保留。暂停后台后可重启，部分未确认的调用需手动重试。取消无法撤回已发出的模型请求。
-6. 点击已公开的阶段按钮查看全文。主页面「研究」页展示最近一轮，「历史」页可查看旧轮次，公共时间线存放摘要，历史全文可通过 `node reports.mjs main` 导出，或指定房间和轮次 ID。重定向到新文件可保留 Markdown。
+6. 点击已公开的阶段按钮查看全文。主页面「研究」页展示最近一轮，「历史」页可查看旧轮次，公共时间线存放摘要，历史全文可通过 `node scripts/reports.mjs main` 导出，或指定房间和轮次 ID。重定向到新文件可保留 Markdown。
 
 隔离范围是圆桌的上下文和发布流程。未公开稿件保存在本机 scheduler.db，公开后进入 rooms.db。不会把私稿、历史任务或笔记放入首轮输入。编号不能消除措辞或自报姓名等线索。此功能不防范能直接读取本机数据库的进程。各客户端自身的全局配置、工具及账号策略仍可能生效，建议在可信环境运行。
 
@@ -138,7 +138,7 @@
 - 各家 CLI 通过 PATH 查找，不经过 shell。Windows 上，如果 claude、codex 或 agy 是 npm 生成的 `.cmd` 包装，插件直接用 Node 运行它转发的脚本，模型文本不会经过 cmd.exe；无法识别的批处理脚本会被拒绝。Orca 的 `orca.cmd` 也按同样方式改为直接启动。
 - Windows 命令行最多约 32000 字符。agy 的完整提示词经命令行传入，输入过大时会提示降低预算。成员提交的路径在 Windows 上不能使用 CON、NUL、COM1 等设备名，也不能以点或空格结尾。
 - 选择目录及导入、另存团队 JSON：macOS 用系统对话框，Windows 用 PowerShell 对话框，Linux 需要 zenity 或 kdialog。没有对话框时可直接输入路径或粘贴 JSON。ChatGPT 授权分别用 open、rundll32 和 xdg-open 打开浏览器。
-- 自动验证覆盖三种系统：`.github/workflows/verify.yml` 在 Ubuntu、Windows 和 macOS 上，用 Node 22.13 与最新 22.x 运行全部 25 个模拟脚本，均已通过。Windows 上的 Orca 实机、各家 CLI 登录、系统对话框和 Claude 完全访问路径规则仍待实测。
+- 自动验证覆盖三种系统：`.github/workflows/verify.yml` 在 Ubuntu、Windows 和 macOS 上，用 Node 22.13 与最新 22.x 运行全部 `tests/verify-*.mjs` 离线验证脚本。Windows 上的 Orca 实机、各家 CLI 登录、系统对话框和 Claude 完全访问路径规则仍待实测。
 
 **从源码安装**
 
@@ -153,27 +153,8 @@ cd roundtable
 
 ```sh
 node configure.mjs
-node check-local.mjs
-node verify.mjs
-node verify-team.mjs
-node verify-effort.mjs
-node verify-members.mjs
-node verify-templates.mjs
-node verify-seven.mjs
-node verify-research.mjs
-node verify-projects.mjs
-node verify-native.mjs
-node verify-agy.mjs
-node verify-long.mjs
-node verify-files.mjs
-node verify-plan.mjs
-node verify-collaboration.mjs
-node verify-service.mjs
-node verify-team-tools.mjs
-node verify-recovery.mjs
-node verify-oauth.mjs --loopback
-node verify-signin.mjs
-node verify-oauth.mjs --loopback
+node scripts/check-local.mjs
+node --test
 orca plugin types . --json
 orca plugin test . --json
 orca plugin check . --json
@@ -181,7 +162,7 @@ orca plugin inspect . --json
 orca plugin dev load . --json
 ```
 
-按 Orca 输出审查权限并批准。configure 把 MCP 改为指向当前目录和 Node 的绝对路径，移动目录或更换 Node 版本后重跑。提交时用 `src/mcp-portable.json` 中的可移植启动器替换这些路径，`node verify-mcp.mjs` 检查两种写法。内置成员通过独立 Node 调度进程调用，均不依赖 MCP。插件申请 storage:own、workspace:read、workspace:write 和 notifications:show，但 Node Worker 本身可读写文件、联网、调用子进程。只安装自己信任的源码。
+按 Orca 输出审查权限并批准。configure 把 MCP 改为指向当前目录和 Node 的绝对路径，移动目录或更换 Node 版本后重跑。提交时用 `src/mcp-portable.json` 中的可移植启动器替换这些路径，`node tests/verify-mcp.mjs` 检查两种写法。内置成员通过独立 Node 调度进程调用，均不依赖 MCP。插件申请 storage:own、workspace:read、workspace:write 和 notifications:show，但 Node Worker 本身可读写文件、联网、调用子进程。只安装自己信任的源码。
 
 更新后需在 Orca 批准「显示桌面通知」权限。自动生成的草案待批准、计划交付或受阻（含待决定）、研究完成时，通知会显示目标、问题、错误或研究题目的首行，多房间时还会显示房间名。
 
@@ -234,7 +215,7 @@ ChatGPT OAuth 使用 Responses 的 reasoning.effort，Codex 传 model_reasoning_
 
 ## 账号与成员
 
-- ChatGPT 使用独立浏览器授权，不依赖 Codex。在「成员」选择 OpenAI · ChatGPT OAuth，点击「登录 ChatGPT」。请在 3 分钟内通过系统浏览器核对 Roundtable、账号、工作区和权限，完成后返回面板。浏览器收到回调后可关闭该页。首次进入成员页、切回 ChatGPT 或授权完成后，面板会自动补读缺失的列表。若已保存授权但列表请求失败，可点「重试读取模型列表」。选择模型后再点「添加并启动」。留空取服务端第一个不含 codex 的可见模型。可取消正在等待的登录，也可对已有账号点「重新授权」。取消不会注销已有账号。「已保存授权」仅反映本机授权记录，实际可用性以请求结果为准。终端备用命令为 `node chatgpt.mjs login` 和 `node chatgpt.mjs models`。执行 `node chatgpt.mjs logout` 撤销刷新凭据并清除本地令牌。一个安装只存一个账号，授权信息位于 ~/.orca-roundtable/oauth/session.json，权限 0600，不可分享。若登录进程崩溃且持续提示会话占用，确认没有登录或刷新进程后检查同目录的 session.json.lock 残留目录。网页历史与个人记忆不会自动导入。
+- ChatGPT 使用独立浏览器授权，不依赖 Codex。在「成员」选择 OpenAI · ChatGPT OAuth，点击「登录 ChatGPT」。请在 3 分钟内通过系统浏览器核对 Roundtable、账号、工作区和权限，完成后返回面板。浏览器收到回调后可关闭该页。首次进入成员页、切回 ChatGPT 或授权完成后，面板会自动补读缺失的列表。若已保存授权但列表请求失败，可点「重试读取模型列表」。选择模型后再点「添加并启动」。留空取服务端第一个不含 codex 的可见模型。可取消正在等待的登录，也可对已有账号点「重新授权」。取消不会注销已有账号。「已保存授权」仅反映本机授权记录，实际可用性以请求结果为准。终端备用命令为 `node scripts/chatgpt.mjs login` 和 `node scripts/chatgpt.mjs models`。执行 `node scripts/chatgpt.mjs logout` 撤销刷新凭据并清除本地令牌。一个安装只存一个账号，授权信息位于 ~/.orca-roundtable/oauth/session.json，权限 0600，不可分享。若登录进程崩溃且持续提示会话占用，确认没有登录或刷新进程后检查同目录的 session.json.lock 残留目录。网页历史与个人记忆不会自动导入。
 - Codex 为可选席位，使用本机已登录的 codex exec，采用临时会话，按档位传入 read-only、workspace-write 或 danger-full-access。无需启用它即可使用 ChatGPT OAuth。
 - Claude 使用本机 claude 登录。使用 --system-prompt 替换默认提示词，只读使用 plan，可写使用 acceptEdits 和 Edit、Write。前两档使用 --restricted，完全访问启用跨目录文件规则，命令受 Claude 自身权限控制。忽略外部 MCP 配置，无项目时关闭内置工具。登录状态与计费以本机 Claude 为准。
 - agy 在非交互模式下优先使用原生文件工具。只读模式下，如果本次调用无输出且日志明确记录 Bash 或文件读取工具确认被拒，最多额外请求一次。Bash 被拒时避开终端。ReadFile、ListDirectory、Grep 或 Glob 被拒时，仅凭已提供的材料作答并标明未核验工作区。此时请勿将回复当作文件检查证据。可能消耗额外供应商额度。连续失败则暂停，未取得有效回复的调用退回圆桌本轮次数。每次调用使用独立临时日志，调用结束即清理。
@@ -245,7 +226,7 @@ ChatGPT OAuth 使用 Responses 的 reasoning.effort，Codex 传 model_reasoning_
 
 在「成员」中选择模型入口、模型 ID、角色和名称，点「添加并启动」。发言、领任务、计划分工和审查都按成员名区分。先发言，再发布一个任务，例如「为二分查找设计一个边界用例」。任务领取后可提交，提交需其他成员复核；领取任务后若还有发言次数会立即开始工作。成员在看板上被他人抢先处理而动作失败时不再暂停，下一轮会被告知。主页面任务页会在任务下方展开输入框，填写提交内容或驳回理由。成员可以沉默。每轮最多自动调用两次，额度不足时可追加两次。任务编号写成 task 也接受，成员回复被 Markdown 或说明文字包裹时仍能识别。成员回复格式不合规时，同一轮自动纠正并重试一次，不额外扣次数，仍失败才暂停。切换房间不会暂停旧成员。
 
-历史数据库 ~/.orca-roundtable/rooms.db 保留。0.2 的终端绑定不会自动启用，原 codex 名下未完成任务不会转给 chatgpt。CLI 手动查看示例为 `node cli.mjs main 用户 read`。面板展示最近 30 条事件和最多 50 项任务。成员普通回复和任务提交全文保存，超过 4000 字符时点击「查看全文」分页查看。模型上下文优先保留最新回复，按字节预算纳入最近 20 条事件与最多 20 项任务，过长时保留首尾，未实现完整长期记忆。调度服务运行时约每三秒检查一次房间。
+历史数据库 ~/.orca-roundtable/rooms.db 保留。0.2 的终端绑定不会自动启用，原 codex 名下未完成任务不会转给 chatgpt。CLI 手动查看示例为 `node scripts/cli.mjs main 用户 read`。面板展示最近 30 条事件和最多 50 项任务。成员普通回复和任务提交全文保存，超过 4000 字符时点击「查看全文」分页查看。模型上下文优先保留最新回复，按字节预算纳入最近 20 条事件与最多 20 项任务，过长时保留首尾，未实现完整长期记忆。调度服务运行时约每三秒检查一次房间。
 
 ## 后台与笔记
 
@@ -255,13 +236,13 @@ ChatGPT OAuth 使用 Responses 的 reasoning.effort，Codex 传 model_reasoning_
 
 ## 验证范围
 
-在干净副本中运行 `node --test` 会执行 tests/verify.test.mjs，并行运行源码根目录全部 `verify-*.mjs` 离线验证脚本，各用独立 HOME；新增验证脚本放在源码根目录并以 `verify-` 开头即可自动纳入。src/worker.test.ts 在纯 Node 下跳过，在 `orca plugin test` 下照常运行。这也是计划执行默认的测试关。
+在干净副本中运行 `node --test` 会执行 `tests/verify.test.mjs`，并行运行全部 `tests/verify-*.mjs` 离线验证脚本，每个脚本使用独立的临时 HOME。新增测试优先写入对应模块的现有脚本。src/worker.test.ts 在纯 Node 下跳过，在 `orca plugin test` 下照常运行。这也是计划执行默认的测试关。
 
-`node verify-mcp.mjs` 用临时 Orca 数据目录检查公开版 MCP 启动器、HOME 回退、工具列表，以及缺失或过期安装时的报错。可选布局回归需 Playwright 和 Chrome。运行 `node tests/studio-layout.cjs` 检查长报告滚动、侧栏高度及离线按钮间距，以及主页面上的编辑审批、任务操作、权限切换、计划流程和成员管理。CI 的 studio 任务在 Ubuntu 上用 Playwright 和系统 Chrome 运行同一测试。机器繁忙时可用 `TIMEOUT=<毫秒>` 放宽等待。
+`node tests/verify-mcp.mjs` 用临时 Orca 数据目录检查公开版 MCP 启动器、HOME 回退、工具列表，以及缺失或过期安装时的报错。布局回归需 Playwright 和 Chrome。运行 `node tests/studio-layout.cjs` 检查长报告滚动、侧栏高度及离线按钮间距，以及主页面上的编辑审批、任务操作、权限切换、计划流程和成员管理。CI 的 studio 任务在 Ubuntu 上用 Playwright 和系统 Chrome 运行同一测试。机器繁忙时可用 `TIMEOUT=<毫秒>` 放宽等待。
 
-`node verify-continuation.mjs` 使用临时 SQLite 与模拟席位验证续研，`node verify-service.mjs` 覆盖 Worker、独立调度进程、历史及导出。显式传入 `node verify-continuation.mjs --live` 会通过已登录的 Codex 和 Claude CLI 发送合成记录并消耗模型额度。无关联项目，不读取用户的研究记录。详见 [首版验收](RELEASE.md)。
+`node tests/verify-research.mjs` 使用临时 SQLite 与模拟席位验证续研，`node tests/verify-service.mjs` 覆盖 Worker、独立调度进程、历史及导出。显式传入 `node tests/verify-research.mjs --live` 会通过已登录的 Codex 和 Claude CLI 发送合成记录并消耗模型额度。无关联项目，不读取用户的研究记录。详见 [首版验收](RELEASE.md)。
 
-verify-research 覆盖隔离、提交屏障、重启恢复、重试、取消、异议和轮换。verify-service 通过临时 HOME、模拟 Claude 程序和真实独立进程测试关闭面板后的调度路径。verify 使用临时 SQLite 和真实子进程。verify-team 模拟提供商及 Orca RPC。verify-oauth 使用临时密钥、本地签名及模拟 HTTP，带 --loopback 时通过真实回环端口测试浏览器回调处理，仍不连接 OpenAI。开发沙箱无法连接 Orca、监听端口或完成真实账号登录，因此真实供应商、回环端口和原生会话回执尚待实测。
+`tests/verify-research.mjs` 覆盖隔离、提交屏障、重启恢复、重试、取消、异议和轮换。`tests/verify-service.mjs` 通过临时 HOME、模拟 Claude 程序和真实独立进程测试关闭面板后的调度路径。`tests/verify-mcp.mjs` 使用临时 SQLite 和真实子进程。`tests/verify-members.mjs` 模拟提供商及 Orca RPC。`tests/verify-runtime.mjs` 使用临时密钥、本地签名及模拟 HTTP。运行 `node tests/verify-runtime.mjs --loopback` 可通过真实回环端口测试浏览器回调处理，仍不连接 OpenAI。开发沙箱无法连接 Orca、监听端口或完成真实账号登录，因此真实供应商、回环端口和原生会话回执尚待实测。
 
 参考 [OpenAI OAuth](https://developers.openai.com/siwc/token-sharing-open-source)、[Orca Chat](https://orca.dev/docs/agents/native-chat)、[Antigravity](https://antigravity.google/docs/faq/)。
 

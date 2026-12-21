@@ -1,9 +1,10 @@
 import {mkdtempSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
+import {resolveCommand} from '../src/platform.mjs'
 import {execFileSync} from 'node:child_process'
 const cwd=mkdtempSync(join(tmpdir(),'roundtable-example-'))
-const git=(...args)=>execFileSync('git',['-c','user.name=Roundtable','-c','user.email=demo@localhost','-c','core.hooksPath=/dev/null',...args],{cwd})
+const git=(...args)=>execFileSync(...resolveCommand('git',['-c','user.name=Roundtable','-c','user.email=demo@localhost','-c','core.hooksPath=/dev/null',...args]),{cwd,windowsHide:true})
 git('init','-q')
 writeFileSync(join(cwd,'math.test.mjs'),`import test from 'node:test'
 import assert from 'node:assert/strict'

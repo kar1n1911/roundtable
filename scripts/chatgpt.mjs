@@ -1,5 +1,5 @@
-import {connection} from './src/oauth.mjs'
-import {openBrowser} from './src/signin.mjs'
+import {connection} from '../src/oauth.mjs'
+import {openBrowser} from '../src/signin.mjs'
 const client=connection()
 try{
  const op=process.argv[2]
@@ -7,6 +7,6 @@ try{
    await client.login(openBrowser)
    console.log('ChatGPT 已授权')
  }else if(op==='logout'){await client.logout();console.log('已注销')}
- else if(op!=='models')throw Error('node chatgpt.mjs login | models | logout')
+ else if(op!=='models')throw Error('node scripts/chatgpt.mjs login | models | logout')
  if(op!=='logout')console.table(await client.models())
 }catch(e){console.error(e.message);process.exitCode=1}

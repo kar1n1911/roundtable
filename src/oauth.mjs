@@ -125,7 +125,7 @@ export function connection(dir=join(dataDir(),'oauth'),http=(...a)=>fetch(...a),
  }
  async function auth(){
    const token=await locked(async a=>{
-     check(a.refresh_token,'请在成员页登录 ChatGPT，或运行 node chatgpt.mjs login')
+     check(a.refresh_token,'请在成员页登录 ChatGPT，或运行 node scripts/chatgpt.mjs login')
      return a.expires>Date.now()+90000?a.access_token:exchange(a,{grant_type:'refresh_token',refresh_token:a.refresh_token})
    })
    return {Authorization:'Bearer '+token}
