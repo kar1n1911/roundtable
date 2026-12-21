@@ -48,6 +48,24 @@ test('team templates saved in the old sidebar move to shared storage',async()=>{
  }finally{await v.unmount()}
 })
 
+test('the sidebar flags only blocked plans awaiting a decision',async()=>{
+ const roomData=(room:string)=>({
+   ...busyRoom(room),
+   plan:{version:6,status:room==='active'?'running':'blocked',tasks:[
+     {id:'T2',title:'补校验',owner:'',inputs:[],files:['b.js'],deps:[],acceptance:'通过',state:'blocked',decide:room!=='failed',question:'重试吗？'}
+   ]}
+ })
+ const v=await mount(panel,{host:mockHost({requests:{'studio-list':{current:'pending',rooms:[]},room:({room})=>roomData(room)}})})
+ try{
+   const notice={text:'计划 v6 待你决定'}
+   assert.ok(v.find(notice))
+   for(const room of ['active','failed']){
+     await v.post('studio.panel',{room})
+     assert.equal(v.findAll(notice).length,0)
+   }
+ }finally{await v.unmount()}
+})
+
 test('the sidebar shows quota reset time under plan progress',async()=>{
  const today=new Date()
  today.setHours(15,5,0,0)

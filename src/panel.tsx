@@ -60,6 +60,7 @@ function alerts(d:Room){
  const reviews=d.tasks.filter(t=>t.state==='review'&&t.owner!==USER).length
  if(reviews)items.push(reviews+' 项任务待你复核')
  if(d.plan?.status==='draft')items.push('计划 v'+d.plan.version+' 待批准')
+ if(d.plan?.status==='blocked'&&d.plan.tasks?.some(t=>t.decide===true))items.push('计划 v'+d.plan.version+' 待你决定')
  if(d.study?.status.some(s=>s.state==='需重试'))items.push('研究有成员需要重试')
  if(d.legacyService)items.push('后台版本不匹配，请在主页面「成员」停止所有房间后重新启动')
  if(d.oldReplyLimit)items.push('旧后台仍限制长回复，请重启新版后台')
