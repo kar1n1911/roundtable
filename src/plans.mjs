@@ -107,7 +107,7 @@ export function planner(storage,options={}){
        clearQuota(x)
        delete x.partial
        delete x.partialTasks
-       launch(x,signal=>build(x,save,signal,ask,{resume:true,readUsage,usageRecheck:options.usageRecheck}))
+       launchBuild(x,{resume:true})
        return x
      }
      terminate(x,'blocked','服务中断，已保留工作目录。请复核后重新提交计划。')
@@ -115,6 +115,22 @@ export function planner(storage,options={}){
      savePartial(x).catch(()=>{})
    }
    return x
+ }
+ function launchBuild(x,settings={}){
+   launch(x,async signal=>{
+     const needsDelivery=run=>run.status==='done'&&run.head&&run.head!==run.spec.base&&!run.branch
+     // Keep intermediate checkpoints. Publish completion with the delivery result.
+     await build(x,run=>{if(!needsDelivery(run))save(run)},signal,ask,{...settings,readUsage,usageRecheck:options.usageRecheck})
+     if(!needsDelivery(x)||signal.aborted)return
+     try{
+       const {deliverBranch}=await import('./deliver.mjs')
+       if(signal.aborted)return
+       await deliverBranch(x)
+     }catch{
+       x.branchError='无法执行分支交付，请使用交付补丁'
+     }
+     save(x)
+   })
  }
  function release(room,c){
    if(jobs.get(room)===c)jobs.delete(room)
@@ -145,7 +161,8 @@ export function planner(storage,options={}){
          x.interruptedAt=new Date().toISOString()
          save(x)
        }else terminate(x,'blocked','后台在生成草案时停止，草案未完成，请重新生成草案。')
-     }else terminate(x,status)
+     }else if(x.status==='done'&&(x.branch||x.branchError))return x
+     else terminate(x,status)
      await savePartial(x)
      return x
    }).finally(()=>release(room,c))
@@ -174,7 +191,7 @@ export function planner(storage,options={}){
      delete x.partial
      delete x.partialTasks
      delete x.summary
-     launch(x,signal=>build(x,save,signal,ask,{resume:true,decisions:[{task,choice}],readUsage,usageRecheck:options.usageRecheck}))
+     launchBuild(x,{resume:true,decisions:[{task,choice}]})
      return x
    }
    if(action==='plan-approve'){
@@ -185,7 +202,7 @@ export function planner(storage,options={}){
      const dir=join(options.root??root,'runs',randomUUID())
      mkdirSync(dir,{recursive:true,mode:0o700})
      const x={...old,dir,status:'running',approvedAt:new Date().toISOString(),calls:0,messages:[],proposals:[],tasks:structuredClone(old.spec.plan.tasks).map(t=>({...t,state:'pending'}))}
-     launch(x,signal=>build(x,save,signal,ask,{readUsage,usageRecheck:options.usageRecheck}))
+     launchBuild(x)
      return x
    }
    if(!['plan-draft','plan-generate'].includes(action))throw Error('无效计划操作')

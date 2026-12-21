@@ -75,7 +75,7 @@ function quotaTime(until:string){
  return d.getFullYear()===now.getFullYear()&&d.getMonth()===now.getMonth()&&d.getDate()===now.getDate()?hm:(d.getMonth()+1)+'月'+d.getDate()+'日 '+hm
 }
 const runners=['','node','python','npm']
-const approval='批准后将向对应模型发送所列源码、改动和测试日志。成员可在批准范围内拆分任务、调整依赖并相互咨询，共享模块信息和消息，可能增加调用量。测试会以你的本机权限运行新代码，可访问本机和网络。仅在可信环境执行。系统不会自动推送或合并至原仓库。'
+const approval='批准后将向对应模型发送所列源码、改动和测试日志。成员可在批准范围内拆分任务、调整依赖并相互咨询，共享模块信息和消息，可能增加调用量。测试会以你的本机权限运行新代码，可访问本机和网络。仅在可信环境执行。计划完成且有新提交时，系统会在项目仓库新建本地分支并提交结果。系统不会自动推送或合并至原仓库。'
 const fullAccess='本房间所有成员都能读取并向模型发送项目外文件。原生 CLI 可直接写入项目外文件，Codex 将解除命令沙箱，可能访问网络。仅在可信环境开启。后台重启恢复只读。'
 const short=(v:string,n=90)=>v.length>n?v.slice(0,n)+'…':v
 const time=(v=0)=>Math.floor(v/60)+'分 '+v%60+'秒'
@@ -645,7 +645,12 @@ function planView(d:Room,study:boolean){
  if(s.gates?.length)for(const g of s.gates)el(plan,'div',[g.required?'必需':'可选',g.name,g.cmd.join(' '),g.timeout/1000+' 秒'].join(' · '),'copy')
  else el(plan,'div',s.command.join(' ')||'未配置门禁','muted copy')
  if(x?.status==='done'||x?.partial){
-   if(x.summary)el(plan,'div',x.summary,'copy')
+   const branch=x.status==='done'?x.branch:undefined
+   const suffix=branch?'已提交到分支 '+branch.name+'（未合并）':''
+   const summary=suffix&&x.summary?.endsWith(suffix)?x.summary.slice(0,-suffix.length).trimEnd():x.summary
+   if(summary)el(plan,'div',summary,'copy')
+   if(branch)el(plan,'p','已提交到分支 '+branch.name+' · '+branch.commit.slice(0,10)+'（未合并）','good copy')
+   if(x.status==='done'&&x.branchError)el(plan,'p','分支交付失败 · '+x.branchError,'warn copy')
    for(const n of x.gateNotes??[])if(!x.summary?.includes(n))el(plan,'div',n,'copy')
  }
  const roster=el(plan,'details') as HTMLDetailsElement
