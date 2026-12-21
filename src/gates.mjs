@@ -87,6 +87,26 @@ function command([name,...args],cwd,path){
  return resolveCommand(local,args,path)
 }
 
+async function attempt({cmd,timeout,required,env},cwd,path,base,signal){
+ signal?.throwIfAborted()
+ let status='通过',output='',timedOut=false
+ try{
+   const [file,args]=command(cmd,cwd,path)
+   const r=await exec(file,args,{cwd,env:withEnv(base,env??{}),timeout,killSignal:'SIGKILL',maxBuffer:2000000,signal,windowsHide:true})
+   output=r.stdout+'\n'+r.stderr
+   if(/(?:^|\n)(?:# |ℹ )?tests 0\b|Ran 0 tests\b/m.test(output))status='失败：没有发现测试'
+ }catch(e){
+   signal?.throwIfAborted()
+   output=(e.stdout||'')+'\n'+(e.stderr||'')
+   const missing=e.code==='ENOENT'||e.code===127
+   timedOut=!missing&&(e.killed===true||/test timed out after|超时（超过\s*\d+\s*秒被终止）/i.test(stripVTControlCharacters(output)))
+   const reason=missing?'找不到可执行文件或依赖（'+e.code+'）':e.killed?'超时':typeof e.code==='number'?'退出码 '+e.code:e.code||e.signal||e.message
+   status=(!required&&missing?'跳过':'失败')+'：'+reason
+ }
+ signal?.throwIfAborted()
+ return {status,output,timedOut}
+}
+
 export async function run(gates,cwd,log,signal){
  const path=searchPath()
  const base={...systemEnv(),PATH:path,HOME:cwd,...(isWindows?{USERPROFILE:cwd}:{}),CI:'true',LANG:'en_US.UTF-8'}
@@ -95,28 +115,19 @@ export async function run(gates,cwd,log,signal){
  signal?.throwIfAborted()
  writeFileSync(log,'')
  for(const gate of gates){
-   signal?.throwIfAborted()
-   const {name,cmd,timeout,required}=gate
-   let status='通过',output=''
-   try{
-     const [file,args]=command(cmd,cwd,path)
-     const r=await exec(file,args,{cwd,env:withEnv(base,gate.env??{}),timeout,killSignal:'SIGKILL',maxBuffer:2000000,signal,windowsHide:true})
-     output=r.stdout+'\n'+r.stderr
-     if(/(?:^|\n)(?:# |ℹ )?tests 0\b|Ran 0 tests\b/m.test(output))status='失败：没有发现测试'
-   }catch(e){
-     signal?.throwIfAborted()
-     output=(e.stdout||'')+'\n'+(e.stderr||'')
-     const missing=e.code==='ENOENT'||e.code===127
-     const reason=missing?'找不到可执行文件或依赖（'+e.code+'）':e.killed?'超时':typeof e.code==='number'?'退出码 '+e.code:e.code||e.signal||e.message
-     status=(!required&&missing?'跳过':'失败')+'：'+reason
+   const {name,required}=gate
+   for(let retry=0;retry<=1;retry++){
+     const {status,output,timedOut}=await attempt(gate,cwd,path,base,signal)
+     const line=name+'：'+status+(required?'':'（可选，不阻断）')+(retry&&status!=='通过'?'（已重跑一次）':'')
+     appendFileSync(log,line+'\n'+output+'\n')
+     if(required&&timedOut&&!retry)continue
+     if(status!=='通过'){
+       if(required)ok=false
+       else gateNotes.push(line)
+     }else if(retry)gateNotes.push(name+'：首次超时，重跑通过（机器可能繁忙）')
+     results.push(line+'\n'+gateSummary(output,Math.max(100,Math.floor(1000/gates.length))))
+     break
    }
-   const line=name+'：'+status+(required?'':'（可选，不阻断）')
-   if(status!=='通过'){
-     if(required)ok=false
-     else gateNotes.push(line)
-   }
-   appendFileSync(log,line+'\n'+output+'\n')
-   results.push(line+'\n'+gateSummary(output,Math.max(100,Math.floor(1000/gates.length))))
  }
  signal?.throwIfAborted()
  const summary=results.join('\n')||'未配置门禁'

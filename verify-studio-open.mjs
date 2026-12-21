@@ -340,6 +340,24 @@ test('registers unregistered focused local project, reuses existing project room
  }
 })
 
+test('status bar counts each blocked plan awaiting decisions once per room',async()=>{
+ const tasks=[{id:'T1',decide:true},{id:'T2',decide:true}]
+ const db=new Map([
+   ['members-v3',[{room:'a'},{room:'a'},{room:'b'},{room:'c'}]],
+   ['plan/main',{status:'blocked',tasks}],
+   ['plan/a',{status:'blocked',tasks}],
+   ['plan/b',{status:'running',tasks}],
+   ['plan/c',{status:'blocked',tasks:[{decide:false}]}]
+ ])
+ const calls=[]
+ const summary=await updateStatusBar({db,readBoard:()=>({tasks:[]}),host:async(_,params)=>calls.push(params)})
+ assert.equal(summary.decisions,2)
+ assert.equal(summary.plans,0)
+ assert.equal(summary.total,2)
+ assert.equal(calls[0].text,'圆桌 · 2 项待处理')
+ assert.ok(calls[0].tooltip.includes('待决定计划 2'))
+})
+
 test('summarizePending and updateStatusBar count edits, draft plans, and non-user review tasks and return 0 on errors',async()=>{
  const tmp=mkdtempSync(join(tmpdir(),'roundtable-studio-'))
  try{

@@ -152,13 +152,15 @@ function defaultReadBoard(room,dir=dataDir()){
 }
 
 export async function summarizePending({db,readBoard=defaultReadBoard,dir}={}){
- let edits=0,plans=0,tasks=0
+ let edits=0,plans=0,decisions=0,tasks=0
  try{
    const rooms=listStudioRooms(db)
    const online=Boolean(db?.online?.())
    for(const room of rooms){
      try{
-       if(db.get('plan/'+room)?.status==='draft')plans++
+       const plan=db.get('plan/'+room)
+       if(plan?.status==='draft')plans++
+       if(plan?.status==='blocked'&&plan.tasks?.some(t=>t?.decide===true))decisions++
      }catch{}
      try{
        const board=online?await db.send({op:'read',room}):await readBoard(room,dir)
@@ -169,18 +171,19 @@ export async function summarizePending({db,readBoard=defaultReadBoard,dir}={}){
      }catch{}
    }
  }catch{
-   edits=0;plans=0;tasks=0
+   edits=0;plans=0;decisions=0;tasks=0
  }
- const total=edits+plans+tasks
+ const total=edits+plans+decisions+tasks
  return {
    total,
    edits,
    plans,
+   decisions,
    tasks,
    id:'roundtable',
    text:total>0?`圆桌 · ${total} 项待处理`:'圆桌',
    tone:total>0?'warning':'neutral',
-   tooltip:`打开圆桌主页面 · 待应用编辑 ${edits}、待批准计划 ${plans}、待复核任务 ${tasks}`,
+   tooltip:`打开圆桌主页面 · 待应用编辑 ${edits}、待批准计划 ${plans}、待决定计划 ${decisions}、待复核任务 ${tasks}`,
    visible:true
  }
 }

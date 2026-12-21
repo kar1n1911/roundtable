@@ -119,6 +119,10 @@ export default async function activate(orca){
    if(input.action==='team-import')input={...input,json:JSON.stringify(parseTeam(input.json))}
    const permissionAction=['permission','apply-edit','reject-edit'].includes(input.action)
    const project=projectFor(client,input.room)
+   if(input.action==='plan-decide'){
+     const repo=client.get('plan/'+input.room)?.spec?.repo
+     if(!project||repo!==project.path||(input.repo!==undefined&&input.repo!==repo))throw Error('当前项目与计划目录不一致，请重新选择项目')
+   }
    if(['plan-draft','plan-generate'].includes(input.action)&&input.repo===undefined&&project)input={...input,repo:project.path}
    if(['plan-draft','plan-generate','plan-approve'].includes(input.action)&&(!project||input.repo!==project.path))throw Error('当前项目与计划目录不一致，请重新选择项目')
    if(input.action==='service-stop'){

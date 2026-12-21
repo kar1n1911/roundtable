@@ -79,6 +79,7 @@ async function check(){
        if(input.action==='service-stop')online=false
        if(input.action==='plan-approve')window.plan={...window.plan,status:'running',tasks:[{...spec.plan.tasks[0],state:'approved',worker:'成员0',feedback:'首轮审查意见\n已通过不显示'},{...spec.plan.tasks[1],state:'working',worker:'成员1',feedback:'首轮门禁未通过\n第二轮修复中'}]}
        if(input.action==='plan-stop')window.plan={...window.plan,status:'cancelled',quota:undefined,tasks:[{...spec.plan.tasks[0],state:'integrated',worker:'成员0',commit:'abc123456789',feedback:'首轮门禁失败\n已集成不显示'},{...spec.plan.tasks[1],state:'blocked',worker:'成员1',error:'agy 超时',feedback}]}
+       if(input.action==='plan-decide')window.plan={...window.plan,status:'running'}
        if(input.action==='plan-draft'||input.action==='plan-generate')window.plan={version:window.plan.version+1,status:'draft',hash:'h2',spec}
        if(window.routes&&input.action==='research')study.question=input.body
        if(window.routes&&input.action==='plan-generate'){
@@ -522,6 +523,46 @@ async function check(){
    await page.evaluate(()=>{window.plan.status='done';window.plan.gateNotes=['已跳过可选检查']})
    await page.locator('#refresh').click()
    await page.getByText('已跳过可选检查').waitFor()
+   const question='校验 <input> 失败，放弃还是重试？'
+   await page.evaluate(question=>{
+     const spec=window.plan.spec
+     window.plan={version:12,status:'blocked',spec,tasks:[
+       {...spec.plan.tasks[0],state:'integrated'},
+       {...spec.plan.tasks[1],state:'blocked',decide:true,question}
+     ]}
+   },question)
+   await page.locator('#refresh').click()
+   const pendingTask=page.locator('.plan-task',{hasText:'T2 · 补校验'})
+   const drop=pendingTask.getByRole('button',{name:'放弃该任务',exact:true})
+   const retry=pendingTask.getByRole('button',{name:'再试一次',exact:true})
+   await pendingTask.getByText(question,{exact:true}).waitFor()
+   assert.equal(await page.locator('.plan-task',{hasText:'T1 · 写接口'}).getByRole('button').count(),0)
+   const decisions=()=>page.evaluate(()=>window.calls.filter(c=>c.action==='plan-decide'))
+   const expected={room:'test',op:'read',action:'plan-decide',member:'',body:'',version:12,task:'T2'}
+   await retry.click()
+   await page.getByRole('heading',{name:'计划 v12  ·  执行中'}).waitFor()
+   assert.deepEqual(await decisions(),[{...expected,choice:'retry'}])
+   assert.equal(await drop.count(),0)
+   await page.evaluate(()=>{window.plan.status='blocked'})
+   await page.locator('#refresh').click()
+   await drop.click()
+   const confirmDrop=page.locator('.confirm').filter({hasText:'T2'})
+   await confirmDrop.getByRole('button',{name:'取消',exact:true}).click()
+   await drop.click()
+   await confirmDrop.waitFor()
+   assert.equal((await decisions()).length,1)
+   await confirmDrop.getByRole('button',{name:'确认',exact:true}).click()
+   await page.getByRole('heading',{name:'计划 v12  ·  执行中'}).waitFor()
+   assert.deepEqual(await decisions(),[{...expected,choice:'retry'},{...expected,choice:'drop'}])
+   await page.evaluate(async()=>{
+     window.plan.status='blocked'
+     await window.orca.plugin.request('room',{room:'test',op:'read',action:'service-stop'})
+   })
+   await page.locator('#refresh').click()
+   await page.locator('#state').filter({hasText:'离线'}).waitFor()
+   await pendingTask.getByText(question,{exact:true}).waitFor()
+   assert.ok(await drop.isDisabled())
+   assert.ok(await retry.isDisabled())
    await checkSwitches(browser)
    console.log('PASS 24 studio layouts: scroll containment, rail, footer and offline controls; edits, task actions, permission, plans, members and projects on the main page')
  }finally{await browser.close()}

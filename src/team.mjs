@@ -294,7 +294,7 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
          return {who,model,role,runtime,...frozenEffort(p),...(port?{port}:{}),...(session?{session}:{})}
        })
        const access=await accessFor(room)
-       if(action==='plan-approve'&&(!access||access.mode==='read'))throw Error('当前为只读，请切换至工作区读写后再执行')
+       if(['plan-approve','plan-decide'].includes(action)&&(!access||access.mode==='read'))throw Error('当前为只读，请切换至工作区读写后再执行')
        const plan=await plans.control(input,roster,await study.get(room),access)
        return {...board,peers:list,plan}
      }

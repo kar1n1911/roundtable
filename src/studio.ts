@@ -673,7 +673,20 @@ function planView(d:Room,study:boolean){
    el(item,'div','验收 · '+t.acceptance,'copy')
    if(r)el(item,'div',[planStates[r.state]||r.state,r.worker,r.reviewer?'→ '+r.reviewer:'',r.commit?.slice(0,10),x?.status==='running'&&r.quota?'等待额度':''].filter(Boolean).join(' · '),'good')
    if(r?.review)el(item,'div',r.review,'copy')
-   if(r?.error)el(item,'div',r.error,'warn copy')
+   const deciding=x?.status==='blocked'&&r?.decide===true
+   if(r?.error&&!(deciding&&r.error===r.question))el(item,'div',r.error,'warn copy')
+   if(deciding){
+     el(item,'p',r.question||'需要你决定是否重试该任务。','warn copy')
+     const actions=box(item,'row wrap')
+     const decide=(choice:'retry'|'drop')=>{
+       if(!board?.online||board.plan?.status!=='blocked'||board.plan.version!==x.version||
+          !board.plan.tasks?.some(task=>task.id===t.id&&task.decide===true))return note('计划状态已变化，请刷新')
+       return command('plan-decide','read','',{version:x.version,task:t.id,choice})
+     }
+     const disabled=!d.online||d.permission==='read'
+     btn(actions,'放弃该任务',()=>confirmAction('确认放弃任务 '+t.id+'？其余任务会继续执行。',()=>decide('drop')),'warn').disabled=disabled
+     btn(actions,'再试一次',()=>decide('retry'),'primary').disabled=disabled
+   }
    if(r?.feedback&&r.state!=='integrated'&&r.state!=='approved'){
      const fb=el(item,'details') as HTMLDetailsElement
      fb.dataset.key='feedback:'+t.id

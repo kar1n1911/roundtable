@@ -163,6 +163,20 @@ export function planner(storage,options={}){
      return stop(room,c,'cancelled')
    }
    if(jobs.has(room))throw Error('请先停止当前执行')
+   if(action==='plan-decide'){
+     const {task,choice}=input
+     if(old?.status!=='blocked')throw Error('仅受阻的计划可以提交决定')
+     if(!['retry','drop'].includes(choice))throw Error('请选择重试（retry）或放弃（drop）')
+     if(!old.sched?.tasks?.some(t=>t.id===task&&t.state==='needs-user'))throw Error('该任务无需用户决定，请刷新')
+     if(!old.dir||!lstatSync(join(old.dir,'integration'),{throwIfNoEntry:false})?.isDirectory())throw Error('集成目录不存在，无法继续原计划')
+     const x={...old,status:'running'}
+     delete x.error
+     delete x.partial
+     delete x.partialTasks
+     delete x.summary
+     launch(x,signal=>build(x,save,signal,ask,{resume:true,decisions:[{task,choice}],readUsage,usageRecheck:options.usageRecheck}))
+     return x
+   }
    if(action==='plan-approve'){
      if(old?.status!=='draft'||!hash||hash!==old.hash||digest(old.spec)!==hash)throw Error('审批内容已改变')
      const latest=await snapshot(old.spec.repo)

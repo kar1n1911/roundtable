@@ -466,6 +466,9 @@ export async function build(run,save,signal,ask=dispatch,options={}){
      for(const [i,t] of run.tasks.entries())if(t.state==='integrated')sched.tasks[i].state='integrated'
    }
    report(sched,{type:'restart'},nowFn())
+   for(const {task,choice} of options.decisions??[]){
+     report(sched,{type:'decide',task,choice},nowFn())
+   }
    for(const x of sched.tasks){
      sync(run.tasks.find(t=>t.id===x.id),x)
      if(x.state==='awaiting-review')resumedReviews.add(x.id)
@@ -766,12 +769,20 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    }catch{return []}
  }
  function sync(t,x){
+   const wasBlocked=t.state==='blocked'
    t.state=states[x.state]
    t.deps=[...x.deps]
    if(x.worker)t.worker=x.worker
    if(x.reviewer&&x.state==='reviewing')t.reviewer=x.reviewer
    if(x.feedback)t.feedback=x.feedback
-   if(x.state==='needs-user')t.error=x.question
+   if(x.state==='needs-user'){
+     t.error=t.question=x.question
+     t.decide=true
+   }else if(wasBlocked){
+     delete t.decide
+     delete t.question
+     delete t.error
+   }
    if(x.state==='implementing')t.attempt=x.attempts+1
  }
  async function execute(action){
