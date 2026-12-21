@@ -44,7 +44,7 @@ function workspace(t){
 async function git(cwd,...args){
   const path=searchPath()
   const [file,argv]=resolveCommand('git',[
-    '-c','core.hooksPath='+devNull,'-c','user.name=Verify','-c','user.email=verify@localhost',
+    '-c','core.hooksPath=/dev/null','-c','user.name=Verify','-c','user.email=verify@localhost',
     '-c','commit.gpgsign=false',...args
   ],path)
   const env={...systemEnv(),PATH:path,HOME:process.env.HOME,USERPROFILE:process.env.USERPROFILE,

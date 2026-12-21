@@ -908,7 +908,7 @@ describe('quota plan',()=>{
  async function git(cwd,...args){
    const [exe,argv]=resolveCommand(
      'git',
-     ['-c','core.hooksPath='+devNull,'-c','user.name=Verify','-c','user.email=verify@localhost',...args],
+     ['-c','core.hooksPath=/dev/null','-c','user.name=Verify','-c','user.email=verify@localhost',...args],
      pathEnv
    )
    await exec(exe,argv,{
