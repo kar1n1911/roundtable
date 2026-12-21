@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
-import {devNull,tmpdir} from 'node:os'
+import {tmpdir} from 'node:os'
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,readdirSync,realpathSync,rmSync} from 'node:fs'
 import {delimiter,join,basename} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
@@ -48,7 +48,7 @@ async function git(cwd,...args){
     '-c','commit.gpgsign=false',...args
   ],path)
   const env={...systemEnv(),PATH:path,HOME:process.env.HOME,USERPROFILE:process.env.USERPROFILE,
-    LANG:'en_US.UTF-8',CI:'true',GIT_TERMINAL_PROMPT:'0',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:devNull}
+    LANG:'en_US.UTF-8',CI:'true',GIT_TERMINAL_PROMPT:'0',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null'}
   const {stdout}=await exec(file,argv,{cwd,env,timeout:30000,windowsHide:true})
   return stdout.trimEnd()
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {execFile} from 'node:child_process'
 import {mkdirSync,mkdtempSync,readdirSync,readFileSync,realpathSync,writeFileSync} from 'node:fs'
-import {devNull,tmpdir} from 'node:os'
+import {tmpdir} from 'node:os'
 import {delimiter,dirname,join} from 'node:path'
 import test,{after,before,describe} from 'node:test'
 import {promisify} from 'node:util'
@@ -922,7 +922,7 @@ describe('quota plan',()=>{
        CI:'true',
        GIT_TERMINAL_PROMPT:'0',
        GIT_CONFIG_NOSYSTEM:'1',
-       GIT_CONFIG_GLOBAL:devNull
+       GIT_CONFIG_GLOBAL:'/dev/null'
      }
    })
  }
