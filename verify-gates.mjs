@@ -1,13 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
+import {mkdirSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {detect,run} from './src/gates.mjs'
+import {removeTree} from './tests/fixtures.mjs'
 
 function fixture(t){
  const repo=mkdtempSync(join(tmpdir(),'orca-gates-'))
- t.after(()=>rmSync(repo,{recursive:true,force:true,maxRetries:5}))
+ // An aborted gate on Windows can hold the directory briefly after the abort returns.
+ t.after(()=>removeTree(repo))
  const write=(file,text='')=>writeFileSync(join(repo,file),text)
  const configure=gates=>write('.orca/gates.json',JSON.stringify(gates))
  mkdirSync(join(repo,'tests'))
