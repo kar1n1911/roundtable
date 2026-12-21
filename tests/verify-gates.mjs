@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import {mkdirSync,mkdtempSync,readdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {dirname,join} from 'node:path'
-import { analyze } from './src/impact.mjs'
-import {detect,run} from './src/gates.mjs'
-import {removeTree} from './tests/fixtures.mjs'
+import { analyze } from '../src/impact.mjs'
+import {detect,run} from '../src/gates.mjs'
+import {removeTree} from './fixtures.mjs'
 
 function fixture(t){
  const repo=mkdtempSync(join(tmpdir(),'orca-gates-'))
@@ -17,6 +17,12 @@ function fixture(t){
  mkdirSync(join(repo,'.orca'))
  return {repo,write,configure,log:join(repo,'gate.log')}
 }
+
+for(const file of ['verify-a.mjs','tests/verify-a.mjs'])test('单独推断 node-test '+file,t=>{
+ const {repo,write}=fixture(t)
+ write(file)
+ assert.deepEqual(detect(repo),[{name:'node-test',cmd:['node','--test'],timeout:1800000,required:true}])
+})
 
 test('推断独立门禁，按名称覆盖并追加',t=>{
  const {repo,write,configure}=fixture(t)
@@ -296,7 +302,7 @@ test('影响分析最多保留 60 项，直接引用优先', t => {
   assert.equal(capped.direct.length, 60)
 })
 
-const repo = import.meta.dirname
+const repo = dirname(import.meta.dirname)
 function expectReaders(targets, expected) {
   const missing = []
   const found = check(analyze(repo, targets))
@@ -307,16 +313,13 @@ function expectReaders(targets, expected) {
 }
 
 test('实际仓库召回计划读取方和部分交付测试', () => {
-  const planReaders = readdirSync(repo).filter(file =>
-    /^verify-.*\.mjs$/.test(file) && readFileSync(join(repo, file), 'utf8').includes('src/plans.mjs')
-  )
-  // C1 folds the partial delivery tests into verify-plan after this module lands.
-  const partial = readdirSync(repo).includes('verify-partial.mjs') ? 'verify-partial.mjs' : 'verify-plan.mjs'
-  expectReaders(['src/plans.mjs'], [...planReaders, 'src/team.mjs', partial])
+  const planReaders = readdirSync(import.meta.dirname).filter(file =>
+    /^verify-.*\.mjs$/.test(file) && readFileSync(join(import.meta.dirname, file), 'utf8').includes('src/plans.mjs')
+  ).map(file => 'tests/' + file)
+  expectReaders(['src/plans.mjs'], [...planReaders, 'src/team.mjs', 'tests/verify-plan.mjs'])
 })
 
 test('实际仓库召回构建、调度和服务测试', () => {
   // Native plans, collaboration and seven-member teams now share the build suite.
-  const service = readdirSync(repo).includes('verify-service.mjs') ? 'verify-service.mjs' : 'verify-members.mjs'
-  expectReaders(['src/build.mjs', 'src/scheduler.mjs'], ['verify-build.mjs', service])
+  expectReaders(['src/build.mjs', 'src/scheduler.mjs'], ['tests/verify-build.mjs', 'tests/verify-service.mjs'])
 })

@@ -46,7 +46,7 @@ export function detect(repo){
  const tests=join(repo,'tests')
  const matches=(dir,re)=>readdirSync(dir,{withFileTypes:true}).some(f=>f.isFile()&&re.test(f.name))
  const hasTests=stat(tests)?.isDirectory()
- if(matches(repo,/^verify-.*\.mjs$/)||(hasTests&&matches(tests,/^.*\.test\.mjs$/)))add('node-test','node','--test')
+ if(matches(repo,/^verify-.*\.mjs$/)||(hasTests&&matches(tests,/^(?:verify-.*|.*\.test)\.mjs$/)))add('node-test','node','--test')
  const pkg=join(repo,'package.json'),toml=join(repo,'pyproject.toml')
  if(stat(pkg)?.isFile()&&typeof JSON.parse(readFileSync(pkg,'utf8'))?.scripts?.test==='string')add('npm-test','npm','test')
  if(stat(join(repo,'pytest.ini'))?.isFile()||

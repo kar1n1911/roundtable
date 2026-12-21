@@ -23,7 +23,7 @@ jobs:
         shell: bash
         run: |
           fail=0
-          for f in verify*.mjs; do
+          for f in tests/verify-*.mjs; do
             home=$(node -p "require('fs').mkdtempSync(require('path').join(require('os').tmpdir(),'rt-home-'))")
             if HOME="$home" USERPROFILE="$home" node "$f"; then echo "ok $f"; else echo "::error::$f failed"; fail=1; fi
           done

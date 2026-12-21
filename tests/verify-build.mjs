@@ -6,16 +6,16 @@ import {devNull,tmpdir} from 'node:os'
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,readdirSync,realpathSync,rmSync} from 'node:fs'
 import {delimiter,join,basename} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
-import {fakeCli,removeTree} from './tests/fixtures.mjs'
-import {planner} from './src/plans.mjs'
-import {build,commandFor,digest,dispatch,normalize,snapshot} from './src/build.mjs'
-import {effectiveMode} from './src/cli-permissions.mjs'
-import {execute,cliTimeout,nativeCLI} from './src/runtime.mjs'
-import {forStage} from './src/effort.mjs'
-import {resolveCommand,searchPath,systemEnv} from './src/platform.mjs'
-import {manager} from './src/team.mjs'
-import {presets} from './src/templates.mjs'
-import {roles} from './src/profiles.mjs'
+import {fakeCli,removeTree} from './fixtures.mjs'
+import {planner} from '../src/plans.mjs'
+import {build,commandFor,digest,dispatch,normalize,snapshot} from '../src/build.mjs'
+import {effectiveMode} from '../src/cli-permissions.mjs'
+import {execute,cliTimeout,nativeCLI} from '../src/runtime.mjs'
+import {forStage} from '../src/effort.mjs'
+import {resolveCommand,searchPath,systemEnv} from '../src/platform.mjs'
+import {manager} from '../src/team.mjs'
+import {presets} from '../src/templates.mjs'
+import {roles} from '../src/profiles.mjs'
 
 const exec=promisify(execFile)
 
@@ -684,7 +684,6 @@ test('原生计划 budget-non-native-priordiff',async t=>{
   assert.ok(!r.dispatchedImplement[1].data.priorDiff.includes('TAIL_ONLY_MARKER'))
 })
 
-const testFile='verify-shared.mjs'
 const reason='同步接口断言'
 const source=id=>'src/'+id+'.mjs'
 const edit=id=>'export const '+id+' = 2\n'
@@ -696,13 +695,17 @@ async function until(predicate){
  }
 }
 
-async function extension(t,room,file=testFile){
+async function extension(t,room,file='verify-shared.mjs'){
+ const nested=file==='tests/verify-shared.mjs'
+ const testFile=nested?file:'verify-shared.mjs'
+ const src=nested?'../src':'./src'
  const root=workspace(t)
  const repo=await repository(root,repo=>{
    mkdirSync(join(repo,'src'))
    for(const id of ['alpha','beta','helper'])writeFileSync(join(repo,source(id)),'export const '+id+' = 1\n')
-   writeFileSync(join(repo,testFile),"import assert from 'node:assert/strict'\nimport {alpha} from './src/alpha.mjs'\nimport {beta} from './src/beta.mjs'\nassert.ok(alpha && beta)\n")
-   writeFileSync(join(repo,'shared.test.mjs'),"import './verify-shared.mjs'\n")
+   if(nested)mkdirSync(join(repo,'tests'))
+   writeFileSync(join(repo,testFile),`import assert from 'node:assert/strict'\nimport {alpha} from '${src}/alpha.mjs'\nimport {beta} from '${src}/beta.mjs'\nassert.ok(alpha && beta)\n`)
+   writeFileSync(join(repo,'shared.test.mjs'),`import './${testFile}'\n`)
  })
  const people=['codex','codex','claude'].map((runtime,i)=>({who:'M'+i,runtime,role:i===2?'architect':'engineer'}))
  const storage=storageFor()
@@ -814,6 +817,7 @@ async function extension(t,room,file=testFile){
  }finally{await p.close()}
 }
 
+test('自动批准 tests/ 下的 verify 脚本',t=>extension(t,'auto','tests/verify-shared.mjs'))
 for(const [room,file] of [
  ['auto'],['deny-gate','.orca/gates.json'],['deny-source',source('helper')],['deny-input'],
  ['blocked',source('helper')],['approve',source('helper')],['race'],['restart']

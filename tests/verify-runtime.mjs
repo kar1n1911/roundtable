@@ -8,17 +8,17 @@ import {delimiter,dirname,join} from 'node:path'
 import test from 'node:test'
 import {setImmediate as flush,setTimeout as delay} from 'node:timers/promises'
 import {promisify} from 'node:util'
-import {act,previewBoard,messagePage} from './src/core.mjs'
-import {docxText} from './src/docx.mjs'
-import {forStage,frozenEffort,validateEffort} from './src/effort.mjs'
-import {connection,validate} from './src/oauth.mjs'
-import {permissions} from './src/permissions.mjs'
-import {checkCommandLine,envValue,findExecutable,isRoot,isWindows,orcaCommand,reservedName,resolveCommand,sameFile,samePath,searchPath,shimTarget,splitRoot,withEnv} from './src/platform.mjs'
-import {withProject} from './src/project-read.mjs'
-import {execute,inWorkspace,command,cliTimeout,parseAction,discussionData} from './src/runtime.mjs'
-import {signin} from './src/signin.mjs'
-import {manager} from './src/team.mjs'
-import {fakeCli,removeTree,writeDocx} from './tests/fixtures.mjs'
+import {act,previewBoard,messagePage} from '../src/core.mjs'
+import {docxText} from '../src/docx.mjs'
+import {forStage,frozenEffort,validateEffort} from '../src/effort.mjs'
+import {connection,validate} from '../src/oauth.mjs'
+import {permissions} from '../src/permissions.mjs'
+import {checkCommandLine,envValue,findExecutable,isRoot,isWindows,orcaCommand,reservedName,resolveCommand,sameFile,samePath,searchPath,shimTarget,splitRoot,withEnv} from '../src/platform.mjs'
+import {withProject} from '../src/project-read.mjs'
+import {execute,inWorkspace,command,cliTimeout,parseAction,discussionData} from '../src/runtime.mjs'
+import {signin} from '../src/signin.mjs'
+import {manager} from '../src/team.mjs'
+import {fakeCli,removeTree,writeDocx} from './fixtures.mjs'
 
 const exec=promisify(execFile)
 
@@ -49,7 +49,7 @@ test('native cwd and real DOCX via simulated Claude, Codex, agy, text-only fallb
  mkdirSync(root)
  const body='原生文档 '+Date.now()
  writeFileSync(join(root,'原文.docx'),writeDocx(body))
- const reader=JSON.stringify(new URL('./src/docx.mjs',import.meta.url).href)
+ const reader=JSON.stringify(new URL('../src/docx.mjs',import.meta.url).href)
  const access={root,mode:'read'},board={events:[],tasks:[],access}
  for(const runtime of ['claude','codex','agy']){
    const p={runtime,who:runtime,role:'analyst',room:'demo'}

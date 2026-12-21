@@ -1,4 +1,4 @@
-// 计划执行门禁（node --test）的一部分：并行运行源码根目录全部离线 verify-*.mjs 验证脚本，各自使用独立临时 HOME。
+// 计划执行门禁（node --test）的一部分：并行运行 tests/ 下全部离线 verify-*.mjs 验证脚本，各自使用独立临时 HOME。
 import assert from 'node:assert/strict'
 import {execFile} from 'node:child_process'
 import {readdirSync,rmSync} from 'node:fs'
@@ -8,8 +8,9 @@ import {dirname,join,resolve} from 'node:path'
 import {describe,test} from 'node:test'
 import {fileURLToPath} from 'node:url'
 
-const root=resolve(dirname(fileURLToPath(import.meta.url)),'..')
-const scripts=readdirSync(root).filter(f=>/^verify-.*\.mjs$/.test(f)).sort()
+const tests=dirname(fileURLToPath(import.meta.url))
+const root=resolve(tests,'..')
+const scripts=readdirSync(tests).filter(f=>/^verify-.*\.mjs$/.test(f)).sort()
 const concurrency=Math.min(4,os.availableParallelism())
 // Each script normally finishes well under a minute; the limit only catches hangs, so a loaded machine or runner is not a failure.
 const limit=600000
@@ -27,7 +28,7 @@ function run(file,home){
   }
   delete env.NODE_TEST_CONTEXT
   return new Promise(done=>{
-    execFile(process.execPath,[join(root,file)],{
+    execFile(process.execPath,[join(tests,file)],{
       cwd:root,
       windowsHide:true,
       timeout:limit,

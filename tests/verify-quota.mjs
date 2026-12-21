@@ -5,13 +5,13 @@ import {devNull,tmpdir} from 'node:os'
 import {delimiter,dirname,join} from 'node:path'
 import test,{after,before,describe} from 'node:test'
 import {promisify} from 'node:util'
-import {agyResult} from './src/agy.mjs'
-import {build,commandFor,normalize,quotaWaiter,snapshot} from './src/build.mjs'
-import {connection} from './src/oauth.mjs'
-import {resolveCommand,searchPath,systemEnv} from './src/platform.mjs'
-import {isQuotaError,quotaResetAt} from './src/quota.mjs'
-import {cliFailure,researchCall} from './src/runtime.mjs'
-import {fakeCli,removeTree} from './tests/fixtures.mjs'
+import {agyResult} from '../src/agy.mjs'
+import {build,commandFor,normalize,quotaWaiter,snapshot} from '../src/build.mjs'
+import {connection} from '../src/oauth.mjs'
+import {resolveCommand,searchPath,systemEnv} from '../src/platform.mjs'
+import {isQuotaError,quotaResetAt} from '../src/quota.mjs'
+import {cliFailure,researchCall} from '../src/runtime.mjs'
+import {fakeCli,removeTree} from './fixtures.mjs'
 
 async function withFakePath(fn){
  const dir=mkdtempSync(join(tmpdir(),'rt-quota-cli-'))
@@ -817,7 +817,7 @@ for(const delta of [cap-30000,cap,cap+60000]){
 
 test('provider usage, session cleanup, cache and failures',async()=>{
  await withFakePath(async home=>{
-   const {readUsage}=await import('./src/usage.mjs')
+   const {readUsage}=await import('../src/usage.mjs')
    const dir=join(home,'.codex','sessions','2026','12','20')
    mkdirSync(dir,{recursive:true})
    writeFileSync(join(dir,'old.jsonl'),'old')

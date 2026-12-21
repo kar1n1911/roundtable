@@ -1,4 +1,4 @@
-import {act} from './src/core.mjs'
+import {act} from '../src/core.mjs'
 import {setTimeout as delay} from 'node:timers/promises'
 const [room,who,op='read',arg,...rest]=process.argv.slice(2)
 try{

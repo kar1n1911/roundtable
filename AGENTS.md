@@ -6,7 +6,7 @@
 
 - 在 Orca 会话中运行 `"$ORCA_CLI_COMMAND" plugin list --json`，核对插件标识、版本、状态和来源。下文用 `orca` 代指本次会话的 CLI。
 - 市场或 GitHub 安装版为 `kar1n1911.roundtable`。它使用安装目录中的代码，修改本仓库不会自动生效。已授权更新时用 `orca plugin update kar1n1911.roundtable --json`，核对返回的版本与提交。
-- 开发版为 `local.roundtable`。从源码根目录运行 `node configure.mjs` 配置本机 Node、后台及 MCP 路径，再运行 `orca plugin types . --json` 生成类型。开发版用 `orca plugin dev load . --json` 加载。移动目录或更换 Node 后重新配置。公开版清单使用 `src/mcp-portable.json` 中的 `node -e` 启动器，按 `ORCA_USER_DATA_PATH`（缺省为各系统的 Orca 用户数据目录）下 `plugins/kar1n1911.roundtable/current` 找到已安装的 `mcp.mjs`。启动脚本不能含 `${`，Claude Code 会展开它。开发版由 configure 写入绝对路径，本机 clean 过滤器提交时换回可移植启动器。修改插件标识或启动器后运行 `node verify-mcp.mjs`。
+- 开发版为 `local.roundtable`。从源码根目录运行 `node configure.mjs` 配置本机 Node、后台及 MCP 路径，再运行 `orca plugin types . --json` 生成类型。开发版用 `orca plugin dev load . --json` 加载。移动目录或更换 Node 后重新配置。公开版清单使用 `src/mcp-portable.json` 中的 `node -e` 启动器，按 `ORCA_USER_DATA_PATH`（缺省为各系统的 Orca 用户数据目录）下 `plugins/kar1n1911.roundtable/current` 找到已安装的 `mcp.mjs`。启动脚本不能含 `${`，Claude Code 会展开它。开发版由 configure 写入绝对路径，本机 clean 过滤器提交时换回可移植启动器。修改插件标识或启动器后运行 `node tests/verify-mcp.mjs`。
 - 两个版本共用 `~/.orca-roundtable` 中的调度器、房间、研究记录和登录信息。避免同时启用两份插件。切换前检查所有房间的席位、研究、计划、队列及待审批编辑，确认没有在途工作后再停止旧后台。切换后核对插件状态、后台连接与只读权限。原先在线的后台应恢复在线，避免触发额外模型调用。
 
 ## 产品与运行边界
@@ -51,11 +51,12 @@
 - v1.0.1 修复了长报告滚动导致左栏底部露白、离线文字与启动按钮挤在一起的问题。保持报告区独立滚动。隐藏提示条时，报告区和输入区仍应留在各自的网格行。状态文字、启动和刷新按钮应为独立控件，窄窗口允许换行。
 - 侧栏（`src/panel.tsx`）只观测主页面当前房间，不提供操作。讨论、研究、任务、计划、成员和权限都在主页面，成员页在 `src/studio-members.ts`。主页面切换房间时调用 `studio-focus`，侧栏据此跟随。团队模板存在插件共享存储的 `team-templates`，侧栏首次打开时迁移 1.3 之前的面板私有模板。主页面所有界面文字都用 textContent 写入。
 - 主页面布局改动后，用可加载 Playwright 的 Node.js 环境和 Chrome 运行 `node tests/studio-layout.cjs`。覆盖 6 种宽度、在线与离线、提示条显示与隐藏，共 24 种组合，并检查编辑审批、任务操作、权限确认、计划流程和成员管理。CI 的 studio 任务在 Ubuntu 上运行同一测试。机器繁忙时用 `TIMEOUT=<毫秒>` 放宽等待。测试使用模拟宿主，实际安装版还需核对版本与页面。
-- 跨平台改动运行 `node verify-platform.mjs`，并用 Docker 在 Linux 上跑全部脚本，例如 `docker run --rm -u node -v <干净副本>:/src:ro node:22.13.0-bookworm`，每个脚本使用独立的 HOME。Windows 依赖 GitHub Actions 的 `verify` 工作流，结果以 Actions 页面为准。
-- `node --test` 与 `orca plugin test` 会通过 `tests/verify.test.mjs` 并行运行源码根目录全部 `verify-*.mjs` 验证脚本（各自使用独立临时 `HOME`），计划执行门禁同样依赖它；新增验证脚本只需放在源码根目录并以 `verify-` 开头即可自动纳入。
-- 快速回归运行 `node verify-mcp.mjs`、`node verify-long.mjs`、`node verify-agy.mjs`、`node verify-native.mjs`、`node verify-service.mjs`、`orca plugin check . --json` 和 `orca plugin test . --json`。
-- 研究相关改动按范围运行 `node verify-research.mjs`、`node verify-continuation.mjs`、`node verify-workflows.mjs`、`node verify-materials.mjs` 和 `node verify-recovery.mjs`。
-- 常规验证主要使用模拟成员。仅在获准消耗模型额度时运行 `node verify-continuation.mjs --live`，它调用真实 Codex 和 Claude 两席。真实 agy 在用户工作区的权限和长回复仍待实际使用验证。
+- 跨平台改动运行 `node tests/verify-runtime.mjs`，并用 Docker 在 Linux 上跑全部脚本，例如 `docker run --rm -u node -v <干净副本>:/src:ro node:22.13.0-bookworm`，每个脚本使用独立的 HOME。Windows 依赖 GitHub Actions 的 `verify` 工作流，结果以 Actions 页面为准。
+- `node --test` 与 `orca plugin test` 会通过 `tests/verify.test.mjs` 并行运行 `tests/` 目录下全部 `verify-*.mjs` 验证脚本（各自使用独立临时 `HOME`），计划执行门禁同样依赖它。
+- 新增测试写进对应模块现有的 `tests/verify-*.mjs`（plan、scheduler、build、gates、quota、runtime、research、studio、members、service、mcp），不要新建验证文件。确需新模块时才新增 `tests/verify-<模块>.mjs`。
+- 快速回归运行 `node tests/verify-mcp.mjs`、`node tests/verify-runtime.mjs`、`node tests/verify-service.mjs`、`orca plugin check . --json` 和 `orca plugin test . --json`。
+- 研究相关改动运行 `node tests/verify-research.mjs`，覆盖续研、工作流、材料和恢复。
+- 常规验证主要使用模拟成员。仅在获准消耗模型额度时运行 `node tests/verify-research.mjs --live`，它调用真实 Codex 和 Claude 两席。真实 agy 在用户工作区的权限和长回复仍待实际使用验证。
 
 ## 提交与发布
 

@@ -1,6 +1,6 @@
-import {reports} from './src/core.mjs'
+import {reports} from '../src/core.mjs'
 const [room,round]=process.argv.slice(2)
-if(!room){console.error('node reports.mjs ROOM [ROUND_ID]');process.exit(1)}
+if(!room){console.error('node scripts/reports.mjs ROOM [ROUND_ID]');process.exit(1)}
 const groups=reports(room).filter(x=>!round||x.round===round)
 const names={answer:'独立作答',review:'交叉审查',verify:'分歧复核',summary:'综合结论'}
 let prior

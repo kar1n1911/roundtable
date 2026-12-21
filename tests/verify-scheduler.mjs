@@ -6,11 +6,11 @@ import {mkdtempSync,mkdirSync,readFileSync,realpathSync,writeFileSync} from 'nod
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {setTimeout as delay} from 'node:timers/promises'
-import {removeTree} from './tests/fixtures.mjs'
-import {resolveCommand,searchPath,withEnv} from './src/platform.mjs'
-import {planner} from './src/plans.mjs'
-import {dispatch,gateSummary} from './src/build.mjs'
-import {createPlan,simulate,report,tick,forecast,MIN,companyOf} from './src/scheduler.mjs'
+import {removeTree} from './fixtures.mjs'
+import {resolveCommand,searchPath,withEnv} from '../src/platform.mjs'
+import {planner} from '../src/plans.mjs'
+import {dispatch,gateSummary} from '../src/build.mjs'
+import {createPlan,simulate,report,tick,forecast,MIN,companyOf} from '../src/scheduler.mjs'
 
 // Each case replays a step the designer did by hand in earlier plan rounds and checks the scheduler now does it.
 const team=(codexLeft=100,reset=null)=>[
@@ -466,7 +466,7 @@ describe('planner dispatch',()=>{
      if(op==='review')return t.id==='A'?{approved:false,reason:'missing case'}:approved
      if(op==='redesign')return {tasks:[
        task('A1',{files:valid?['A.mjs']:['outside.mjs']}),
-       task('A2',{deps:['A1'],inputs:['A.mjs'],files:['verify-case.mjs']})
+       task('A2',{deps:['A1'],inputs:['A.mjs'],files:['verify-case.mjs','tests/verify-extra.mjs']})
      ]}
      return files(t)
    })
@@ -486,6 +486,7 @@ describe('planner dispatch',()=>{
      assert.deepEqual(run.tasks.slice(3).map(t=>t.id),['A1','A2'])
      assert.ok(run.tasks.slice(1).every(t=>t.state==='integrated'))
      assert.match(readFileSync(run.patch,'utf8'),/verify-case\.mjs/)
+     assert.match(readFileSync(run.patch,'utf8'),/tests\/verify-extra\.mjs/)
    }else{
      assert.equal(run.status,'blocked')
      assert.equal(run.sched.status,'needs-decision')

@@ -5,7 +5,7 @@
 - 计划草案阶段检查输入文件，生成的草案未通过校验时保留原文与原因并在计划页填入修订框。原生 CLI 成员在只含任务文件的副本中直接编辑（单文件上限 2 MB），内嵌文件共享 60 KB 预算。遇到限流、额度或网络中断时在 60 秒、180 秒后重试且不计入尝试次数；回复格式错误就地纠正一次。agy 复核在一次性副本中可读取文件，复核时限为 600 秒；原生 CLI 可写调用时限为 600 秒。
 - 成员页列出 agy 返回的全部模型（含 helium 与 orchestrator）。
 - 主页面顶部显示权限级别与项目；窄屏输入区折叠为一行，选择续研或工作流时保持展开；侧栏显示关闭事件；提示不再带英文 `Error` 前缀。
-- `node --test` 与 `orca plugin test` 并行运行全部 `verify-*.mjs`，计划执行门禁同样依赖它；新增 `verify-native-plan.mjs` 与 `verify-studio-open.mjs`。
+- `node --test` 与 `orca plugin test` 并行运行全部 `tests/verify-*.mjs`，计划执行门禁同样依赖它；新增原生计划执行与主页面打开场景的测试。
 - 本版由圆桌团队（agy 上的 Gemini 成员）通过计划执行实现，设计师验收；入口已在真实 Orca 中实测过侧栏、命令面板、快捷键和状态栏。
 
 ## Roundtable 1.3.0 · 操作集中到主页面
@@ -24,13 +24,13 @@
 - MCP 启动器改为 `node -e`，按各系统的 Orca 用户数据目录定位已安装版本，在旧版 Node 上给出版本提示。
 - .docx 改为插件内置解析，各系统通用。目录与团队文件对话框在 Windows 使用 PowerShell，在 Linux 使用 zenity 或 kdialog；浏览器授权使用 rundll32 或 xdg-open。Windows 上拒绝设备名和以点、空格结尾的路径，超长命令行会提示降低预算。
 - Windows CI 发现并修复两处问题：Git 根目录检查未展开 8.3 短路径（如 RUNNER~1），以及 Node 22.13 的 lstat 在 Windows 上返回设备号 0，导致项目文件读取被拒。
-- 测试辅助 `tests/fixtures.mjs` 让模拟 CLI 和 Word 样例跨平台可用，并修复了模拟 CLI 在 Node 22.13 上因顶层 await 失败、在 macOS 上退出过早截断输出的问题。新增 `verify-platform.mjs` 和 GitHub Actions `verify` 工作流，覆盖 Ubuntu、Windows、macOS 以及 Node 22.13 与最新 22.x，六项全部通过。
+- 测试辅助 `tests/fixtures.mjs` 让模拟 CLI 和 Word 样例跨平台可用，并修复了模拟 CLI 在 Node 22.13 上因顶层 await 失败、在 macOS 上退出过早截断输出的问题。新增跨平台测试（现位于 `tests/verify-runtime.mjs`）和 GitHub Actions `verify` 工作流，覆盖 Ubuntu、Windows、macOS 以及 Node 22.13 与最新 22.x，六项全部通过。
 
 ## Roundtable 1.1.0 · 市场版 MCP
 
 - 市场版和 GitHub 安装版的清单加入可移植的 MCP 启动器。它在 Orca 数据目录中按 `plugins/kar1n1911.roundtable/current` 找到已安装版本，再依次在 Homebrew、/usr/local/bin 和 PATH 中寻找 Node。清单仍不含本机路径。更新后 Orca 会要求重新批准，新建会话后可用团队工具。
 - 用户身份改为「用户」，不再使用写死的英文名。`rooms.db` 首次打开时把旧记录中的用户发言和任务归属改为新身份，只迁移一次。「用户」仍是保留名，成员不能使用。
-- `verify-mcp.mjs` 检查启动器、HOME 回退、工具列表，以及缺失或过期安装时的报错；`verify-upgrade.mjs` 增加身份迁移检查。
+- `tests/verify-mcp.mjs` 检查启动器、HOME 回退、工具列表，以及缺失或过期安装时的报错；`tests/verify-members.mjs` 增加身份迁移检查。
 
 ## Roundtable 1.0.0 · 首个本机正式版
 

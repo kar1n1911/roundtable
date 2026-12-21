@@ -1,6 +1,6 @@
-import {bus} from './src/bus.mjs'
+import {bus} from '../src/bus.mjs'
 const [room,version]=process.argv.slice(2)
-if(!room||!(/^[\p{L}\p{N}_-]{1,48}$/u.test(room))||(version&&!/^[1-9]\d*$/.test(version)))throw Error('node plan-history.mjs ROOM [VERSION]')
+if(!room||!(/^[\p{L}\p{N}_-]{1,48}$/u.test(room))||(version&&!/^[1-9]\d*$/.test(version)))throw Error('node scripts/plan-history.mjs ROOM [VERSION]')
 const b=bus()
 try{
  const latest=b.get('plan/'+room)
