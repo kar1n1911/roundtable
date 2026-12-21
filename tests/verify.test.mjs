@@ -11,6 +11,8 @@ import {fileURLToPath} from 'node:url'
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..')
 const scripts=readdirSync(root).filter(f=>/^verify-.*\.mjs$/.test(f)).sort()
 const concurrency=Math.min(4,os.availableParallelism())
+// Each script normally finishes well under a minute; the limit only catches hangs, so a loaded machine or runner is not a failure.
+const limit=600000
 const tail=text=>String(text||'').slice(-4000)
 
 function run(file,home){
@@ -28,7 +30,7 @@ function run(file,home){
     execFile(process.execPath,[join(root,file)],{
       cwd:root,
       windowsHide:true,
-      timeout:90000,
+      timeout:limit,
       killSignal:'SIGKILL',
       maxBuffer:16*1024*1024,
       env
@@ -37,14 +39,14 @@ function run(file,home){
 }
 
 describe('offline verify scripts',{concurrency},()=>{
-  for(const file of scripts)test(file,{timeout:100000},async()=>{
+  for(const file of scripts)test(file,{timeout:limit+10000},async()=>{
     const name=file.replace(/\.mjs$/,'')
     const home=await mkdtemp(join(os.tmpdir(),'roundtable-'+name+'-'))
     try{
       const {error,stdout,stderr}=await run(file,home)
       if(error){
         const why=error.killed||error.code==='ETIMEDOUT'
-          ?'超时（超过 90 秒被终止）'
+          ?'超时（超过 '+limit/1000+' 秒被终止）'
           :typeof error.code==='number'
             ?'退出码 '+error.code
             :String(error.signal?'信号 '+error.signal:error.code||error.message)

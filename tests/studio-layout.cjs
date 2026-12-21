@@ -474,8 +474,13 @@ async function check(){
    await page.locator('#notice').filter({hasText:'请填写项目目录'}).waitFor()
    await page.getByRole('button',{name:'收起'}).click()
    // One goal, two routes. Switching uses the original goal without classifying again.
-   await page.evaluate(()=>{window.routes=[];window.route='research';window.noProject=true})
-   await page.locator('#start').click()
+   // Set up the mock directly. The header only offers #start while offline.
+   await page.evaluate(async()=>{
+     window.routes=[];window.route='research';window.noProject=true
+     await window.orca.plugin.request('room',{room:'test',op:'read',action:'service-start'})
+   })
+   await page.locator('#refresh').click()
+   await page.locator('#state').filter({hasText:'在线'}).waitFor()
    await page.locator('#access').waitFor({state:'hidden'})
    const goal=page.locator('#compose textarea')
    const begin=page.getByRole('button',{name:'开始',exact:true})
@@ -503,9 +508,13 @@ async function check(){
    assert.equal(generated.goal,'修复缓存')
    assert.equal(generated.repo,await page.evaluate(()=>window.plan.spec.repo))
    assert.ok(!('test' in generated))
+   assert.deepEqual(await page.evaluate(()=>window.routes),[
+     {room:'test',goal:'分析缓存'},{room:'test',goal:'修复缓存'},{room:'test',goal:'修复缓存'}
+   ])
    await page.getByRole('button',{name:'改为研究'}).click()
    assert.equal((await last()).action,'research')
    assert.equal((await last()).body,'修复缓存')
+   assert.equal(await page.evaluate(()=>window.routes.length),3)
    await page.getByRole('button',{name:'改为生成计划'}).click()
    assert.equal((await last()).action,'plan-generate')
    assert.equal((await last()).goal,'修复缓存')

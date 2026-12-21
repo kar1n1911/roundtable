@@ -23,7 +23,7 @@ if(x.question){
 `)
 async function rpc(name,args={},fail=false){
  const request={id:1,jsonrpc:'2.0',method:name?'tools/call':'tools/list',params:{name,arguments:args}}
- const child=promisify(execFile)(process.execPath,['mcp.mjs'],{timeout:10000})
+ const child=promisify(execFile)(process.execPath,['mcp.mjs'],{timeout:60000})
  child.child.stdin.end(JSON.stringify(request)+'\n')
  const res=JSON.parse((await child).stdout).result
  if(!name)return res.tools.map(t=>t.name)

@@ -19,7 +19,7 @@ test('推断独立门禁，按名称覆盖并追加',t=>{
  const {repo,write,configure}=fixture(t)
  assert.deepEqual(detect(repo),[])
  write('tests/x.test.mjs')
- const node={name:'node-test',cmd:['node','--test'],timeout:600000,required:true}
+ const node={name:'node-test',cmd:['node','--test'],timeout:1800000,required:true}
  assert.deepEqual(detect(repo),[node])
  write('verify-a.mjs')
  write('package.json',JSON.stringify({scripts:{test:'node --test'}}))
@@ -28,7 +28,7 @@ test('推断独立门禁，按名称覆盖并追加',t=>{
  assert.deepEqual(gates.map(g=>g.cmd),[node.cmd,['npm','test'],['python','-m','pytest']])
  assert.ok(gates.every(g=>g.required))
  configure([{...node,timeout:12345},{name:'extra',cmd:['./verify-a.mjs'],required:false}])
- assert.deepEqual(detect(repo),[{...node,timeout:12345},...gates.slice(1),{name:'extra',cmd:['./verify-a.mjs'],required:false,timeout:600000}])
+ assert.deepEqual(detect(repo),[{...node,timeout:12345},...gates.slice(1),{name:'extra',cmd:['./verify-a.mjs'],required:false,timeout:1800000}])
 })
 
 test('必需失败阻断，仍报告所有门禁，可选失败和跳过保留说明',async t=>{

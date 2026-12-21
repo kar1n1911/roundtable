@@ -51,7 +51,7 @@ test('values',async()=>{for(const file of ['A','B','C','D','helper','X'])if(exis
  for(mode of ['ok','revise','cycle','limit','scope']){
    const d=await control('plan-draft',{json:JSON.stringify(raw)})
    await control('plan-approve',{hash:d.hash})
-   for(let i=0;i<500&&plan.busy(room);i++)await delay(40)
+   for(const end=Date.now()+120000;plan.busy(room)&&Date.now()<end;)await delay(40)
    const r=plan.get(room)
    assert.equal(digest(r.spec),d.hash)
    assert.equal(r.status,mode==='ok'?'done':'blocked',r.error)

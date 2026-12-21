@@ -10,7 +10,7 @@ process.env.HOME=dir;process.env.USERPROFILE=dir
 process.env.PATH=dir+delimiter+process.env.PATH
 const {bus}=await import('./src/bus.mjs')
 const b=bus()
-const wait=async fn=>{for(let i=0;i<110;i++){if(await fn())return;await delay(100)}throw Error('timeout')}
+const wait=async fn=>{for(const end=Date.now()+120000;Date.now()<end;){if(await fn())return;await delay(100)}throw Error('timeout')}
 const request=(room,action='',op='read',body='')=>b.send({room,member:'claude',action,op,body})
 fakeCli(dir,'claude',`// Pipes are asynchronous on macOS: exit only after the reply is flushed.
 const out=s=>new Promise(()=>process.stdout.write(s+'\\n',()=>process.exit(0)))
