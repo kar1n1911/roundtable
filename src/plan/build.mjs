@@ -1,5 +1,5 @@
-import {roles} from './profiles.mjs'
-import {forStage} from './effort.mjs'
+import {roles} from '../team/profiles.mjs'
+import {forStage} from '../runtime/effort.mjs'
 import {collaboration,protocol,specTask} from './collaboration.mjs'
 import {execFile} from 'node:child_process'
 import {setTimeout as sleep} from 'node:timers/promises'
@@ -9,10 +9,10 @@ import {copyFileSync,mkdtempSync,rmSync,mkdirSync,writeFileSync,readFileSync,exi
 import {join,dirname,isAbsolute,posix} from 'node:path'
 import {createPlan,tick,report} from './scheduler.mjs'
 import {createHash} from 'node:crypto'
-import {nativeCLI,researchCall,parseReply} from './runtime.mjs'
-import {chat} from './orca-chat.mjs'
-import {isWindows,reservedName,resolveCommand,samePath,searchPath,systemEnv} from './platform.mjs'
-import {isQuotaError,quotaResetAt} from './quota.mjs'
+import {nativeCLI,researchCall,parseReply} from '../runtime/runtime.mjs'
+import {chat} from '../runtime/orca-chat.mjs'
+import {isWindows,reservedName,resolveCommand,samePath,searchPath,systemEnv} from '../platform.mjs'
+import {isQuotaError,quotaResetAt} from '../runtime/quota.mjs'
 import {run as runGates,gateSummary} from './gates.mjs'
 export {gateSummary}
 const exec=promisify(execFile)

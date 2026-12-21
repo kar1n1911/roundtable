@@ -1,6 +1,6 @@
 import {seats,roles,roleNames,modelPattern,localPort} from './profiles.mjs'
-import {validateEffort} from './effort.mjs'
-import {USER} from './identity.mjs'
+import {validateEffort} from '../runtime/effort.mjs'
+import {USER} from '../identity.mjs'
 const labels=['研究员','分析员','审稿人']
 const jobs=['researcher','analyst','reviewer']
 function preset(name,prefix,...providers){

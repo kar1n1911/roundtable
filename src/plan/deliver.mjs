@@ -1,7 +1,7 @@
 import {execFile} from 'node:child_process'
 import {join} from 'node:path'
 import {promisify} from 'node:util'
-import {resolveCommand,searchPath,withEnv} from './platform.mjs'
+import {resolveCommand,searchPath,withEnv} from '../platform.mjs'
 
 const execute=promisify(execFile)
 const firstLine=(text,limit)=>Array.from(text.split(/[\r\n]/,1)[0]).slice(0,limit).join('')

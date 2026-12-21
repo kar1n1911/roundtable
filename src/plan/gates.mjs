@@ -4,7 +4,7 @@ import {join,resolve} from 'node:path'
 import {availableParallelism,loadavg} from 'node:os'
 import {setTimeout as delay} from 'node:timers/promises'
 import {promisify,stripVTControlCharacters} from 'node:util'
-import {findExecutable,isWindows,reservedName,resolveCommand,searchPath,systemEnv,withEnv} from './platform.mjs'
+import {findExecutable,isWindows,reservedName,resolveCommand,searchPath,systemEnv,withEnv} from '../platform.mjs'
 
 const exec=promisify(execFile)
 const allowed=new Set(['node','npm','npx','python','python3','pytest','docker'])

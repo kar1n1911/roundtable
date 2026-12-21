@@ -8,13 +8,13 @@ import {join} from 'node:path'
 import {setImmediate as tick,setTimeout as delay} from 'node:timers/promises'
 import {removeTree} from './fixtures.mjs'
 import {resolveCommand,searchPath,withEnv} from '../src/platform.mjs'
-import {planner} from '../src/plans.mjs'
-import {normalize,partialDelivery} from '../src/build.mjs'
+import {planner} from '../src/plan/plans.mjs'
+import {normalize,partialDelivery} from '../src/plan/build.mjs'
 import {act} from '../src/core.mjs'
 import {USER} from '../src/identity.mjs'
-import {deliverBranch} from '../src/deliver.mjs'
-import {detect} from '../src/gates.mjs'
-import {createPlan,tick as schedule} from '../src/scheduler.mjs'
+import {deliverBranch} from '../src/plan/deliver.mjs'
+import {detect} from '../src/plan/gates.mjs'
+import {createPlan,tick as schedule} from '../src/plan/scheduler.mjs'
 
 const exec=promisify(execFile)
 const gate="import test from 'node:test'\ntest('gate',()=>{})\n"
@@ -343,9 +343,9 @@ describe('plan validation and execution',()=>{
 describe('planner lifecycle',async()=>{
  // Isolate the planner at its build boundary. No repository or model is needed.
  const modules={
-   './runtime.mjs':'export const inWorkspace=(_lead,_access,rules,data,call)=>call(rules,data)',
-   './effort.mjs':'export const forStage=p=>p',
-   './bus.mjs':'export const root="."',
+   '../runtime/runtime.mjs':'export const inWorkspace=(_lead,_access,rules,data,call)=>call(rules,data)',
+   '../runtime/effort.mjs':'export const forStage=p=>p',
+   '../bus.mjs':'export const root="."',
    'node:fs':'export const mkdirSync=()=>{},writeFileSync=()=>{},renameSync=()=>{},lstatSync=()=>({isDirectory:()=>true})',
    './build.mjs':`
      export const normalize=x=>x, commandFor=x=>x, digest=JSON.stringify, dispatch=null
@@ -360,7 +360,7 @@ describe('planner lifecycle',async()=>{
    `
  }
  const dataUrl=code=>'data:text/javascript;base64,'+Buffer.from(code).toString('base64')
- const source=readFileSync(new URL('../src/plans.mjs',import.meta.url),'utf8').replace(
+ const source=readFileSync(new URL('../src/plan/plans.mjs',import.meta.url),'utf8').replace(
    /from\s+(['"])([^'"]+)\1/g,
    (all,quote,name)=>Object.hasOwn(modules,name)?`from ${quote}${dataUrl(modules[name])}${quote}`:all
  )
@@ -765,7 +765,7 @@ describe('plan decisions',()=>{
 
  test('plan-decide requires workspace write access',async t=>{
    workspace(t)
-   const {manager}=await import('../src/team.mjs')
+   const {manager}=await import('../src/team/team.mjs')
    const storage=new Map([['project/'+room,{path:process.cwd()}]])
    const team=manager({storage},()=>({events:[],tasks:[],cursor:0}))
    try{

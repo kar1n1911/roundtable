@@ -2,7 +2,7 @@ import {execFile} from 'node:child_process'
 import {lstat,readdir,readFile,unlink} from 'node:fs/promises'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
-import {resolveCommand,searchPath,withEnv,sameFile} from './platform.mjs'
+import {resolveCommand,searchPath,withEnv,sameFile} from '../platform.mjs'
 import {quotaResetAt} from './quota.mjs'
 
 const prompt='Reply with just: ok'

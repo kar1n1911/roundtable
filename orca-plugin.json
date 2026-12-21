@@ -15,14 +15,14 @@
   },
   "execution": "trusted-worker",
   "pluginApi": 1,
-  "main": "src/worker.mjs",
+  "main": "src/orca/worker.mjs",
   "contributes": {
     "panels": [
       {
         "id": "roundtable",
         "title": "Roundtable",
         "icon": "layers",
-        "entry": "src/panel.tsx",
+        "entry": "src/orca/panel.tsx",
         "ui": "components"
       }
     ],
@@ -43,7 +43,7 @@
         "extensions": [
           ".roundtable"
         ],
-        "entry": "src/studio.ts",
+        "entry": "src/orca/studio.ts",
         "frame": "isolated"
       }
     ],

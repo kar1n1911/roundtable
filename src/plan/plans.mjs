@@ -1,11 +1,11 @@
-import {inWorkspace} from './runtime.mjs'
-import {forStage} from './effort.mjs'
+import {inWorkspace} from '../runtime/runtime.mjs'
+import {forStage} from '../runtime/effort.mjs'
 import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {execFile} from 'node:child_process'
 import {mkdirSync,writeFileSync,renameSync,lstatSync} from 'node:fs'
 import {build,normalize,commandFor,digest,snapshot,dispatch,partialDelivery} from './build.mjs'
-import {root} from './bus.mjs'
+import {root} from '../bus.mjs'
 const key=room=>'plan/'+room
 const active=x=>x?.status==='running'||x?.status==='planning'
 function clearQuota(x){
@@ -51,7 +51,7 @@ async function checkInputs(repo,tasks,signal){
    if(check.length)perTask.push([t.id,check])
  }
  if(!need.size)return []
- const {resolveCommand}=await import('./platform.mjs')
+ const {resolveCommand}=await import('../platform.mjs')
  const list=[...need],exists=new Map()
  let idx=0
  await Promise.all(Array.from({length:Math.min(8,list.length)},async()=>{
@@ -77,7 +77,7 @@ const clipBytes=(text,max=64*1024)=>{
  return text.slice(0,lo).replace(/[\uD800-\uDBFF]$/,'')
 }
 async function probeUsage(member,options){
- const {readUsage}=await import('./usage.mjs')
+ const {readUsage}=await import('../runtime/usage.mjs')
  return readUsage(member,options)
 }
 const isTest=file=>/(^|\/)(tests?\/|__tests__\/|verify-|test_)|[._](test|spec)\./i.test(file)
@@ -208,7 +208,7 @@ export function planner(storage,options={}){
    if(!['plan-draft','plan-generate'].includes(action))throw Error('无效计划操作')
    if(people.length<2)throw Error('执行与复核需要至少两位已启用的成员')
    const generate=action==='plan-generate'
-   const repo=input.repo||(await import('./projects.mjs')).projectFor(storage,room)?.path
+   const repo=input.repo||(await import('../projects.mjs')).projectFor(storage,room)?.path
    if(!repo)throw Error('请先打开房间项目')
    const {files=[],...source}=await snapshot(repo,generate)
    const gates=input.test===undefined

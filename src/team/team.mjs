@@ -1,17 +1,17 @@
 import {normalize,available,schedulable} from './members.mjs'
-import {normalizeWorkflow,workflowQuestion} from './workflows.mjs'
-import {permissions} from './permissions.mjs'
+import {normalizeWorkflow,workflowQuestion} from '../research/workflows.mjs'
+import {permissions} from '../runtime/permissions.mjs'
 import {parseTeam,preview,validName} from './templates.mjs'
-import {forStage,frozenEffort} from './effort.mjs'
-import {planner} from './plans.mjs'
-import {research,view,researchDraft} from './research.mjs'
-import {resolveContinuation} from './continuation.mjs'
-import {publishResearch,reports} from './core.mjs'
+import {forStage,frozenEffort} from '../runtime/effort.mjs'
+import {planner} from '../plan/plans.mjs'
+import {research,view,researchDraft} from '../research/research.mjs'
+import {resolveContinuation} from '../research/continuation.mjs'
+import {publishResearch,reports} from '../core.mjs'
 import {seats,roles,modelPattern,localPort} from './profiles.mjs'
-import {execute,selectModel,inWorkspace} from './runtime.mjs'
-import {USER} from './identity.mjs'
+import {execute,selectModel,inWorkspace} from '../runtime/runtime.mjs'
+import {USER} from '../identity.mjs'
 import {basename} from 'node:path'
-import {isQuotaError,quotaResetAt} from './quota.mjs'
+import {isQuotaError,quotaResetAt} from '../runtime/quota.mjs'
 
 const clock=at=>new Date(at).toTimeString().slice(0,5)
 // Quota lookup can launch a CLI. Do not hold the manager queue while it runs.
@@ -23,7 +23,7 @@ async function recovery(error,signal){
    return {until:at>now&&Number.isFinite(new Date(at).getTime())?at:now+3600000}
  }
  if(error?.code==='TIMEOUT')return {retries:1}
- const {isTransient}=await import('./build.mjs')
+ const {isTransient}=await import('../plan/build.mjs')
  if(isTransient(error,signal))return {retries:2}
 }
 

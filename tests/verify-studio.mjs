@@ -9,8 +9,8 @@ import {promisify} from 'node:util'
 import {act} from '../src/core.mjs'
 import {USER} from '../src/identity.mjs'
 import {resolveCommand,searchPath,withEnv} from '../src/platform.mjs'
-import {diffNotices,noticeRefresher} from '../src/notify.mjs'
-import {snapshot as projectSnapshot} from '../src/build.mjs'
+import {diffNotices,noticeRefresher} from '../src/team/notify.mjs'
+import {snapshot as projectSnapshot} from '../src/plan/build.mjs'
 import {projects,projectFor,registerProject} from '../src/projects.mjs'
 import {
  ENTRY_REL_PATH,
@@ -19,7 +19,7 @@ import {
  projectRoomId,
  summarizePending,
  updateStatusBar
-} from '../src/studio-open.mjs'
+} from '../src/orca/studio-open.mjs'
 
 const execFileAsync=promisify(execFile)
 const rootDir=fileURLToPath(new URL('..',import.meta.url))

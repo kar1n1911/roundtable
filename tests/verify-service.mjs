@@ -154,7 +154,7 @@ describe('后台服务端到端',{concurrency:false},()=>{
  test('独占服务、面板退出后 CLI 唤醒、重启记忆、长回复及按房间清除',async()=>{
    await Promise.all([b.start(),b.start()])
    await assert.rejects(runNode([bgFile,'serve'],process.env,15000),e=>e.stderr?.toString().includes('已有调度进程'))
-   worker=await import('../src/worker.mjs')
+   worker=await import('../src/orca/worker.mjs')
    const {room:panel}=await activate()
    try{
      await panel({room:'one',op:'read',member:'claude',action:'start',effort:'auto'})

@@ -1,23 +1,23 @@
-import {normalize} from './members.mjs'
-import {workflowStore} from './workflows.mjs'
-import {materialReader} from './materials.mjs'
+import {normalize} from '../team/members.mjs'
+import {workflowStore} from '../research/workflows.mjs'
+import {materialReader} from '../research/materials.mjs'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {fileURLToPath} from 'node:url'
 import {basename,dirname} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
-import {teamFile} from './team-files.mjs'
-import {parseTeam} from './templates.mjs'
-import {signin} from './signin.mjs'
-import {catalog} from './catalog.mjs'
-import {act,reports,messagePage,previewBoard} from './core.mjs'
-import {view} from './research.mjs'
-import {noticeRefresher} from './notify.mjs'
-import {bus} from './bus.mjs'
-import {nodePath,servicePath} from './paths.mjs'
-import {projects,projectFor} from './projects.mjs'
-import {USER} from './identity.mjs'
-import {nodeCandidates,orcaCommand} from './platform.mjs'
+import {teamFile} from '../team/team-files.mjs'
+import {parseTeam} from '../team/templates.mjs'
+import {signin} from '../runtime/signin.mjs'
+import {catalog} from '../runtime/catalog.mjs'
+import {act,reports,messagePage,previewBoard} from '../core.mjs'
+import {view} from '../research/research.mjs'
+import {noticeRefresher} from '../team/notify.mjs'
+import {bus} from '../bus.mjs'
+import {nodePath,servicePath} from '../paths.mjs'
+import {projects,projectFor} from '../projects.mjs'
+import {USER} from '../identity.mjs'
+import {nodeCandidates,orcaCommand} from '../platform.mjs'
 import {listStudioRooms,openFallbackStudio,openStudio,summarizePending} from './studio-open.mjs'
 let client,auth,stopStatus=()=>{}
 /**
@@ -26,7 +26,7 @@ let client,auth,stopStatus=()=>{}
  * Anything else is a checkout loaded with `orca plugin dev load`, which is local.roundtable.
  */
 export function pluginKey(url=import.meta.url){
- const version=dirname(dirname(fileURLToPath(url))),key=dirname(version)
+ const version=dirname(dirname(dirname(fileURLToPath(url)))),key=dirname(version)
  return basename(dirname(key))==='plugins'?basename(key):'local.roundtable'
 }
 export default async function activate(orca){

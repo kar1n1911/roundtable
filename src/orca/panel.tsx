@@ -1,8 +1,8 @@
 // The sidebar only observes the room the main page shows. Every action, from discussion and
-// research to permissions, plans and members, lives on the main page (src/studio.ts).
+// research to permissions, plans and members, lives on the main page (src/orca/studio.ts).
 import {atom,Badge,Box,Button,Heading,plugin,read,Row,set,Stack,Text,type PanelContext} from 'orca'
 import type {Room} from './protocol'
-import {USER} from './identity.mjs'
+import {USER} from '../identity.mjs'
 
 const name=atom('project','main',{persist:'plugin'}),data=atom<Room|null>(null),err=atom(''),busy=atom(false)
 // Templates saved before 1.3 lived in panel-only state. Move them to the plugin's storage,

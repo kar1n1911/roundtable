@@ -1,5 +1,5 @@
 import {connection} from './oauth.mjs'
-import {openUrl} from './platform.mjs'
+import {openUrl} from '../platform.mjs'
 
 export const openBrowser=openUrl
 

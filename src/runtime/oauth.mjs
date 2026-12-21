@@ -5,7 +5,7 @@ import {join} from 'node:path'
 import {createServer} from 'node:http'
 import {once} from 'node:events'
 import {setTimeout as delay} from 'node:timers/promises'
-import {dataDir} from './data-dir.mjs'
+import {dataDir} from '../data-dir.mjs'
 
 const issuer='https://auth.openai.com',resource='https://api.openai.com/v1'
 const quotaCodes=new Set([

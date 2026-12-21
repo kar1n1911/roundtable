@@ -5,8 +5,8 @@ import {readFile} from 'node:fs/promises'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {connection} from './oauth.mjs'
-import {localPort,modelPattern} from './profiles.mjs'
-import {resolveCommand,searchPath,withEnv} from './platform.mjs'
+import {localPort,modelPattern} from '../team/profiles.mjs'
+import {resolveCommand,searchPath,withEnv} from '../platform.mjs'
 
 async function quotaDiagnostic(response){
  const retry=response.headers?.get?.('Retry-After')

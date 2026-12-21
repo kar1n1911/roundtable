@@ -236,7 +236,7 @@ ChatGPT OAuth 使用 Responses 的 reasoning.effort，Codex 传 model_reasoning_
 
 ## 验证范围
 
-在干净副本中运行 `node --test` 会执行 `tests/verify.test.mjs`，并行运行全部 `tests/verify-*.mjs` 离线验证脚本，每个脚本使用独立的临时 HOME。新增测试优先写入对应模块的现有脚本。src/worker.test.ts 在纯 Node 下跳过，在 `orca plugin test` 下照常运行。这也是计划执行默认的测试关。
+在干净副本中运行 `node --test` 会执行 `tests/verify.test.mjs`，并行运行全部 `tests/verify-*.mjs` 离线验证脚本，每个脚本使用独立的临时 HOME。新增测试优先写入对应模块的现有脚本。`src/orca/worker.test.ts` 在纯 Node 下跳过，在 `orca plugin test` 下照常运行。这也是计划执行默认的测试关。
 
 `node tests/verify-mcp.mjs` 用临时 Orca 数据目录检查公开版 MCP 启动器、HOME 回退、工具列表，以及缺失或过期安装时的报错。布局回归需 Playwright 和 Chrome。运行 `node tests/studio-layout.cjs` 检查长报告滚动、侧栏高度及离线按钮间距，以及主页面上的编辑审批、任务操作、权限切换、计划流程和成员管理。CI 的 studio 任务在 Ubuntu 上用 Playwright 和系统 Chrome 运行同一测试。机器繁忙时可用 `TIMEOUT=<毫秒>` 放宽等待。
 
@@ -248,4 +248,4 @@ ChatGPT OAuth 使用 Responses 的 reasoning.effort，Codex 传 model_reasoning_
 
 ## 许可证
 
-Roundtable 使用 [MIT 许可证](LICENSE)。内置数学公式渲染库 Temml 保留其[原始 MIT 许可证](src/vendor/temml.LICENSE)。
+Roundtable 使用 [MIT 许可证](LICENSE)。内置数学公式渲染库 Temml 保留其[原始 MIT 许可证](src/orca/vendor/temml.LICENSE)。

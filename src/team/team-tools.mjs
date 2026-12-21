@@ -1,9 +1,9 @@
 import {setTimeout as delay} from 'node:timers/promises'
 import {basename} from 'node:path'
 import {normalize,available} from './members.mjs'
-import {bus} from './bus.mjs'
-import {act,reports} from './core.mjs'
-import {view} from './research.mjs'
+import {bus} from '../bus.mjs'
+import {act,reports} from '../core.mjs'
+import {view} from '../research/research.mjs'
 
 const room={type:'string',minLength:1,maxLength:48}
 const question={

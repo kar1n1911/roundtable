@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import {mkdirSync,mkdtempSync,readdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {dirname,join} from 'node:path'
-import { analyze } from '../src/impact.mjs'
-import {detect,run} from '../src/gates.mjs'
+import { analyze } from '../src/plan/impact.mjs'
+import {detect,run} from '../src/plan/gates.mjs'
 import {removeTree} from './fixtures.mjs'
 
 function fixture(t){
@@ -314,12 +314,12 @@ function expectReaders(targets, expected) {
 
 test('实际仓库召回计划读取方和部分交付测试', () => {
   const planReaders = readdirSync(import.meta.dirname).filter(file =>
-    /^verify-.*\.mjs$/.test(file) && readFileSync(join(import.meta.dirname, file), 'utf8').includes('src/plans.mjs')
+    /^verify-.*\.mjs$/.test(file) && readFileSync(join(import.meta.dirname, file), 'utf8').includes('src/plan/plans.mjs')
   ).map(file => 'tests/' + file)
-  expectReaders(['src/plans.mjs'], [...planReaders, 'src/team.mjs', 'tests/verify-plan.mjs'])
+  expectReaders(['src/plan/plans.mjs'], [...planReaders, 'src/team/team.mjs', 'tests/verify-plan.mjs'])
 })
 
 test('实际仓库召回构建、调度和服务测试', () => {
   // Native plans, collaboration and seven-member teams now share the build suite.
-  expectReaders(['src/build.mjs', 'src/scheduler.mjs'], ['tests/verify-build.mjs', 'tests/verify-service.mjs'])
+  expectReaders(['src/plan/build.mjs', 'src/plan/scheduler.mjs'], ['tests/verify-build.mjs', 'tests/verify-service.mjs'])
 })

@@ -1,5 +1,5 @@
-import {connection} from '../src/oauth.mjs'
-import {openBrowser} from '../src/signin.mjs'
+import {connection} from '../src/runtime/oauth.mjs'
+import {openBrowser} from '../src/runtime/signin.mjs'
 const client=connection()
 try{
  const op=process.argv[2]

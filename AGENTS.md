@@ -32,24 +32,25 @@
 
 ## 代码入口
 
-| 范围 | 主要文件 |
-|---|---|
-| 主页面、报告与公式渲染 | `main.roundtable`、`src/studio.ts`、`src/studio-open.mjs`、`src/vendor/temml.js` |
-| 主页面成员页 | `src/studio-members.ts`、`src/templates.mjs` |
-| 观测侧栏与请求 | `src/panel.tsx`、`src/protocol.ts`、`src/worker.mjs` |
-| 本机后台、调度与数据 | `background.mjs`、`src/bus.mjs`、`src/team.mjs`、`src/core.mjs` |
-| 运行时与权限 | `src/runtime.mjs`、`src/cli-permissions.mjs`、`src/permissions.mjs`、`src/agy.mjs` |
-| 研究、续研、工作流、材料与预算 | `src/research.mjs`、`src/continuation.mjs`、`src/workflows.mjs`、`src/materials.mjs`、`src/research-budget.mjs` |
-| 计划、执行与协作 | `src/plans.mjs`、`src/build.mjs`、`src/collaboration.mjs` |
-| MCP 团队工具 | `mcp.mjs`、`src/team-tools.mjs`、`src/mcp-portable.json` |
-| 系统差异与 Word 解析 | `src/platform.mjs`、`src/docx.mjs`、`tests/fixtures.mjs` |
+| 位置 | 范围 | 主要文件 |
+|---|---|---|
+| 根目录 | 插件清单、本机后台、MCP 入口与主页面 | `orca-plugin.json`、`background.mjs`、`mcp.mjs`、`main.roundtable`、`configure.mjs` |
+| `src/`（顶层） | 多个子系统共用的基础：总线、数据、路径、系统差异、身份与项目 | `src/bus.mjs`、`src/core.mjs`、`src/data-dir.mjs`、`src/paths.mjs`、`src/platform.mjs`、`src/identity.mjs`、`src/projects.mjs`、`src/project-read.mjs`、`src/mcp-portable.json` |
+| `src/orca/` | Orca 宿主入口与界面：Worker、请求协议、观测侧栏、主页面、成员页与公式渲染 | `src/orca/worker.mjs`、`src/orca/protocol.ts`、`src/orca/panel.tsx`、`src/orca/studio.ts`、`src/orca/studio-members.ts`、`src/orca/studio-open.mjs`、`src/orca/vendor/temml.js` |
+| `src/plan/` | 计划执行：计划、构建、调度、门禁、交付、影响分析与协作 | `src/plan/plans.mjs`、`src/plan/build.mjs`、`src/plan/scheduler.mjs`、`src/plan/gates.mjs`、`src/plan/deliver.mjs`、`src/plan/impact.mjs`、`src/plan/collaboration.mjs` |
+| `src/research/` | 研究、续研、工作流、材料、预算与 Word 解析 | `src/research/research.mjs`、`src/research/continuation.mjs`、`src/research/workflows.mjs`、`src/research/materials.mjs`、`src/research/research-budget.mjs`、`src/research/docx.mjs` |
+| `src/team/` | 房间与成员：房间管理、成员、MCP 团队工具、团队文件、预设、通知与角色 | `src/team/team.mjs`、`src/team/members.mjs`、`src/team/team-tools.mjs`、`src/team/team-files.mjs`、`src/team/templates.mjs`、`src/team/notify.mjs`、`src/team/profiles.mjs` |
+| `src/runtime/` | 模型调用：运行时、agy、OAuth 与登录、模型目录、Orca 会话、权限、思考等级、用量与额度 | `src/runtime/runtime.mjs`、`src/runtime/agy.mjs`、`src/runtime/oauth.mjs`、`src/runtime/signin.mjs`、`src/runtime/catalog.mjs`、`src/runtime/orca-chat.mjs`、`src/runtime/cli-permissions.mjs`、`src/runtime/permissions.mjs`、`src/runtime/effort.mjs`、`src/runtime/usage.mjs`、`src/runtime/quota.mjs` |
+| `tests/` | 验证脚本、布局测试与跨平台测试辅助 | `tests/verify.test.mjs`、`tests/studio-layout.cjs`、`tests/fixtures.mjs` |
+
+新模块放进对应子目录（`src/orca/`、`src/plan/`、`src/research/`、`src/team/`、`src/runtime/`），只有被多个子系统共用的基础模块放在 `src/` 顶层。移动模块时同步修正静态与动态 import、按 `import.meta.url` 解析的路径、`orca-plugin.json` 入口和测试中的 `src/` 路径。
 
 ## 验证
 
 - v1.2.0 起兼容 Linux 与 Windows。PATH、可执行文件查找、Orca CLI、浏览器、文件对话框和根目录判断都经 `src/platform.mjs`，不要再直接写 `/opt/homebrew`、用 `:` 拼接 PATH、调用 `/usr/bin/open` 或 osascript。子进程一律用 execFile 并设置 `windowsHide`，不要用 shell 或 cmd.exe 传递模型文本。测试中的模拟 CLI 用 `tests/fixtures.mjs` 的 `fakeCli`，Windows 会生成 npm 风格的 `.cmd` 包装。
 - v1.1.0 让市场版自带 MCP 团队工具，并把写死的英文用户名改为 `src/identity.mjs` 中的「用户」。`rooms.db` 首次打开时迁移旧记录（`PRAGMA user_version=1`），新代码不要再写入旧名。
 - v1.0.1 修复了长报告滚动导致左栏底部露白、离线文字与启动按钮挤在一起的问题。保持报告区独立滚动。隐藏提示条时，报告区和输入区仍应留在各自的网格行。状态文字、启动和刷新按钮应为独立控件，窄窗口允许换行。
-- 侧栏（`src/panel.tsx`）只观测主页面当前房间，不提供操作。讨论、研究、任务、计划、成员和权限都在主页面，成员页在 `src/studio-members.ts`。主页面切换房间时调用 `studio-focus`，侧栏据此跟随。团队模板存在插件共享存储的 `team-templates`，侧栏首次打开时迁移 1.3 之前的面板私有模板。主页面所有界面文字都用 textContent 写入。
+- 侧栏（`src/orca/panel.tsx`）只观测主页面当前房间，不提供操作。讨论、研究、任务、计划、成员和权限都在主页面，成员页在 `src/orca/studio-members.ts`。主页面切换房间时调用 `studio-focus`，侧栏据此跟随。团队模板存在插件共享存储的 `team-templates`，侧栏首次打开时迁移 1.3 之前的面板私有模板。主页面所有界面文字都用 textContent 写入。
 - 主页面布局改动后，用可加载 Playwright 的 Node.js 环境和 Chrome 运行 `node tests/studio-layout.cjs`。覆盖 6 种宽度、在线与离线、提示条显示与隐藏，共 24 种组合，并检查编辑审批、任务操作、权限确认、计划流程和成员管理。CI 的 studio 任务在 Ubuntu 上运行同一测试。机器繁忙时用 `TIMEOUT=<毫秒>` 放宽等待。测试使用模拟宿主，实际安装版还需核对版本与页面。
 - 跨平台改动运行 `node tests/verify-runtime.mjs`，并用 Docker 在 Linux 上跑全部脚本，例如 `docker run --rm -u node -v <干净副本>:/src:ro node:22.13.0-bookworm`，每个脚本使用独立的 HOME。Windows 依赖 GitHub Actions 的 `verify` 工作流，结果以 Actions 页面为准。
 - `node --test` 与 `orca plugin test` 会通过 `tests/verify.test.mjs` 并行运行 `tests/` 目录下全部 `verify-*.mjs` 验证脚本（各自使用独立临时 `HOME`），计划执行门禁同样依赖它。

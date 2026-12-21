@@ -1,8 +1,8 @@
 import {randomUUID} from 'node:crypto'
 import {join,dirname,basename,isAbsolute} from 'node:path'
 import {realpathSync,lstatSync,readFileSync,writeFileSync,renameSync,unlinkSync} from 'node:fs'
-import {locate,valid} from './project-read.mjs'
-import {isRoot,splitRoot} from './platform.mjs'
+import {locate,valid} from '../project-read.mjs'
+import {isRoot,splitRoot} from '../platform.mjs'
 
 export function permissions(){
  const modes=new Map(),pending=new Map()

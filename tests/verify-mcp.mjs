@@ -153,8 +153,8 @@ test('插件键区分分叉安装和本地检出',async t=>{
  const home=temporaryHome()
  t.after(home.restore)
  // Orca keys installs by repository owner, so a fork must not open this repository's key.
- const {pluginKey}=await import('../src/worker.mjs')
- const worker=(...dirs)=>pathToFileURL(join(tmpdir(),...dirs,'src','worker.mjs')).href
+ const {pluginKey}=await import('../src/orca/worker.mjs')
+ const worker=(...dirs)=>pathToFileURL(join(tmpdir(),...dirs,'src','orca','worker.mjs')).href
  assert.equal(pluginKey(worker('orca','plugins','someone.roundtable','f'.repeat(64))),'someone.roundtable')
  assert.equal(pluginKey(worker('checkout','roundtable')),'local.roundtable')
 })

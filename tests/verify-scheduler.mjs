@@ -8,9 +8,9 @@ import {tmpdir} from 'node:os'
 import {setTimeout as delay} from 'node:timers/promises'
 import {removeTree} from './fixtures.mjs'
 import {resolveCommand,searchPath,withEnv} from '../src/platform.mjs'
-import {planner} from '../src/plans.mjs'
-import {dispatch,gateSummary} from '../src/build.mjs'
-import {createPlan,simulate,report,tick,forecast,MIN,companyOf,costIn} from '../src/scheduler.mjs'
+import {planner} from '../src/plan/plans.mjs'
+import {dispatch,gateSummary} from '../src/plan/build.mjs'
+import {createPlan,simulate,report,tick,forecast,MIN,companyOf,costIn} from '../src/plan/scheduler.mjs'
 
 // Each case replays a step the designer did by hand in earlier plan rounds and checks the scheduler now does it.
 const team=(codexLeft=100,reset=null)=>[
