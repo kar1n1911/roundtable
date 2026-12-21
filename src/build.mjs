@@ -357,7 +357,7 @@ async function waitWithSignal(fn,ms,signal){
   }
 }
 const transientRe=/\b429\b|RESOURCE_EXHAUSTED|rate[\s_-]*limit|限流|额度|ECONNRESET|ETIMEDOUT|socket hang up|响应流中断/i
-function isTransient(e,signal){
+export function isTransient(e,signal){
   if(!e||signal?.aborted||e.protocol||e.transient===false||e.name==='AbortError')return false
   if(isQuotaError(e))return true
   return transientRe.test([e.message??e,e.code,e.cause?.message,e.cause?.code].filter(Boolean).join(' '))

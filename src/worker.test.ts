@@ -15,6 +15,32 @@ test('worker reads board',async()=>{
  assert.equal(result.room,'test')
  await w.deactivate()
 })
+test('worker notifies once when a running plan is delivered',async()=>{
+ const {noticeRefresher}=await import('./notify.mjs')
+ const {listStudioRooms}=await import('./studio-open.mjs')
+ const plan={version:3,status:'running',spec:{plan:{goal:'交付目标'}}}
+ const db=new Map([['plan/main',plan]])
+ const calls:any[]=[]
+ // Use the mounted host and private storage without changing a real plan.
+ const w=await mountWorker({default:async(orca:any)=>{
+   const host={call(method:string,params:any){
+     calls.push({method,params})
+     return orca.host.call(method,params)
+   }}
+   const refresh=noticeRefresher({host,storage:orca.storage},db,listStudioRooms,()=>false)
+   await refresh()
+   assert.equal(calls.length,0)
+   plan.status='done'
+   await refresh()
+   await refresh()
+ }},{host:mockHost()})
+ try{
+   assert.equal(calls.length,1)
+   assert.equal(calls[0].method,'notifications.show')
+   assert.equal(calls[0].params.title,'圆桌：计划 v3 已交付')
+   assert.equal(calls[0].params.body,'交付目标')
+ }finally{await w.deactivate()}
+})
 test('worker resolves no-project mode offline and rejects a different plan path',async()=>{
  const w=await mountWorker(main,{host:mockHost()})
  try{

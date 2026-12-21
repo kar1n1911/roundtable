@@ -11,6 +11,7 @@ import {signin} from './signin.mjs'
 import {catalog} from './catalog.mjs'
 import {act,reports,messagePage,previewBoard} from './core.mjs'
 import {view} from './research.mjs'
+import {noticeRefresher} from './notify.mjs'
 import {bus} from './bus.mjs'
 import {nodePath,servicePath} from './paths.mjs'
 import {projects,projectFor} from './projects.mjs'
@@ -161,8 +162,12 @@ export default async function activate(orca){
    return JSON.parse(JSON.stringify({...board,project,oauth:auth.request('status'),former:former(),plan:client.get('plan/'+input.room),study,online:false,peers:(client.get('members-v3')??[]).filter(p=>p.room===input.room)}))
  })
  let stopped=false,statusBusy=false
+ const refreshNotices=noticeRefresher(orca,currentClient,listStudioRooms,()=>stopped)
  const refreshStatus=async()=>{
-   if(stopped||statusBusy)return
+   if(stopped)return
+   // A slow host notification must not delay startup or the status bar.
+   void refreshNotices().catch(()=>{})
+   if(statusBusy)return
    statusBusy=true
    try{
      const summary=await summarizePending({
