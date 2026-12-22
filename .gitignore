@@ -11,3 +11,4 @@ dist/
 *.pem
 *.key
 .orca-roundtable/
+/src/paths.local.json

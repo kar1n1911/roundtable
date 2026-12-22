@@ -1,22 +1,8 @@
 import {DatabaseSync} from 'node:sqlite'
 import {mkdirSync} from 'node:fs'
 import {join} from 'node:path'
-import {LEGACY_USER,USER} from './identity.mjs'
+import {USER} from './identity.mjs'
 import {dataDir} from './data-dir.mjs'
-
-// Version 1 renames the pre-1.1 user identity. Members could never use that name.
-function migrate(db){
-  if(db.prepare('PRAGMA user_version').get().user_version>=1)return
-  db.exec('BEGIN IMMEDIATE')
-  try{
-    if(db.prepare('PRAGMA user_version').get().user_version<1){
-      db.prepare('UPDATE events SET who=? WHERE who=?').run(USER,LEGACY_USER)
-      db.prepare('UPDATE tasks SET owner=? WHERE owner=?').run(USER,LEGACY_USER)
-      db.exec('PRAGMA user_version=1')
-    }
-    db.exec('COMMIT')
-  }catch(e){db.exec('ROLLBACK');throw e}
-}
 
 export function act({room,who,op='read',body='',id=0,after=0},dir=dataDir()) {
   for(const name of [room,who]) if(typeof name!=='string'|| !/^[\p{L}\p{N}_-]{1,48}$/u.test(name)) throw Error('名称限 1–48 个字母、数字、汉字、下划线或连字符')
@@ -32,7 +18,6 @@ export function act({room,who,op='read',body='',id=0,after=0},dir=dataDir()) {
       CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY,room TEXT,who TEXT,op TEXT,body TEXT,task INTEGER,at TEXT DEFAULT CURRENT_TIMESTAMP);
       CREATE INDEX IF NOT EXISTS byroom ON events(room,seq);
       CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY,room TEXT,title TEXT,state TEXT,owner TEXT,result TEXT);`)
-    migrate(db)
     db.exec(`BEGIN ${op==='read'?'':'IMMEDIATE'}`)
     const run=(s,...a)=>db.prepare(s).run(...a)
     if(op!=='read'){
