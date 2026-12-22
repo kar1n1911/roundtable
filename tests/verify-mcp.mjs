@@ -1,7 +1,7 @@
 import test,{after,before,describe} from 'node:test'
 import assert from 'node:assert/strict'
 import {execFile} from 'node:child_process'
-import {existsSync,mkdtempSync,mkdirSync,readFileSync,symlinkSync,writeFileSync} from 'node:fs'
+import {copyFileSync,existsSync,mkdtempSync,mkdirSync,readFileSync,symlinkSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {basename,delimiter,join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
@@ -147,6 +147,22 @@ test('跨平台 MCP 清单和内置工作室入口',()=>{
  // only scatter empty .roundtable files through projects.
  assert.equal(manifest.contributes.newFiles,undefined)
  assert.ok(existsSync(join(here,'main.roundtable')))
+})
+
+test('本机路径只写入被忽略的文件，公开版为空',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'rt-configure-'))
+ t.after(()=>removeTree(dir))
+ mkdirSync(join(dir,'src'))
+ for(const f of ['configure.mjs','orca-plugin.json','src/paths.mjs'])copyFileSync(join(here,f),join(dir,f))
+ const source=readFileSync(join(dir,'src/paths.mjs'),'utf8'),url=pathToFileURL(join(dir,'src/paths.mjs')).href
+ const published=await import(url+'?published')
+ assert.deepEqual([published.nodePath,published.servicePath],['',''])
+ await execFileAsync(process.execPath,[join(dir,'configure.mjs')],{windowsHide:true})
+ const local=await import(url+'?configured')
+ assert.equal(local.nodePath,process.execPath)
+ assert.equal(basename(local.servicePath),'background.mjs')
+ assert.equal(readFileSync(join(dir,'src/paths.mjs'),'utf8'),source)
+ assert.ok(readFileSync(join(here,'.gitignore'),'utf8').split(/\r?\n/).includes('/src/paths.local.json'))
 })
 
 test('插件键区分分叉安装和本地检出',async t=>{

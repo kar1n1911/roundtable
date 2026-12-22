@@ -147,7 +147,7 @@ git clone https://github.com/kar1n1911/roundtable.git
 cd roundtable
 ```
 
-仓库内的配置不含个人机器路径。运行下方的 `node configure.mjs` 后，`src/paths.mjs` 和 `orca-plugin.json` 会包含本机绝对路径，请勿将这些路径提交到 Git。
+仓库内的配置不含个人机器路径。运行下方的 `node configure.mjs` 后，本机绝对路径会写入 `src/paths.local.json`（已被 Git 忽略）和 `orca-plugin.json`。请勿将 `orca-plugin.json` 中的本机路径提交到 Git。
 
 保留一个固定的源码目录。在此目录使用 Node 22.13+（开发测试 26.15）和 Orca 1.4.313。必须让本机账户能连接 Orca 并监听回环地址。以下测试不会调用真实模型。
 

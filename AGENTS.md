@@ -6,7 +6,7 @@
 
 - 在 Orca 会话中运行 `"$ORCA_CLI_COMMAND" plugin list --json`，核对插件标识、版本、状态和来源。下文用 `orca` 代指本次会话的 CLI。
 - 市场或 GitHub 安装版为 `kar1n1911.roundtable`。它使用安装目录中的代码，修改本仓库不会自动生效。已授权更新时用 `orca plugin update kar1n1911.roundtable --json`，核对返回的版本与提交。
-- 开发版为 `local.roundtable`。从源码根目录运行 `node configure.mjs` 配置本机 Node、后台及 MCP 路径，再运行 `orca plugin types . --json` 生成类型。开发版用 `orca plugin dev load . --json` 加载。移动目录或更换 Node 后重新配置。公开版清单使用 `src/mcp-portable.json` 中的 `node -e` 启动器，按 `ORCA_USER_DATA_PATH`（缺省为各系统的 Orca 用户数据目录）下 `plugins/kar1n1911.roundtable/current` 找到已安装的 `mcp.mjs`。启动脚本不能含 `${`，Claude Code 会展开它。开发版由 configure 写入绝对路径，本机 clean 过滤器提交时换回可移植启动器。修改插件标识或启动器后运行 `node tests/verify-mcp.mjs`。
+- 开发版为 `local.roundtable`。从源码根目录运行 `node configure.mjs` 配置本机 Node、后台及 MCP 路径，再运行 `orca plugin types . --json` 生成类型。开发版用 `orca plugin dev load . --json` 加载。移动目录或更换 Node 后重新配置。公开版清单使用 `src/mcp-portable.json` 中的 `node -e` 启动器，按 `ORCA_USER_DATA_PATH`（缺省为各系统的 Orca 用户数据目录）下 `plugins/kar1n1911.roundtable/current` 找到已安装的 `mcp.mjs`。启动脚本不能含 `${`，Claude Code 会展开它。configure 把本机 Node 与后台路径写入被 Git 忽略的 `src/paths.local.json`，由 `src/paths.mjs` 读取，市场版没有这个文件。清单中的 MCP 入口仍由 configure 写成绝对路径，本机 clean 过滤器提交时换回可移植启动器。修改插件标识或启动器后运行 `node tests/verify-mcp.mjs`。
 - 两个版本共用 `~/.orca-roundtable` 中的调度器、房间、研究记录和登录信息。避免同时启用两份插件。切换前检查所有房间的席位、研究、计划、队列及待审批编辑，确认没有在途工作后再停止旧后台。切换后核对插件状态、后台连接与只读权限。原先在线的后台应恢复在线，避免触发额外模型调用。
 
 ## 产品与运行边界
@@ -48,7 +48,7 @@
 ## 验证
 
 - v1.2.0 起兼容 Linux 与 Windows。PATH、可执行文件查找、Orca CLI、浏览器、文件对话框和根目录判断都经 `src/platform.mjs`，不要再直接写 `/opt/homebrew`、用 `:` 拼接 PATH、调用 `/usr/bin/open` 或 osascript。子进程一律用 execFile 并设置 `windowsHide`，不要用 shell 或 cmd.exe 传递模型文本。测试中的模拟 CLI 用 `tests/fixtures.mjs` 的 `fakeCli`，Windows 会生成 npm 风格的 `.cmd` 包装。
-- v1.1.0 让市场版自带 MCP 团队工具，并把写死的英文用户名改为 `src/identity.mjs` 中的「用户」。`rooms.db` 首次打开时迁移旧记录（`PRAGMA user_version=1`），新代码不要再写入旧名。
+- v1.1.0 让市场版自带 MCP 团队工具，并把写死的英文用户名改为 `src/identity.mjs` 中的「用户」。1.1.0 至 1.5.0 会在首次打开 `rooms.db` 时迁移旧署名（`PRAGMA user_version=1`），之后的版本已删除这段迁移，代码中不要写入任何真实姓名。
 - v1.0.1 修复了长报告滚动导致左栏底部露白、离线文字与启动按钮挤在一起的问题。保持报告区独立滚动。隐藏提示条时，报告区和输入区仍应留在各自的网格行。状态文字、启动和刷新按钮应为独立控件，窄窗口允许换行。
 - 侧栏（`src/orca/panel.tsx`）只观测主页面当前房间，不提供操作。讨论、研究、任务、计划、成员和权限都在主页面，成员页在 `src/orca/studio-members.ts`。主页面切换房间时调用 `studio-focus`，侧栏据此跟随。团队模板存在插件共享存储的 `team-templates`，侧栏首次打开时迁移 1.3 之前的面板私有模板。主页面所有界面文字都用 textContent 写入。
 - 主页面布局改动后，用可加载 Playwright 的 Node.js 环境和 Chrome 运行 `node tests/studio-layout.cjs`。覆盖 6 种宽度、在线与离线、提示条显示与隐藏，共 24 种组合，并检查编辑审批、任务操作、权限确认、计划流程和成员管理。CI 的 studio 任务在 Ubuntu 上运行同一测试。机器繁忙时用 `TIMEOUT=<毫秒>` 放宽等待。测试使用模拟宿主，实际安装版还需核对版本与页面。
@@ -61,6 +61,6 @@
 
 ## 提交与发布
 
-- 不提交凭据、数据库、私有讨论记录或本机绝对路径。配置后用 `git diff --cached`、`git show :src/paths.mjs` 和 `git show :orca-plugin.json` 核对暂存内容。本机 Git 过滤器不会随克隆传播。
+- 不提交凭据、数据库、私有讨论记录或本机绝对路径。配置后用 `git diff --cached` 和 `git show :orca-plugin.json` 核对暂存内容。本机 Git 过滤器不会随克隆传播。CI 的 studio 任务会检查已提交文件中的用户目录路径，但它在推送之后才运行，不能代替提交前核对。
 - 发版时同步 `orca-plugin.json`、`mcp.mjs`、`README.md`、`AGENTS.md` 和 `listing/index.html` 的当前版本，保留历史版本说明。用干净的 Git 导出副本执行 `orca plugin validate . --json` 和回归，避免本机配置掩盖安装问题。
 - 仅在用户授权范围内推送、创建公开 Release 或更新本机。仓库为 `kar1n1911/roundtable`，使用 MIT 许可证。Orca 市场通过 `orca-plugin` 主题及 `vX.Y.Z` 标签索引。区分 GitHub 已发布、市场已收录和本机已更新三种状态。

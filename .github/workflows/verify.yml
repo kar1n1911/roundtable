@@ -36,6 +36,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: No machine paths in committed files
+        run: |
+          status=0
+          git grep -lIE '/(Users|home)/[A-Za-z0-9._-]{2,}|[A-Za-z]:[\\/]+Users[\\/]+[A-Za-z0-9._-]{2,}|/Cella[r]/' || status=$?
+          if [ "$status" -eq 0 ]; then echo '::error::Committed files contain machine paths'; exit 1; fi
+          [ "$status" -eq 1 ]
       - name: Install Playwright without a browser download
         run: npm install --no-save --no-package-lock playwright@1
         env:

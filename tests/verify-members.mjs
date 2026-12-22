@@ -5,7 +5,6 @@ import {existsSync,mkdtempSync,readFileSync,realpathSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {delimiter,join} from 'node:path'
-import {DatabaseSync} from 'node:sqlite'
 import {setImmediate as flush,setTimeout as delay} from 'node:timers/promises'
 import {fileURLToPath} from 'node:url'
 import {promisify} from 'node:util'
@@ -18,7 +17,6 @@ import {chat} from '../src/runtime/orca-chat.mjs'
 import {normalize,available,schedulable,label} from '../src/team/members.mjs'
 import {presets,parseTeam,preview,exportTeam} from '../src/team/templates.mjs'
 import {teamFile} from '../src/team/team-files.mjs'
-import {LEGACY_USER,USER} from '../src/identity.mjs'
 import {withEnv} from '../src/platform.mjs'
 import {fakeCli,removeTree,waitExit} from './fixtures.mjs'
 
@@ -135,30 +133,6 @@ if(process.argv[2]==='--check-upgrade'){
    if(process.argv[2])args.push(process.argv[2])
    const env=withEnv(process.env,{HOME:dir,USERPROFILE:dir,XDG_DATA_HOME:undefined,LOCALAPPDATA:join(dir,'AppData','Local')})
    await promisify(execFile)(process.execPath,args,{env,windowsHide:true})
- })
-
- test('旧房间仅迁移一次用户身份，保留消息、任务归属和提交权限',t=>{
-   const dir=tempDir('identity')
-   t.after(()=>removeTree(dir))
-   // Rooms written before 1.1 keep the user's own messages and claimed tasks.
-   const old=join(dir,'legacy'),legacy=()=>new DatabaseSync(join(old,'rooms.db'))
-   act({room:'r',who:'m',op:'read'},old)
-   let db=legacy()
-   try{
-     db.exec('PRAGMA user_version=0')
-     db.prepare("INSERT INTO events(room,who,op,body) VALUES('r',?,'say','hi'),('r','m','say','ok')").run(LEGACY_USER)
-     db.prepare("INSERT INTO tasks(room,title,state,owner) VALUES('r','t','working',?)").run(LEGACY_USER)
-   }finally{db.close()}
-   const board=act({room:'r',who:'m',op:'read'},old)
-   assert.deepEqual(board.events.map(e=>e.who),[USER,'m'])
-   assert.equal(board.tasks[0].owner,USER)
-   assert.equal(act({room:'r',who:USER,op:'submit',id:board.tasks[0].id,body:'done'},old).tasks[0].state,'review')
-   db=legacy()
-   try{
-     assert.equal(db.prepare('PRAGMA user_version').get().user_version,1)
-     db.prepare("INSERT INTO events(room,who,op,body) VALUES('r',?,'say','later')").run(LEGACY_USER)
-   }finally{db.close()}
-   assert.equal(act({room:'r',who:'m',op:'read'},old).events.at(-1).who,LEGACY_USER)
  })
 
  registerMemberTests()
