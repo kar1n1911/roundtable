@@ -138,7 +138,7 @@
 - 各家 CLI 通过 PATH 查找，不经过 shell。Windows 上，如果 claude、codex 或 agy 是 npm 生成的 `.cmd` 包装，插件直接用 Node 运行它转发的脚本，模型文本不会经过 cmd.exe；无法识别的批处理脚本会被拒绝。Orca 的 `orca.cmd` 也按同样方式改为直接启动。
 - Windows 命令行最多约 32000 字符。agy 的完整提示词经命令行传入，输入过大时会提示降低预算。成员提交的路径在 Windows 上不能使用 CON、NUL、COM1 等设备名，也不能以点或空格结尾。
 - 选择目录及导入、另存团队 JSON：macOS 用系统对话框，Windows 用 PowerShell 对话框，Linux 需要 zenity 或 kdialog。没有对话框时可直接输入路径或粘贴 JSON。ChatGPT 授权分别用 open、rundll32 和 xdg-open 打开浏览器。
-- 自动验证覆盖三种系统：`.github/workflows/verify.yml` 在 Ubuntu、Windows 和 macOS 上，用 Node 22.13 与最新 22.x 运行全部 `tests/verify-*.mjs` 离线验证脚本。Windows 上的 Orca 实机、各家 CLI 登录、系统对话框和 Claude 完全访问路径规则仍待实测。
+- 自动验证覆盖三种系统：`.github/workflows/verify.yml` 在 Ubuntu 和 Windows 上，用 Node 22.13 与最新 22.x 运行全部 `tests/verify-*.mjs` 离线验证脚本；macOS 是开发平台，发版前在本机运行同一套脚本。Windows 上的 Orca 实机、各家 CLI 登录、系统对话框和 Claude 完全访问路径规则仍待实测。
 
 **从源码安装**
 
