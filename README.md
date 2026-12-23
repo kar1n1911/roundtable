@@ -1,4 +1,4 @@
-# Roundtable 1.5.0 · Orca · macOS / Linux / Windows
+# Roundtable 1.5.1 · Orca · macOS / Linux / Windows
 
 **让多个模型独立作答、匿名互审，汇总证据与分歧。从任一公开阶段继续追问、设计实验或修订报告。**
 
