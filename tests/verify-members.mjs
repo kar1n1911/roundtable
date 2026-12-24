@@ -113,8 +113,10 @@ async function checkUpgrade(dir,legacyFile){
  }finally{
    clearInterval(timer)
    try{
-     const pid=b.online()?b.get('pid'):0
-     if(pid)await request({...read,action:'service-stop'})
+     // A slow machine delays heartbeats, so a service that looks offline may still be running.
+     const pid=b.get('pid')
+     await request({...read,action:'service-stop'}).catch(()=>{})
+     if(pid)try{process.kill(pid)}catch(e){if(e.code!=='ESRCH')throw e}
      await waitExit(pid)
    }finally{
      try{await worker.deactivate()}finally{b.db.close()}

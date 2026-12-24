@@ -86,7 +86,8 @@ async function serve(b){
      const input=JSON.parse(row.req)
      let reply
      try{
-       if(input.stop){stop=true;writeLog('serve stop requested');reply={result:'stopped'}}
+       if(input.stop){stop=true;writeLog('serve stop requested');try{b.set('service-wanted',false)}catch(e){handleBusy(e,'stop')}
+         reply={result:'stopped'}}
        else if(input.probe==='team-import')reply={result:{continuationApi:1,workflowApi:1,materialsApi:1,teamApi:2,teamImportVersion:1,projectReadVersion:3,longReplyVersion:1}}
        else if(input.action?.startsWith?.('mcp-'))reply={result:await team.request(input)}
        else reply={result:{...previewBoard(await team.request(input)),...team.permissions(input.room),teamImportVersion:1,projectReadVersion:3,longReplyVersion:1}}
@@ -135,7 +136,7 @@ if(isMain){
    case 'serve':await serve(b);break
    case 'start':await b.start();console.log('running');break
    case 'status':console.log(b.online()?'running':'stopped');break
-   case 'stop':if(b.online())await b.send({stop:true});console.log('stop requested');break
+   case 'stop':await b.stop();console.log('stop requested');break
    default:throw Error('node background.mjs start | status | stop | serve')
   }
  }catch(e){console.error(e.message);process.exitCode=1}finally{b.db.close()}

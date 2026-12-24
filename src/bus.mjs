@@ -35,7 +35,9 @@ export function bus(){
    db.prepare('DELETE FROM queue WHERE id=? AND req IS NOT NULL').run(id)
    throw Error('调度超时，刷新核对状态后再操作')
  }
+ const wanted=()=>get('service-wanted')===true
  async function start(node=process.execPath,file=fileURLToPath(new URL('../background.mjs',import.meta.url))){
+   set('service-wanted',true)
    if(online())return
    if(!node||!file)throw Error('请运行 node configure.mjs')
    mkdirSync(root,{mode:0o700,recursive:true})
@@ -57,5 +59,9 @@ export function bus(){
    }
    throw Error('无法启动后台服务，请在插件目录运行 node background.mjs serve')
  }
- return {get,set,db,online,start,send}
+ async function stop(){
+   set('service-wanted',false)
+   if(online())await send({stop:true})
+ }
+ return {get,set,db,online,start,stop,send,wanted}
 }
