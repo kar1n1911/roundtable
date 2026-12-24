@@ -226,7 +226,7 @@ describe('后台服务端到端',{concurrency:false},()=>{
    }finally{await worker.deactivate()}
  })
 
- test('从研究生成计划、只读拒绝、审批、测试、交叉复核与补丁验证',async()=>{
+ test('从研究生成计划、只读房间审批后执行且权限不变、测试、交叉复核与补丁验证',async()=>{
    await git(repo,'init','-q')
    writeFileSync(join(repo,'run.test.mjs'),"import assert from 'node:assert/strict';import double from './double.mjs';assert.equal(double(3),6)")
    await git(repo,'add','.')
@@ -236,11 +236,11 @@ describe('后台服务端到端',{concurrency:false},()=>{
    const draft=b.get('plan/paper')
    assert.equal(draft.dir,undefined)
    await b.send({room:'paper',op:'read',action:'permission',permission:'read'})
-   await assert.rejects(b.send({room:'paper',op:'read',action:'plan-approve',version:1,hash:draft.hash}),/只读/)
-   await b.send({room:'paper',op:'read',action:'permission',permission:'workspace'})
    await b.send({room:'paper',op:'read',action:'plan-approve',version:1,hash:draft.hash})
    await wait(()=>b.get('plan/paper')?.status==='done')
    const done=b.get('plan/paper')
+   // The fake CLI above exits unless the implementer may edit and the reviewer may not.
+   assert.equal((await b.send({room:'paper',op:'read'})).permission,'read')
    assert.equal(done.tasks[0].reviewer,'审查员')
    assert.equal(done.spec.people.find(p=>p.who==='审查员').effort,'auto')
    assert.equal(done.tasks[0].review,'--model sonnet --effort high')

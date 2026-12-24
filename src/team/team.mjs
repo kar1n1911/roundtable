@@ -389,7 +389,9 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
        if(study.active(await study.get(room))||list.some(p=>jobs.has(id(p))))throw Error('请等当前研究或讨论结束')
        const roster=planRoster(list)
        const access=await accessFor(room)
-       if(['plan-approve','plan-decide'].includes(action)&&(!access||access.mode==='read'))throw Error('当前为只读，请切换至工作区读写后再执行')
+       // Approving a plan grants write access to its isolated copies only. The room keeps its own mode,
+       // so discussion and research in a read-only room stay read-only while the plan runs.
+       if(['plan-approve','plan-decide'].includes(action)&&!access)throw Error('请先打开计划所在的项目')
        const plan=await plans.control(input,roster,await study.get(room),access)
        return {...board,peers:list,plan}
      }

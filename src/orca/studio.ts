@@ -75,7 +75,7 @@ function quotaTime(until:string){
  return d.getFullYear()===now.getFullYear()&&d.getMonth()===now.getMonth()&&d.getDate()===now.getDate()?hm:(d.getMonth()+1)+'月'+d.getDate()+'日 '+hm
 }
 const runners=['','node','python','npm']
-const approval='批准后将向对应模型发送所列源码、改动和测试日志。成员可在批准范围内拆分任务、调整依赖并相互咨询，共享模块信息和消息，可能增加调用量。测试会以你的本机权限运行新代码，可访问本机和网络。仅在可信环境执行。计划完成且有新提交时，系统会在项目仓库新建本地分支并提交结果。系统不会自动推送或合并至原仓库。'
+const approval='批准即允许成员写入本计划的隔离副本，不改变房间权限，也不改动当前工作目录中的文件。批准后将向对应模型发送所列源码、改动和测试日志。成员可在批准范围内拆分任务、调整依赖并相互咨询，共享模块信息和消息，可能增加调用量。测试会以你的本机权限运行新代码，可访问本机和网络。仅在可信环境执行。计划完成且有新提交时，系统会在项目仓库新建本地分支并提交结果。系统不会自动推送或合并至原仓库。'
 const fullAccess='本房间所有成员都能读取并向模型发送项目外文件。原生 CLI 可直接写入项目外文件，Codex 将解除命令沙箱，可能访问网络。仅在可信环境开启。后台重启恢复只读。'
 const short=(v:string,n=90)=>v.length>n?v.slice(0,n)+'…':v
 const time=(v=0)=>Math.floor(v/60)+'分 '+v%60+'秒'
@@ -702,7 +702,7 @@ function planView(d:Room,study:boolean){
           !board.plan.tasks?.some(task=>task.id===t.id&&task.decide===true))return note('计划状态已变化，请刷新')
        return command('plan-decide','read','',{version:x.version,task:t.id,choice})
      }
-     const disabled=!d.online||d.permission==='read'
+     const disabled=!d.online
      btn(actions,'放弃该任务',()=>confirmAction('确认放弃任务 '+t.id+'？其余任务会继续执行。',()=>decide('drop')),'warn').disabled=disabled
      btn(actions,'再试一次',()=>decide('retry'),'primary').disabled=disabled
    }
@@ -725,9 +725,8 @@ function planView(d:Room,study:boolean){
  if(x?.status==='draft'){
    const gate=el(content,'section','','box plan-gate')
    el(gate,'p',approval,'copy')
-   if(d.permission==='read')el(gate,'p','只读模式可生成计划，执行前请在左侧切换到工作区读写。','warn')
    const actions=box(gate,'row wrap')
-   btn(actions,'批准并执行 v'+x.version,()=>planCommand(d,'plan-approve'),'primary').disabled=!d.online||d.permission==='read'
+   btn(actions,'批准并执行 v'+x.version,()=>planCommand(d,'plan-approve'),'primary').disabled=!d.online
  }
  if(!busy)btn(content,'修订计划',()=>revise(s),'line')
 }

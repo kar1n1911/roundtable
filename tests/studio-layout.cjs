@@ -237,7 +237,10 @@ async function check(){
    assert.equal((await last()).permission,'full')
    await page.waitForFunction(()=>document.querySelector('#permission').value==='full')
     assert.ok(await page.evaluate(()=>document.querySelector('#access').classList.contains('perm-full')))
-   // Plans are generated, revised, approved and stopped on the main page.
+   // Plans are generated, revised, approved and stopped on the main page, also in a read-only room.
+   await page.selectOption('#permission','read')
+   await page.waitForFunction(()=>document.querySelector('#permission').value==='read'&&!document.querySelector('#access').classList.contains('perm-full'))
+   assert.equal((await last()).permission,'read')
    await page.locator('nav button',{hasText:'计划'}).click()
    await page.getByRole('heading',{name:'计划 v1  ·  待批准'}).waitFor()
    const approvalText=page.getByText('批准后将向对应模型发送',{exact:false})
