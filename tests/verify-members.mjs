@@ -1010,9 +1010,9 @@ function registerStaffingTests(){
  test('自动组队只使用已登录的入口，按长处分配角色',async t=>{
    const out={claude:'{"loggedIn":true}',codex:'Logged in',agy:'Gemini Models\tWeekly Limit Remaining\t35%'}
    const probe=(names,extra={})=>discover([],{run:async name=>{if(!names.includes(name))throw Error('missing');return out[name]},
-     models:async()=>({ids:['claude-opus-5-5','gemini-3-flash','gemini-4-pro'],efforts:{'gemini-4-pro':['low','medium','high']}}),oauth:()=>false,...extra})
+     models:async()=>({ids:['claude-opus-5-5','gemini-pro-orchestrator','gemini-4-neon','gemini-4-carbon','gemini-4-carbon-high'],efforts:{'gemini-4-neon':['low','medium'],'gemini-4-carbon':['low','medium','high'],'gemini-4-carbon-high':[]}}),oauth:()=>false,...extra})
    const all=await probe(['claude','codex','agy'])
-   assert.deepEqual(formTeam(all).map(m=>[m.member,m.role,m.model,m.effort]),[['claude','architect','','auto'],['codex','engineer','','auto'],['gemini','recorder','gemini-4-pro','medium']])
+   assert.deepEqual(formTeam(all).map(m=>[m.member,m.role,m.model,m.effort]),[['claude','architect','','auto'],['codex','engineer','','auto'],['gemini','recorder','gemini-4-carbon','medium']])
    assert.deepEqual(formTeam(await probe(['claude'])).map(m=>[m.member,m.role]),[['claude','architect'],['claude-2','auditor']])
    assert.deepEqual(formTeam(await probe(['claude','codex'],{oauth:()=>true})).map(m=>m.provider),['claude','codex'],'one account per company')
    assert.deepEqual(formTeam(all,[{who:'c',runtime:'claude'},{who:'d',runtime:'codex'}]).map(m=>m.member),['gemini'])
