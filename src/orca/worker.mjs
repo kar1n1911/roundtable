@@ -18,6 +18,7 @@ import {nodePath,servicePath} from '../paths.mjs'
 import {projects,projectFor} from '../projects.mjs'
 import {USER} from '../identity.mjs'
 import {nodeCandidates,orcaCommand} from '../platform.mjs'
+import {supervisor} from './supervise.mjs'
 import {listStudioRooms,openFallbackStudio,openStudio,summarizePending} from './studio-open.mjs'
 let client,auth,stopStatus=()=>{}
 /**
@@ -29,6 +30,9 @@ export function pluginKey(url=import.meta.url){
  const version=dirname(dirname(dirname(fileURLToPath(url)))),key=dirname(version)
  return basename(dirname(key))==='plugins'?basename(key):'local.roundtable'
 }
+// The distributed manifest has no machine-specific paths. Let the bus
+// locate background.mjs relative to itself and use the user's Node runtime.
+const startService=client=>client.start(nodePath||nodeCandidates()[0]||'node',servicePath||undefined)
 export default async function activate(orca){
  stopStatus()
  const currentClient=client=bus()
@@ -128,16 +132,11 @@ export default async function activate(orca){
    if(['plan-draft','plan-generate'].includes(input.action)&&input.repo===undefined&&project)input={...input,repo:project.path}
    if(['plan-draft','plan-generate','plan-approve'].includes(input.action)&&(!project||input.repo!==project.path))throw Error('当前项目与计划目录不一致，请重新选择项目')
    if(input.action==='service-stop'){
-     if(client.online()){
-       await client.send({stop:true})
-       for(let n=0;n<100&&client.online();n++)await delay(60)
-       if(client.online())throw Error('后台正在退出，请稍后刷新')
-     }
+     await client.stop()
+     for(let n=0;n<100&&client.online();n++)await delay(60)
+     if(client.online())throw Error('后台正在退出，请稍后刷新')
    }else if(permissionAction||input.action==='team-import'||input.action==='service-start'||input.action==='start'||input.action==='resume'){
-     // The distributed manifest has no machine-specific paths. Let the bus
-     // locate background.mjs relative to itself and use the user's Node runtime.
-     const node=nodePath||nodeCandidates()[0]||'node'
-     await client.start(node,servicePath||undefined)
+     await startService(client)
    }
    if(input.action?.startsWith('service-'))input={room:input.room,op:'read'}
    const former=()=>client.get('former/'+input.room)??[]
@@ -187,7 +186,17 @@ export default async function activate(orca){
      })
    }catch{}finally{statusBusy=false}
  }
- const timer=setInterval(()=>{void refreshStatus()},15000)
+ const supervise=supervisor({
+   db:{get:k=>currentClient.get(k),wanted:()=>!stopped&&currentClient.wanted()},
+   start:()=>startService(currentClient),
+   notify:message=>orca.host.call('notifications.show',message)
+ })
+ // Reading each room after a restart is what resumes its interrupted plan.
+ const tend=async()=>{
+   try{if(await supervise())await refreshStatus()}catch{}
+ }
+ // The first check waits for the timer. Mounting the worker alone, as the tests do, must not start a service.
+ const timer=setInterval(()=>{void refreshStatus();void tend()},15000)
  timer.unref?.()
  stopStatus=()=>{stopped=true;clearInterval(timer)}
  if(currentClient.online())void refreshStatus()

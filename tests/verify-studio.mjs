@@ -11,6 +11,7 @@ import {USER} from '../src/identity.mjs'
 import {resolveCommand,searchPath,withEnv} from '../src/platform.mjs'
 import {diffNotices,noticeRefresher} from '../src/team/notify.mjs'
 import {snapshot as projectSnapshot} from '../src/plan/build.mjs'
+import {supervisor} from '../src/orca/supervise.mjs'
 import {projects,projectFor,registerProject} from '../src/projects.mjs'
 import {
  ENTRY_REL_PATH,
@@ -341,6 +342,51 @@ test('registers unregistered focused local project, reuses existing project room
  const cappedRoom=await openStudio({host,db:capStore,room:'main',fallback:async()=>{throw Error('unexpected fallback')}})
  assert.equal(cappedRoom,expectedRoom)
  assert.deepEqual(capStore.get('recent-projects'),[real,...prior.slice(0,7)])
+})
+
+test('the supervisor restarts only a wanted service and backs off from a crash loop',async()=>{
+ let time=1e9,wanted=false,beat=0,starts=0,fail=false
+ const notices=[]
+ const db={wanted:()=>wanted,get:k=>{assert.equal(k,'beat');return beat}}
+ const tend=supervisor({db,now:()=>time,notify:x=>{notices.push(x)},start:async()=>{
+   starts++
+   if(fail)throw Error('cannot start')
+   beat=time
+ }})
+ assert.equal(await tend(),false,'never started or stopped by the user')
+ wanted=true
+ beat=time-19000
+ assert.equal(await tend(),false,'a late heartbeat is not an exit')
+ beat=time-20000
+ assert.equal(await tend(),true)
+ assert.equal(starts,1)
+ assert.equal(await tend(),false)
+ // It dies again and then cannot start. Attempts must spread out and tell the user once.
+ fail=true
+ const attempts=[]
+ for(let n=0;n<240;n++){
+   time+=15000
+   const before=starts
+   await tend()
+   if(starts>before)attempts.push(time)
+ }
+ const gaps=attempts.slice(1).map((x,i)=>x-attempts[i])
+ assert.deepEqual(gaps.slice(0,4),[60000,300000,900000,900000])
+ assert.equal(notices.length,1)
+ // Recovery after a stable period starts over with the shortest delay.
+ fail=false
+ time+=900000
+ assert.equal(await tend(),true)
+ for(let n=0;n<120;n++){time+=15000;beat=time;assert.equal(await tend(),false)}
+ time+=30000
+ assert.equal(await tend(),true)
+ time+=30000
+ assert.equal(await tend(),true,'backoff was reset')
+ const total=starts
+ wanted=false
+ time+=3600000
+ assert.equal(await tend(),false)
+ assert.equal(starts,total)
 })
 
 test('status bar counts each blocked plan awaiting decisions once per room',async()=>{

@@ -425,6 +425,41 @@ test('serve survives an exclusive writer and resumes heartbeats and replies',asy
  }
 })
 
+test('a killed service is brought back, a stopped one stays down',async t=>{
+ const home=tempHome('supervise')
+ t.after(installHome(home))
+ const {bus}=await import('../src/bus.mjs?supervise')
+ const {supervisor}=await import('../src/orca/supervise.mjs')
+ const b=bus()
+ const alive=pid=>{
+   try{process.kill(pid,0);return true}catch(e){if(e.code==='ESRCH')return false;throw e}
+ }
+ // A minute ahead, so the test does not wait for the heartbeat to go stale.
+ const tend=supervisor({db:b,start:()=>b.start(),now:()=>Date.now()+60000})
+ let pid
+ try{
+   assert.equal(await tend(),false,'not started by the user yet')
+   await b.start()
+   const first=pid=b.get('pid')
+   process.kill(pid,'SIGKILL')
+   await until(()=>!alive(first)&&!b.online(),'killed service to go stale')
+   assert.equal(await tend(),true)
+   pid=b.get('pid')
+   assert.notEqual(pid,first)
+   assert.ok(b.online())
+   await b.stop()
+   await until(()=>!alive(pid)&&!b.online(),'requested stop')
+   assert.equal(await tend(),false)
+   assert.equal(b.online(),false)
+ }finally{
+   if(pid&&alive(pid)){
+     process.kill(pid,'SIGKILL')
+     await until(()=>!alive(pid),'cleanup')
+   }
+   b.db.close()
+ }
+})
+
 async function checkQueueRetries(b){
  // Inject one failure at each queue operation in a separate serve process.
  // A stop action must still reply exactly once after its row was claimed.
