@@ -16,6 +16,7 @@
 - ChatGPT OAuth 独立于 Codex CLI。Claude 使用自定义系统提示词，研究稿只接收完整终稿标记内的正文。Gemini 使用 agy。支持本地 HTTP 和绑定的 Orca 会话，绑定会话不参与独立研究。
 - 项目以目录区分，支持无项目模式。主页面可通过侧栏按钮、命令面板「圆桌：打开主页面」（`roundtable.openStudio`）、快捷键 `Mod+Alt+R`（macOS 为 `Cmd+Option+R`）或状态栏「圆桌」按钮打开；状态栏汇总显示待应用编辑、待批准计划与待复核任务数。聚焦本机项目时，首次在项目内创建 `.orca/roundtable.roundtable`，并通过 `.orca/.gitignore` 或本地 `info/exclude` 保持 `git status` 干净，经 `editor.open` 在当前项目中打开（依赖清单声明的 `workspace:write` 能力，更新后需在 Orca 中重新批准），打开时切换到该项目的房间，首次打开会把该目录登记为圆桌项目（默认只读、无成员）；没有聚焦的本机项目时回退打开圆桌数据目录下的 `studio/main.roundtable`。最近项目列表自动去掉已删除的目录。原生 CLI 在项目内使用原生文件工具，可自行处理 Word 等二进制文件。OAuth 和本地 HTTP 走插件文本接口。不要把所有入口统一改回临时空目录。
 - 只读、工作区读写、完全访问按房间同步至 CLI。完全访问手动确认，后台重启恢复只读。批准后的执行使用隔离副本。任务复核不能继承完整工作区权限。
+- 后台是否应当运行记录在 `service-wanted`：`bus.start()` 置为真，`bus.stop()` 与停止请求置为假。`src/orca/supervise.mjs` 只在应当运行而心跳停止超过 20 秒时重启。停止后台一律走 `bus.stop()`，直接结束进程会被重新拉起。
 - 续研仅继承同一房间中所选轮次的原题及指定阶段的公开稿件，创建新轮次并保留来源。旧附件和未公开稿件不自动传入。历史稿件和本轮材料共享 32、64 或 96 KiB 的 UTF-8 JSON 输入预算，节选不得改写原稿。
 
 ## 用圆桌开发圆桌（使用方式与成本）
@@ -24,6 +25,7 @@
 
 - 按问题类型选流程。方案选择、风险评估、发版前审查、找缺陷这类需要判断的问题，用讨论或独立研究，选 2 到 3 个不同公司的席位，预算从 32 KiB 起。改动跨多个模块、能拆成可并行的任务时，才生成计划并行实现。定位清楚、几十行以内的修复交给单个成员或直接修改，测试后提交，不生成计划。
 - 计划要少而整。每个任务写清修改哪些文件、验收标准和可复现的样例。同一模块的小修合并成一个任务。设计尚未确定的任务（例如有竞态的状态机）先请架构师给出设计并确认，再交给工程师实现。
+- 能用代码判断的验收标准写成任务的 `checks`，不要只写在 acceptance 里。新功能用 `new`（改动前必须失败），重构和防回退用 `keep`。检查行为和约定的接口，不检查写法。涉及并发、权限和数据的任务不能只靠检查，复核仍要找检查覆盖不到的问题。
 - 复核只按任务标题和验收标准判断。门禁通过、标题中的条目都已做到、没有破坏既有行为，就应通过。复核中新发现、标题之外的边界情况记为后续任务，不作为驳回理由。同一任务被驳回两次就停止返工，缩小范围或回到设计，不要第三次原样重试。
 - 按模型特点分配角色，不让一个最强模型包揽所有工作。架构和复核用推理强的模型，实现用擅长编码的模型，文档用轻量模型。分配时也要看各家命令行的工作方式：agy 一次实现调用会向模型发出数十次请求，耗时 10 到 20 多分钟，消耗随步数放大，适合文档、轻量改动和需要通读大量材料的研究；多步实现和有状态逻辑的改动交给 Codex，同等规模通常几分钟完成。思考等级默认用自动档，但自动档会在重试时升到高档，agy 席位应固定为中档。更换团队前先向用户说明分配方案。成员导入有历史的房间时会读入全部旧讨论，换人时尽量换到新房间或清理旧讨论。
 - 验收不重复门禁已做的工作。门禁已在集成副本中运行 `node --test`。设计者验收只补门禁覆盖不到的部分：Docker 中的 Node 22.13、改动界面时的布局测试和 tsc，最后以 CI 为准。计划运行期间不要在本机并行跑全量测试，以免拖慢正在执行的计划。
@@ -36,8 +38,8 @@
 |---|---|---|
 | 根目录 | 插件清单、本机后台、MCP 入口与主页面 | `orca-plugin.json`、`background.mjs`、`mcp.mjs`、`main.roundtable`、`configure.mjs` |
 | `src/`（顶层） | 多个子系统共用的基础：总线、数据、路径、系统差异、身份与项目 | `src/bus.mjs`、`src/core.mjs`、`src/data-dir.mjs`、`src/paths.mjs`、`src/platform.mjs`、`src/identity.mjs`、`src/projects.mjs`、`src/project-read.mjs`、`src/mcp-portable.json` |
-| `src/orca/` | Orca 宿主入口与界面：Worker、请求协议、观测侧栏、主页面、成员页与公式渲染 | `src/orca/worker.mjs`、`src/orca/protocol.ts`、`src/orca/panel.tsx`、`src/orca/studio.ts`、`src/orca/studio-members.ts`、`src/orca/studio-open.mjs`、`src/orca/vendor/temml.js` |
-| `src/plan/` | 计划执行：计划、构建、调度、门禁、交付、影响分析与协作 | `src/plan/plans.mjs`、`src/plan/build.mjs`、`src/plan/scheduler.mjs`、`src/plan/gates.mjs`、`src/plan/deliver.mjs`、`src/plan/impact.mjs`、`src/plan/collaboration.mjs` |
+| `src/orca/` | Orca 宿主入口与界面：Worker、请求协议、观测侧栏、主页面、成员页、后台守护与公式渲染 | `src/orca/worker.mjs`、`src/orca/protocol.ts`、`src/orca/panel.tsx`、`src/orca/studio.ts`、`src/orca/studio-members.ts`、`src/orca/studio-open.mjs`、`src/orca/supervise.mjs`、`src/orca/vendor/temml.js` |
+| `src/plan/` | 计划执行：计划、构建、调度、门禁、验收检查、交付、影响分析与协作 | `src/plan/plans.mjs`、`src/plan/build.mjs`、`src/plan/scheduler.mjs`、`src/plan/gates.mjs`、`src/plan/checks.mjs`、`src/plan/deliver.mjs`、`src/plan/impact.mjs`、`src/plan/collaboration.mjs` |
 | `src/research/` | 研究、续研、工作流、材料、预算与 Word 解析 | `src/research/research.mjs`、`src/research/continuation.mjs`、`src/research/workflows.mjs`、`src/research/materials.mjs`、`src/research/research-budget.mjs`、`src/research/docx.mjs` |
 | `src/team/` | 房间与成员：房间管理、成员、MCP 团队工具、团队文件、预设、通知与角色 | `src/team/team.mjs`、`src/team/members.mjs`、`src/team/team-tools.mjs`、`src/team/team-files.mjs`、`src/team/templates.mjs`、`src/team/notify.mjs`、`src/team/profiles.mjs` |
 | `src/runtime/` | 模型调用：运行时、agy、OAuth 与登录、模型目录、Orca 会话、权限、思考等级、用量与额度 | `src/runtime/runtime.mjs`、`src/runtime/agy.mjs`、`src/runtime/oauth.mjs`、`src/runtime/signin.mjs`、`src/runtime/catalog.mjs`、`src/runtime/orca-chat.mjs`、`src/runtime/cli-permissions.mjs`、`src/runtime/permissions.mjs`、`src/runtime/effort.mjs`、`src/runtime/usage.mjs`、`src/runtime/quota.mjs` |

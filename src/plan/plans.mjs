@@ -5,6 +5,7 @@ import {randomUUID} from 'node:crypto'
 import {execFile} from 'node:child_process'
 import {mkdirSync,writeFileSync,renameSync,lstatSync} from 'node:fs'
 import {build,normalize,commandFor,digest,snapshot,dispatch,partialDelivery} from './build.mjs'
+import {syntaxErrors} from './checks.mjs'
 import {root} from '../bus.mjs'
 const key=room=>'plan/'+room
 const active=x=>x?.status==='running'||x?.status==='planning'
@@ -81,7 +82,7 @@ async function probeUsage(member,options){
  return readUsage(member,options)
 }
 const isTest=file=>/(^|\/)(tests?\/|__tests__\/|verify-|test_)|[._](test|spec)\./i.test(file)
-const planRules='仓库 files 清单可能截断。按一条门禁能验证的范围拆分，单模块单验收只出 1 项，最多 6 项。无门禁时写明可操作的验收步骤。把只读文件逐个列入 inputs，共享读写必须串行。不要分配执行人，owner 和 coordinator 留空，由调度器分配。收到 errors 时根据 previous 重写完整草案。possibly-missing 仅提示可能漏列的测试，可列入 files 或 inputs，或在 reason 中说明无需改动并保持原样。返回 {"goal":"目标","constraints":"约束","reason":"","tasks":[{"id":"T1","title":"描述","acceptance":"验收标准","deps":[],"inputs":[],"files":["可写的具体文件路径"]}]}。'
+const planRules='仓库 files 清单可能截断。按一条门禁能验证的范围拆分，单模块单验收只出 1 项，最多 6 项。无门禁时写明可操作的验收步骤。能用代码判断的验收标准写成该任务的 checks，每项最多 4 条，无法用代码判断的留在 acceptance 并在 reason 中说明。check 的 name 用一句话向用户说明做到什么算完成。script 是 Node ESM 脚本（4000 字以内），存放在仓库的 .roundtable-checks/ 下并以仓库根目录为工作目录运行，引用仓库模块写 ../src/x.mjs，不满足时抛错或以非零退出，只检查行为和约定的接口，不检查写法，不访问网络。非 Node 项目用 child_process.spawnSync 调用。expect 为 new 时改动前必须失败、改动后必须通过，为 keep 时前后都必须通过（用于重构和防止回退）。脚本用到的接口名须写入 acceptance。把只读文件逐个列入 inputs，共享读写必须串行。不要分配执行人，owner 和 coordinator 留空，由调度器分配。收到 errors 时根据 previous 重写完整草案。possibly-missing 仅提示可能漏列的测试，可列入 files 或 inputs，或在 reason 中说明无需改动并保持原样。返回 {"goal":"目标","constraints":"约束","reason":"","tasks":[{"id":"T1","title":"描述","acceptance":"验收标准","deps":[],"inputs":[],"files":["可写的具体文件路径"],"checks":[{"name":"说明","expect":"new","script":"脚本"}]}]}。'
 export function planner(storage,options={}){
  const jobs=new Map(),ask=options.ask??dispatch
  const readUsage=options.readUsage??(process.env.ROUNDTABLE_USAGE_PROBE==='0'?undefined:probeUsage)
@@ -222,7 +223,7 @@ export function planner(storage,options={}){
    }
    if(!generate){
      const plan=normalize(JSON.parse(input.json),people)
-     const missing=await checkInputs(source.repo,plan.tasks)
+     const missing=[...await checkInputs(source.repo,plan.tasks),...await syntaxErrors(plan.tasks)]
      if(missing.length)throw Error(missing.map(e=>e.detail).join('；'))
      finish(plan)
    }else{
@@ -246,7 +247,7 @@ export function planner(storage,options={}){
          try{plan=normalize(raw,people,fixes)}
          catch(e){errors.push({code:e.code??'invalid',task:e.task??'',detail:e.message})}
          if(plan){
-           errors.push(...await checkInputs(source.repo,plan.tasks,signal))
+           errors.push(...await checkInputs(source.repo,plan.tasks,signal),...await syntaxErrors(plan.tasks,signal))
            signal.throwIfAborted()
            const {analyze}=await import('./impact.mjs')
            for(const task of plan.tasks){

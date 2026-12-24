@@ -554,6 +554,32 @@ async function check(){
    await page.evaluate(()=>{window.plan.status='done';window.plan.gateNotes=['已跳过可选检查']})
    await page.locator('#refresh').click()
    await page.getByText('已跳过可选检查').waitFor()
+   // The user approves what counts as finished. The script stays folded and is shown as text.
+   await page.evaluate(()=>{
+     const spec=structuredClone(window.plan.spec)
+     spec.plan.tasks[0].checks=[{name:'登录返回 <b>200</b>',expect:'new',script:'const tag="<img>"'},{name:'旧接口可用',expect:'keep',script:'1'}]
+     window.beforeChecks=window.plan
+     window.plan={version:12,status:'draft',hash:'h',spec}
+   })
+   await page.locator('#refresh').click()
+   const checked=page.locator('.plan-task',{hasText:'T1 · 写接口'})
+   await checked.getByText('• 登录返回 <b>200</b>',{exact:true}).waitFor()
+   await checked.getByText('• 旧接口可用（保持不变）',{exact:true}).waitFor()
+   assert.equal(await checked.getByText('const tag="<img>"').isVisible(),false)
+   await checked.getByText('查看检查脚本').click()
+   assert.equal(await checked.getByText('const tag="<img>"').isVisible(),true)
+   assert.equal(await page.locator('.plan-task',{hasText:'T2 · 补校验'}).getByText('查看检查脚本').count(),0)
+   await page.evaluate(()=>{
+     const {spec}=window.plan,tasks=structuredClone(spec.plan.tasks)
+     tasks[0].checks[0].before='pass';tasks[0].checks[1].before='fail'
+     window.plan={version:12,status:'running',spec,tasks:tasks.map(t=>({...t,state:'working'}))}
+   })
+   await page.locator('#refresh').click()
+   await checked.getByText('改动前已经通过，不能证明改动有效').waitFor()
+   await checked.getByText('改动前就不通过，已跳过，请人工核对').waitFor()
+   await page.evaluate(()=>{window.plan=window.beforeChecks})
+   await page.locator('#refresh').click()
+   await page.getByText('已跳过可选检查').waitFor()
    const question='校验 <input> 失败，放弃还是重试？'
    await page.evaluate(question=>{
      const spec=window.plan.spec

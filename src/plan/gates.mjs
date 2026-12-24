@@ -163,7 +163,7 @@ async function waitForLoad(log,signal,{load=()=>loadavg()[0],cores=availablePara
 async function execute(gates,cwd,log,signal,options){
  const path=searchPath()
  const base={...systemEnv(),PATH:path,HOME:cwd,...(isWindows?{USERPROFILE:cwd}:{}),CI:'true',LANG:'en_US.UTF-8'}
- const gateNotes=[],results=[]
+ const gateNotes=[],results=[],regular=gates.filter(g=>!g.check).length
  let ok=true,onlyTimeouts=true
  signal?.throwIfAborted()
  for(const gate of gates){
@@ -182,7 +182,9 @@ async function execute(gates,cwd,log,signal,options){
          if(!timedOut)onlyTimeouts=false
        }else gateNotes.push(line)
      }else if(retry)gateNotes.push(name+'：首次超时，重跑通过（机器可能繁忙）')
-     results.push(line+'\n'+gateSummary(output,Math.max(100,Math.floor(1000/gates.length))))
+     // A failed check needs the message rather than the stack for the next attempt. A passed one needs only its name.
+     results.push(!gate.check?line+'\n'+gateSummary(output,Math.max(100,Math.floor(1000/regular)))
+       :status==='通过'?line:line+'\n'+gateSummary(output.replace(/^\s+at .*\n?/gm,''),800))
      break
    }
  }
