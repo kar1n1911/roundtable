@@ -9,10 +9,13 @@ async function command(name,args){
  const path=searchPath(),[file,argv]=resolveCommand(name,args,path)
  return (await promisify(execFile)(file,argv,{timeout:12000,windowsHide:true,env:withEnv(process.env,{PATH:path})})).stdout
 }
-// Prefer a Gemini Pro model without a fixed level: its Claude and GPT models belong to other seats.
+// agy also lists Claude and GPT models, which belong to other seats, and orchestrators, which start agents of their own.
+// Known families go from strongest to weakest. A level the caller can fix at medium keeps agy's many requests affordable.
+const families=['carbon','neon','hydrogen']
 export function pickGemini({ids,efforts={}}){
  const list=ids.filter(id=>/^gemini/i.test(id))
- const rank=id=>(/pro/i.test(id)?2:0)+(efforts[id]?.includes('medium')?1:0)
+ const family=id=>{const i=families.findIndex(f=>id.toLowerCase().includes(f));return i<0?0:families.length-i}
+ const rank=id=>(/orchestrator/i.test(id)?0:100)+(efforts[id]?.includes('medium')?10:0)+family(id)
  const model=[...list].sort((a,b)=>rank(b)-rank(a))[0]
  if(!model)return
  return {model,effort:efforts[model]?.includes('medium')?'medium':''}
