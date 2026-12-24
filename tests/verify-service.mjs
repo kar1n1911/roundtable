@@ -200,7 +200,7 @@ describe('后台服务端到端',{concurrency:false},()=>{
      const mode=await panel({room:'paper',op:'read',action:'permission',permission:'workspace'})
      assert.equal(mode.permission,'workspace')
    }finally{await worker.deactivate()}
-   await request('paper','research','read','research question')
+   await b.send({room:'paper',op:'read',action:'research',body:'research question',participants:['claude','审查员','codex']})
    await wait(()=>b.get('research/v1/paper')?.phase==='done')
    assert.equal(b.get('research/v1/paper').public.answer['审查员'],'independent draft')
    assert.equal(b.get('research/v1/paper').people.find(p=>p.who==='审查员').effort,'auto')

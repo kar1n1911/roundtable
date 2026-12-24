@@ -195,7 +195,8 @@ function excerpt(text,limit){
 export function discussionData(p,board){
  const data={room:p.room,project:board.project,after:p.cursor,notes:board.notes,...(board.conflict?{conflict:board.conflict}:{}),events:[],tasks:[]}
  const tasks=board.tasks.slice(0,20)
- const events=board.events.slice(-20)
+ // A seat added later starts from its own arrival, not from the whole history.
+ const events=board.events.filter(e=>!p.joined||e.seq>p.joined).slice(-20)
  let remaining=96000-Buffer.byteLength(JSON.stringify(data))
  function fit(row,fields,budget){
    const item={...row}
@@ -214,7 +215,7 @@ export function discussionData(p,board){
 }
 export async function execute(p,board,signal){
  const editable=board.access&&board.access.mode!=='read'
- const system=instructions(p,!!board.access&&nativeCLI(p))+(board.conflict?conflictHint(board.conflict):'')+(board.correction?correctionHint(board.correction):'')+(editable&&nativeCLI(p)?' 如用户明确要求直接改文件，使用原生工具并以 say 报告实际结果，不返回 edit 提案。':editable?' 用户明确要求修改时，可将最终动作改为 {"op":"edit","path":"相对路径","before":"唯一原文","after":"替换文本"}。新建文件 before 为空。每次一处，等待用户应用，禁止声称已写入。'+(board.access.mode==='full'?'允许使用工作区外绝对路径。':''):'')
+ const system=instructions(p,!!board.access&&nativeCLI(p))+(board.conflict?conflictHint(board.conflict):'')+(board.correction?correctionHint(board.correction):'')+(board.assigned?' 本轮只选了你来回应，直接回答，或对相关任务执行对应操作，不要返回 pass。':'')+(editable&&nativeCLI(p)?' 如用户明确要求直接改文件，使用原生工具并以 say 报告实际结果，不返回 edit 提案。':editable?' 用户明确要求修改时，可将最终动作改为 {"op":"edit","path":"相对路径","before":"唯一原文","after":"替换文本"}。新建文件 before 为空。每次一处，等待用户应用，禁止声称已写入。'+(board.access.mode==='full'?'允许使用工作区外绝对路径。':''):'')
  const data=discussionData(p,board)
  const raw=await inWorkspace(p,board.access,system,data,(rules,payload,workspace,permission)=>{
    const input=JSON.stringify(payload)

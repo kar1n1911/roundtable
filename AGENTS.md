@@ -17,6 +17,7 @@
 - 项目以目录区分，支持无项目模式。主页面可通过侧栏按钮、命令面板「圆桌：打开主页面」（`roundtable.openStudio`）、快捷键 `Mod+Alt+R`（macOS 为 `Cmd+Option+R`）或状态栏「圆桌」按钮打开；状态栏汇总显示待应用编辑、待批准计划与待复核任务数。聚焦本机项目时，首次在项目内创建 `.orca/roundtable.roundtable`，并通过 `.orca/.gitignore` 或本地 `info/exclude` 保持 `git status` 干净，经 `editor.open` 在当前项目中打开（依赖清单声明的 `workspace:write` 能力，更新后需在 Orca 中重新批准），打开时切换到该项目的房间，首次打开会把该目录登记为圆桌项目（默认只读、无成员）；没有聚焦的本机项目时回退打开圆桌数据目录下的 `studio/main.roundtable`。最近项目列表自动去掉已删除的目录。原生 CLI 在项目内使用原生文件工具，可自行处理 Word 等二进制文件。OAuth 和本地 HTTP 走插件文本接口。不要把所有入口统一改回临时空目录。
 - 只读、工作区读写、完全访问按房间同步至 CLI。完全访问手动确认，后台重启恢复只读。批准计划即授权写入该计划的隔离副本，不要求也不改变房间权限。任务复核不能继承完整工作区权限。
 - 后台是否应当运行记录在 `service-wanted`：`bus.start()` 置为真，`bus.stop()` 与停止请求置为假。`src/orca/supervise.mjs` 只在应当运行而心跳停止超过 20 秒时重启。停止后台一律走 `bus.stop()`，直接结束进程会被重新拉起。
+- 分工由圆桌决定，用户点名时照办。研究席位、综合人、预算和讨论回应者由 `src/team/staffing.mjs` 的纯函数选择，不为此额外调用模型。讨论按消息记录在 `turn/v1/<房间>`，每条消息的调用总数有上限，成员发言不引发新一轮。自动组队（`team-auto`）只运行登录状态和额度查询命令。计划的预计时长和跨房间额度预留在 `src/plan/plans.mjs`。
 - 续研仅继承同一房间中所选轮次的原题及指定阶段的公开稿件，创建新轮次并保留来源。旧附件和未公开稿件不自动传入。历史稿件和本轮材料共享 32、64 或 96 KiB 的 UTF-8 JSON 输入预算，节选不得改写原稿。
 
 ## 用圆桌开发圆桌（使用方式与成本）
@@ -41,7 +42,7 @@
 | `src/orca/` | Orca 宿主入口与界面：Worker、请求协议、观测侧栏、主页面、成员页、后台守护与公式渲染 | `src/orca/worker.mjs`、`src/orca/protocol.ts`、`src/orca/panel.tsx`、`src/orca/studio.ts`、`src/orca/studio-members.ts`、`src/orca/studio-open.mjs`、`src/orca/supervise.mjs`、`src/orca/vendor/temml.js` |
 | `src/plan/` | 计划执行：计划、构建、调度、门禁、验收检查、交付、影响分析与协作 | `src/plan/plans.mjs`、`src/plan/build.mjs`、`src/plan/scheduler.mjs`、`src/plan/gates.mjs`、`src/plan/checks.mjs`、`src/plan/deliver.mjs`、`src/plan/impact.mjs`、`src/plan/collaboration.mjs` |
 | `src/research/` | 研究、续研、工作流、材料、预算与 Word 解析 | `src/research/research.mjs`、`src/research/continuation.mjs`、`src/research/workflows.mjs`、`src/research/materials.mjs`、`src/research/research-budget.mjs`、`src/research/docx.mjs` |
-| `src/team/` | 房间与成员：房间管理、成员、MCP 团队工具、团队文件、预设、通知与角色 | `src/team/team.mjs`、`src/team/members.mjs`、`src/team/team-tools.mjs`、`src/team/team-files.mjs`、`src/team/templates.mjs`、`src/team/notify.mjs`、`src/team/profiles.mjs` |
+| `src/team/` | 房间与成员：房间管理、成员、选人与分工、模型发现、MCP 团队工具、团队文件、预设、通知与角色 | `src/team/team.mjs`、`src/team/members.mjs`、`src/team/staffing.mjs`、`src/team/discover.mjs`、`src/team/team-tools.mjs`、`src/team/team-files.mjs`、`src/team/templates.mjs`、`src/team/notify.mjs`、`src/team/profiles.mjs` |
 | `src/runtime/` | 模型调用：运行时、agy、OAuth 与登录、模型目录、Orca 会话、权限、思考等级、用量与额度 | `src/runtime/runtime.mjs`、`src/runtime/agy.mjs`、`src/runtime/oauth.mjs`、`src/runtime/signin.mjs`、`src/runtime/catalog.mjs`、`src/runtime/orca-chat.mjs`、`src/runtime/cli-permissions.mjs`、`src/runtime/permissions.mjs`、`src/runtime/effort.mjs`、`src/runtime/usage.mjs`、`src/runtime/quota.mjs` |
 | `tests/` | 验证脚本、布局测试与跨平台测试辅助 | `tests/verify.test.mjs`、`tests/studio-layout.cjs`、`tests/fixtures.mjs` |
 

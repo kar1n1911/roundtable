@@ -141,3 +141,14 @@ export async function readUsage(member,options={}){
    return value
  }catch{return null}
 }
+export const usageReader=()=>process.env.ROUNDTABLE_USAGE_PROBE==='0'?undefined:readUsage
+// Members that cannot be read in time are left out. A slow probe still fills the cache for the next caller.
+export async function readings(people,read,limit=30000){
+ if(!read||!people.length)return new Map()
+ let timer
+ const expired=new Promise(resolve=>{timer=setTimeout(resolve,limit,null)})
+ try{
+   const values=await Promise.all(people.map(p=>Promise.race([Promise.resolve().then(()=>read(p)).catch(()=>null),expired])))
+   return new Map(people.map((p,i)=>[p.who,values[i]]).filter(([,v])=>Number.isFinite(v?.remaining)))
+ }finally{clearTimeout(timer)}
+}

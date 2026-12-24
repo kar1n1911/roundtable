@@ -52,11 +52,11 @@ document.body.innerHTML=`<div id="app"><aside>
 <label>材料说明<input id="wf-requirement" maxlength="240" placeholder="说明需要哪些文件或项目资料"></label>
 <label>最少附件数<input id="wf-min" type="number" min="0" max="6" value="0"></label>
 <label class="wide">交付格式<input id="wf-output" maxlength="400" placeholder="报告结构、语言和验收要求"></label>
-</div><div class="row wrap"><button id="wf-save" class="line">另存模板</button><button id="wf-delete" class="warn" hidden>删除模板</button><small>保存本轮选席、预算及恢复设置，不保存附件和输入框内容。</small></div></details>
+</div><div class="row wrap"><button id="wf-save" class="line">另存模板</button><button id="wf-delete" class="warn" hidden>删除模板</button><small>保存手动选席、预算及恢复设置，未改动选席时由圆桌自动选择，不保存附件和输入框内容。</small></div></details>
 <div id="wf-description" hidden></div>
 <div id="materials"></div></div>
 <textarea aria-label="输入内容" rows="2" maxlength="4000"></textarea>
-<div class="row spread wrap"><div class="row wrap" id="settings"><select aria-label="研究上下文预算" id="budget"><option value="32">精简 · 32 KiB</option><option value="64" selected>标准 · 64 KiB</option><option value="96">扩展 · 96 KiB</option></select><label class="muted"><input id="auto" type="checkbox" checked> 自动恢复</label><label class="muted" id="allLabel"><input type="checkbox" id="all"> 包含暂停席位</label></div>
+<div class="row spread wrap"><div class="row wrap" id="settings"><select aria-label="研究上下文预算" id="budget"><option value="0" selected>自动预算</option><option value="32">精简 · 32 KiB</option><option value="64">标准 · 64 KiB</option><option value="96">扩展 · 96 KiB</option></select><label class="muted"><input id="auto" type="checkbox" checked> 自动恢复</label><label class="muted" id="allLabel"><input type="checkbox" id="all"> 包含暂停席位</label></div>
 <div id="actions" class="row wrap"></div></div></div><div class="muted" id="hint" style="margin-top:5px"></div></footer></main></div>`
 const $=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!
 const area=$<HTMLTextAreaElement>('textarea'),picker=$<HTMLSelectElement>('#project'),content=$('#content')
@@ -120,6 +120,8 @@ let materials:Material[]=[],reading=false
 let rosterLock:Set<string>|null=null
 const included=(name:string)=>rosterLock?rosterLock.has(name):!excluded.has(name)
 const seats=()=> (board?.peers??[]).filter(p=>(all.checked||!p.paused)&&included(p.who))
+// Untouched checkboxes leave the seats to the scheduler, which weighs the question, strengths and quota.
+const chosen=()=>!!rosterLock||all.checked||(board?.peers??[]).some(p=>!p.paused&&excluded.has(p.who))
 const flow=$<HTMLSelectElement>('#flow'),mode=$<HTMLSelectElement>('#mode')
 const field=(key:string)=>$<HTMLInputElement>('#wf-'+key)
 const editor=$<HTMLDetailsElement>('#wf-editor')
@@ -135,7 +137,7 @@ function showFlows(items:SavedWorkflow[],id=''){
 function workflowValue():Workflow{
  return {name:field('name').value.trim(),brief:field('brief').value.trim(),requirement:field('requirement').value.trim(),
    output:field('output').value.trim(),minFiles:Number(field('min').value),mode:mode.value as Workflow['mode'],
-   participants:seats().map(p=>p.who),budget:Number(budget.value),recover:auto.checked}
+   participants:chosen()?seats().map(p=>p.who):[],budget:Number(budget.value),recover:auto.checked}
 }
 function selectFlow(){
  const item=currentFlow(),peers=board?.peers??[]
@@ -147,7 +149,7 @@ function selectFlow(){
  field('min').value=String(item?.minFiles??0)
  mode.value=item?.mode??'auto'
  if(flow.value!=='new'){
-   budget.value=String(item?.budget??64);auto.checked=item?.recover??true
+   budget.value=String(item?.budget??0);auto.checked=item?.recover??true
    rosterLock=null;excluded.clear();all.checked=false
    if(item?.participants.length){
      rosterLock=new Set(item.participants)
@@ -441,16 +443,16 @@ function post(op:string){
  area.value=body
  if(op!=='research')return command('',op,body)
  if(reading||!board?.online||seats().length<2)return
- const chosen=seats(),participants=chosen.map(p=>p.who)
- const paused=chosen.filter(p=>p.paused).map(p=>p.who)
- const options={...(continuation?{continuation}:{}),...(workflow?{workflow}:{}),all:paused.length>0,participants,budget:Number(budget.value),recover:auto.checked,...(materials.length?{materials}:{})}
+ const manual=chosen(),selected=seats(),participants=selected.map(p=>p.who)
+ const paused=selected.filter(p=>p.paused).map(p=>p.who)
+ const options={...(continuation?{continuation}:{}),...(workflow?{workflow}:{}),...(manual?{all:paused.length>0,participants}:{}),budget:Number(budget.value),recover:auto.checked,...(materials.length?{materials}:{})}
  const start=()=>{
-   if(chosen.some(p=>!board?.peers?.some(x=>x.who===p.who&&x.paused===p.paused&&x.model===p.model)))throw Error('成员配置已变化，请重新确认')
+   if(manual&&selected.some(p=>!board?.peers?.some(x=>x.who===p.who&&x.paused===p.paused&&x.model===p.model)))throw Error('成员配置已变化，请重新确认')
    return command('research','read',body,options)
  }
- const message=[]
- if(continuation)message.push(originText(continuation)+'。将上轮题目和此阶段的公开稿发送给 '+participants.join('、')+'，可能按预算节选。')
- if(materials.length)message.push('向 '+participants.join('、')+' 发送 '+materials.length+' 份材料的提取文字，可能按预算节选。报告在房间内公开。')
+ const message=[],receivers=manual?participants.join('、'):'自动选出的 2–3 位成员（从 '+participants.join('、')+' 中选择）'
+ if(continuation)message.push(originText(continuation)+'。将上轮题目和此阶段的公开稿发送给 '+receivers+'，可能按预算节选。')
+ if(materials.length)message.push('向 '+receivers+' 发送 '+materials.length+' 份材料的提取文字，可能按预算节选。报告在房间内公开。')
  if(paused.length)message.push('恢复 '+paused.join('、')+'，研究后仍保持启用。')
  if(message.length)confirmAction(message.join(' ')+' 确认发起研究？',start)
  else return start()
@@ -535,12 +537,21 @@ async function generateGoal(d:Room,goal:string){
    if(tab===0)navigate(3)
  }
 }
+// The user brings a goal, not a team. An empty room gets the models this machine is signed in to.
+function formTeam(){
+ note('正在检测本机可用的模型…')
+ return command('team-auto')
+}
 async function startGoal(){
  if(switching()||!board?.online||reading||writer?.gen===roomGen)return
  // A continuation, attachments or an explicit research setup already specify intent.
  if(continuation||flow.value||materials.length||excluded.size||all.checked)return post('research')
  const goal=area.value.trim()
  if(!goal){note('请先输入目标');area.focus();return}
+ if(!board.peers?.length){
+   if(!await formTeam()||switching()||!board?.peers?.length||area.value.trim()!==goal)return
+   return startGoal()
+ }
  const lock={gen:roomGen},d=board
  writer=lock
  serial.board++
@@ -929,6 +940,7 @@ function studyView(d:Room){
  const summary=el(question,'summary',short(s.question,160),'copy')
  summary.style.fontWeight='600';summary.style.fontSize='17px';summary.style.marginTop='9px'
  if(s.workflow)el(top,'div','工作流 · '+s.workflow.name,'muted')
+ if(s.staffing)el(top,'small',s.staffing,'muted')
  if(s.materialNames?.length)el(top,'small','本轮材料 · '+s.materialNames.join('、'),'muted')
  if(s.question.length>160)el(question,'div',s.question,'copy')
  else question.replaceWith(summary)
@@ -997,13 +1009,13 @@ function paint(){
    const meta=(m.model||m.runtime)+' · '+(m.paused?'暂停':status||m.state)
    el(desc,'div',meta,'muted cut').title=meta
  }
- if(!members.length)el(roster,'p','还没有团队，点下方「成员与团队」添加席位或导入预设。','muted')
+ if(!members.length)el(roster,'p','还没有团队。输入目标后点「开始」会自动组队，也可在「成员与团队」中手动添加。','muted')
  $('#start').hidden=!!d.online
  $('footer').hidden=false;fit()
  $('#compose').hidden=blocked||tab>=3
  $('#settings').hidden=tab!==0
  $('#setup').hidden=tab!==0
- $('#count').textContent='本轮成员 · '+n+' 人'
+ $('#count').textContent=chosen()?'本轮成员 · '+n+' 人':'本轮成员 · 自动选择'
  const names=$('#names');names.replaceChildren()
  for(const m of members){
    const label=el(names,'label','','row')
@@ -1023,14 +1035,15 @@ function paint(){
  $('#allLabel').hidden=enabled.length===members.length
  renderFlow(n);sourceBar()
  const actions=$('#actions');actions.replaceChildren()
- area.placeholder=[continuation?(continuation.kind==='ask'?'输入针对上轮材料的问题…':'补充'+intents[continuation.kind]+'要求（可选）…'):flow.value?'补充本轮研究对象或要求（可选）…':'输入目标，例如分析故障原因或修复登录错误…','向团队发言…','输入任务说明…'][tab]||''
+ area.placeholder=[continuation?(continuation.kind==='ask'?'输入针对上轮材料的问题…':'补充'+intents[continuation.kind]+'要求（可选）…'):flow.value?'补充本轮研究对象或要求（可选）…':'输入目标，例如分析故障原因或修复登录错误…','向团队发言，圆桌会选择合适的成员回应，也可用 @成员名 指定或写「大家」…','输入任务说明…'][tab]||''
  if(tab===0){
-   btn(actions,'开始',startGoal,'primary').disabled=reading||!d.online||n<2||!!missing.length||materials.length<Number(field('min').value)
+   btn(actions,'开始',startGoal,'primary').disabled=reading||!d.online||(members.length?n<2:!!flow.value||materials.length>0||!!continuation)||!!missing.length||materials.length<Number(field('min').value)
    advanced($('#setup'),d.project?.path??'')
  }
  else if(tab<=2)btn(actions,tab===1?'发送讨论':'发布任务',()=>post(tab===1?'say':'task'),'primary').disabled=!d.online
- const estimate=mode.value==='quick'?String(n+1):mode.value==='full'?String(3*n+1):(2*n+1)+'–'+(3*n+1)
- $('#hint').textContent=blocked?'当前工作进行中，切换页面不会中止调度。':tab===0?n<2?'独立研究至少需要两位成员。':'预计 '+estimate+' 次席位调度，重试另计。材料可能发送给供应商。':tab<3?'⌘ / Ctrl + Enter 发送':''
+ const count=(least:number,most:number)=>mode.value==='quick'?[least+1,most+1]:mode.value==='full'?[3*least+1,3*most+1]:[2*least+1,3*most+1]
+ const estimate=[...new Set(chosen()?count(n,n):count(2,Math.min(3,n)))].join('–')
+ $('#hint').textContent=blocked?'当前工作进行中，切换页面不会中止调度。':tab===0?!members.length?'开始后先用本机已登录的模型自动组队。':n<2?'独立研究至少需要两位成员。':'预计 '+estimate+' 次席位调度，重试另计。材料可能发送给供应商。':tab<3?'⌘ / Ctrl + Enter 发送':''
  const opened=Array.from(content.querySelectorAll('details')).filter(e=>e.open).map(e=>e.dataset.key||e.querySelector('summary')?.textContent)
  // Repaints replace the content. Keep the cursor in whichever note or form field had it.
  const focused=document.activeElement

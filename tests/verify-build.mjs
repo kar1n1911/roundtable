@@ -1293,7 +1293,7 @@ test('七人团队盲审、汇总、规划、跨公司复核与补丁',async t=>
  }
  try{
   await send('team-import',{json:JSON.stringify(teams[0]),teamMode:'only'})
-  await send('research',{body:'test'})
+  await send('research',{body:'test',participants:teams[0].members.map(m=>m.who)})
   await wait('research/v1/'+room,r=>r?.phase==='done')
   assert.equal(calls.length,22)
   assert.equal(calls.at(-1).role,'recorder')

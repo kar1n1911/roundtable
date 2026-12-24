@@ -173,7 +173,7 @@ function addView(content:HTMLElement,d:Room){
  if(!form.session&&form.effort==='auto')kit.el(section,'small','讨论用低档，执行用中档，规划、研究作答和复核用高档。更高档位仅手动开启。较高等级可能增加等待时间和用量。')
  if(!duplicate&&d.former?.includes(who))kit.el(section,'p','重新使用此成员名会继承其历史任务和笔记。','warn')
  if(duplicate)kit.el(section,'p','此名称已占用，请换一个名字。','warn')
- kit.el(section,'p','启动后会向所选服务发送本房间近期讨论和任务。每名成员每轮最多两次调用，同一账号共享额度。','muted')
+ kit.el(section,'p','添加后不会立即调用。成员被选中回应时会收到加入之后的讨论和房间任务，一条消息通常最多触发 4 次模型调用，同一账号共享额度。','muted')
  kit.btn(section,'添加并启动 · '+who,async()=>{
    const ok=await kit.command('start',who,{provider:form.provider,effort:form.effort,model:form.model.trim(),session:form.session.trim(),role:form.role,port:form.port})
    if(ok){form={...form,alias:'',session:'',effort:form.session?'auto':forNewMember(form.effort)};kit.rerender()}
@@ -343,7 +343,7 @@ function teamView(content:HTMLElement,d:Room){
    const grid2=kit.box(section,'wf-grid')
    select(grid2,'导入方式','t-mode',team.mode,[{value:'paused',label:'仅添加缺少的成员，保持排除'},{value:'start',label:'启用这支团队，保留其他成员'},{value:'only',label:'仅启用这支团队，排除其他成员'}],v=>{team.mode=v;kit.rerender()},busy,'wide')
    if(team.mode==='only'&&others.length)kit.el(section,'p','将排除 '+others.map(p=>p.who).join('、'),'warn')
-   if(team.mode!=='paused')kit.el(section,'p','启用将向对应服务发送本房间近期讨论和任务，可能消耗额度。请先完成对应入口的登录。','warn')
+   if(team.mode!=='paused')kit.el(section,'p','启用后，成员被选中回应时会收到讨论和任务并消耗额度。请先完成对应入口的登录。','warn')
    if(!d.online)kit.el(section,'small','导入将启动后台，其他房间已启用的成员也可能继续运行。')
    kit.btn(section,team.mode==='paused'?'导入并保持排除':'确认并启用团队',async()=>{
      const teamMode=team.mode
@@ -363,7 +363,8 @@ export function membersView(content:HTMLElement,d:Room,active:boolean){
  const peers=d.peers??[]
  const list=kit.el(content,'section')
  kit.el(list,'h3','成员 · '+peers.length)
- if(!peers.length)kit.el(list,'p','还没有成员。可在下方添加模型，或导入团队预设。','muted')
+ if(!peers.length)kit.el(list,'p','还没有成员。自动组队会检测本机已登录的模型并分配角色，也可在下方手动添加。','muted')
+ if(!active&&!peers.length)kit.btn(list,'自动组队',()=>{kit.note('正在检测本机可用的模型…');return kit.command('team-auto')},'primary').disabled=!!d.legacyService
  for(const peer of peers)seatView(list,d,peer,active)
  if(!active){addView(content,d);teamView(content,d)}
 }

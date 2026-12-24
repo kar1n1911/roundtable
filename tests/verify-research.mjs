@@ -55,7 +55,7 @@ async function researchTeam(t){
  }
  m=create()
  const ask=(action='',member='',body='',room='demo')=>m.request({room,op:'read',action,member,body})
- const start=()=>ask('research','','same problem')
+ const start=()=>m.request({room:'demo',op:'read',action:'research',body:'same problem',participants:['chatgpt','codex','claude']})
  for(const who of ['chatgpt','codex','claude']){
    await ask('start',who)
    storage.set('memory/demo/'+who,[{text:'PRIVATE NOTE'}])
@@ -66,7 +66,7 @@ async function researchTeam(t){
  },get team(){return m}}
 }
 
-test('isolated inputs, sealed submissions, restart, retry, atomic reveal, anonymous peer reviews, dispute, consensus, rotation, cancellation',async t=>{
+test('isolated inputs, sealed submissions, restart, retry, atomic reveal, anonymous peer reviews, dispute, consensus, cancellation',async t=>{
  const {dir,calls,read,ask,start,storage,restart}=await researchTeam(t)
  await start();await flush()
  assert.equal(calls.length,3)
@@ -117,7 +117,7 @@ test('isolated inputs, sealed submissions, restart, retry, atomic reveal, anonym
  for(const x of calls.splice(0))x.resolve('[OK]')
  await flush()
  assert.equal(calls.length,1)
- assert.notEqual(calls[0].p.who,editor)
+ assert.equal(calls[0].p.who,editor,'the strongest reviewer writes the synthesis')
  calls.shift().resolve('second summary')
  await flush()
  assert.equal(reports('demo',dir).length,7)
@@ -154,6 +154,34 @@ test('selected seats, bounded material excerpts, cleanup',async t=>{
  }
  assert.equal((await ask()).study.phase,'done')
  assert.ok(!storage.get('research/v1/demo').materials)
+})
+
+test('seats, editor and budget follow from the question when the user names none',async t=>{
+ const {team:m,calls,ask,storage}=await researchTeam(t)
+ const run=extra=>m.request({room:'demo',op:'read',action:'research',body:'比较两个方案',...extra})
+ const {study}=await run();await flush()
+ // ChatGPT and Codex belong to one company, so only one of them joins Claude.
+ assert.equal(calls.length,2)
+ assert.ok(calls.some(c=>c.p.who==='claude'))
+ assert.equal(study.editor,'claude')
+ assert.equal(study.budget,32)
+ assert.match(study.staffing,/按分析类问题选择/)
+ await ask('cancel-research')
+ const large=await run({materials:[{name:'a.txt',text:'x'.repeat(40000)}]})
+ assert.equal(large.study.budget,64)
+ await ask('cancel-research')
+ const workflow={name:'写作',brief:'写',requirement:'无',output:'文',minFiles:0,mode:'quick',participants:[],budget:0,recover:true}
+ const written=await run({workflow})
+ assert.match(written.study.staffing,/按写作类问题选择/)
+ assert.equal(written.study.recover,true)
+ await ask('cancel-research')
+ // A client cannot pass off its own explanation, and a saved team still has to match.
+ assert.doesNotMatch((await run({staffing:{editor:'codex',text:'forged'}})).study.staffing,/forged/)
+ await ask('cancel-research')
+ await assert.rejects(run({workflow:{...workflow,participants:['claude','codex']}}),/席位不一致/)
+ for(const p of ['codex','chatgpt'])await ask('pause',p)
+ await assert.rejects(run(),/至少两位/)
+ assert.equal(storage.get('research/v1/demo').phase,'cancelled')
 })
 
 const live=process.argv.includes('--live')

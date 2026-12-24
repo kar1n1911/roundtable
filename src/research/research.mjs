@@ -4,6 +4,7 @@ import {inWorkspace} from '../runtime/runtime.mjs'
 import {forStage,frozenEffort} from '../runtime/effort.mjs'
 import {randomUUID,randomInt} from 'node:crypto'
 import {roles} from '../team/profiles.mjs'
+import {bestEditor,fitBudget} from '../team/staffing.mjs'
 import {researchCall} from '../runtime/runtime.mjs'
 
 const stages={
@@ -66,7 +67,7 @@ export function view(r){
  if(!r)return null
  const now=Date.now(),names=targets(r),elapsed=(end,start)=>start?Math.max(0,Math.floor((end-start)/1000)):0
  const submitted=names.filter(w=>r.drafts[w]).length
- return {...(r.source?{source:r.source}:{}),...(r.workflow?{workflow:r.workflow}:{}),...(r.materialNames?{materialNames:r.materialNames}:{}),phase:r.phase,question:r.question,round:r.id,editor:r.editor,budget:r.budget,recover:r.recover,
+ return {...(r.source?{source:r.source}:{}),...(r.workflow?{workflow:r.workflow}:{}),...(r.staffing?{staffing:r.staffing}:{}),...(r.materialNames?{materialNames:r.materialNames}:{}),phase:r.phase,question:r.question,round:r.id,editor:r.editor,budget:r.budget,recover:r.recover,
    calls:r.calls,elapsed:elapsed(r.finished??now,r.created),progress:r.progress??[],skipped:r.skipped??{},
    submitted:active(r)?submitted:0,total:active(r)?names.length:0,
    status:r.people.map(p=>{
@@ -166,16 +167,19 @@ export function research(storage,serial,publish,invoke=researchDraft,accessFor=(
      if(people.length<2)throw Error('请先启动至少两位成员')
      if(people.some(p=>p.runtime==='orca-chat'))throw Error('为避免已有会话历史影响独立作答，请暂停原生会话或改用独立 agy')
      for(let i=people.length-1;i>0;i--){const j=randomInt(i+1);[people[i],people[j]]=[people[j],people[i]]}
-     const editor=people.find(p=>p.role==='recorder')??people.find(p=>p.who!==r?.editor)??people[0]
-     const {budget=64,recover=true}=options
-     budgetBytes(budget)
+     const {recover=true,staffing}=options
+     const editor=people.find(p=>p.who===staffing?.editor)??people.find(p=>p.who===bestEditor(people,r?.editor))
      if(typeof recover!=='boolean')throw Error('自动恢复设置无效')
      const now=Date.now()
      const materials=validateMaterials(options.materials)
      const materialNames=Object.keys(materials)
      if(materialNames.length||continuation)fitHistory({question,materials:{...materials},prior:{...continuation?.prior}},26215)
+     // Text-only seats read project files inside the same budget.
+     const reads=people.some(p=>['oauth','local'].includes(p.runtime))&&!!await accessFor(room)
+     const budget=options.budget||fitBudget({question,materials:{...materials},prior:{...continuation?.prior}},people.length,reads)
+     budgetBytes(budget)
      const workflow=options.workflow?{name:options.workflow.name,mode:options.workflow.mode}:null
-     r={...(continuation?{source:continuation.source,prior:continuation.prior}:{}),...(workflow?{workflow}:{}),...(materialNames.length?{materials,materialNames}:{}),budget,recover,created:now,phaseStart:now,stats:{},calls:0,progress:[],skipped:{},id:randomUUID(),room,question:question.trim(),phase:'answer',people,editor:editor.who,public:{},drafts:{},errors:{},started:{}}
+     r={...(continuation?{source:continuation.source,prior:continuation.prior}:{}),...(workflow?{workflow}:{}),...(staffing?{staffing:staffing.text}:{}),...(materialNames.length?{materials,materialNames}:{}),budget,recover,created:now,phaseStart:now,stats:{},calls:0,progress:[],skipped:{},id:randomUUID(),room,question:question.trim(),phase:'answer',people,editor:editor.who,public:{},drafts:{},errors:{},started:{}}
      await save(r)
    }else if(action==='cancel-research'&&active(r)){
      abort(r);delete r.materials;delete r.prior;r.finished=Date.now();r.phase='cancelled';r.drafts={};r.errors={};await save(r)
