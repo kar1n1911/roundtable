@@ -59,11 +59,11 @@ export function staff(members){
  return out
 }
 
-export function createPlan({goal='',tasks,members,now=0}){
+export function createPlan({goal='',tasks,members,now=0,author=''}){
  const ms=members.map(m=>({who:m.who,runtime:m.runtime,model:m.model??'',role:m.role,paused:!!m.paused,profile:profileFor(m),running:0,
    quota:{remaining:m.quota?.remaining??100,resetAt:m.quota?.resetAt??null},cooldownUntil:0}))
  if(!ms.some(m=>!m.paused))throw Error('没有可用成员')
- const s={goal,members:ms,staffing:staff(ms),tasks:tasks.map(t=>task0(t)),log:[],status:'running',wakeAt:null,started:now}
+ const s={goal,...(author?{author}:{}),members:ms,staffing:staff(ms),tasks:tasks.map(t=>task0(t)),log:[],status:'running',wakeAt:null,started:now}
  const ids=new Set(s.tasks.map(t=>t.id))
  for(const t of s.tasks)for(const d of t.deps)if(!ids.has(d))throw Error(t.id+' 依赖未知任务 '+d)
  note(s,now,'自动分工：'+KINDS.map(k=>KIND_LABEL[k]+' '+s.staffing[k].join('、')).join('；'))
@@ -71,7 +71,7 @@ export function createPlan({goal='',tasks,members,now=0}){
 }
 function task0(t,extra={}){
  return {id:t.id,title:t.title??t.id,kind:inferKind(t),deps:[...(t.deps??[])],files:[...(t.files??[])],state:'pending',
-   attempts:0,failures:0,timeouts:0,excluded:[],gen:0,pinned:t.owner||null,...extra}
+   attempts:0,failures:0,timeouts:0,excluded:[],gen:0,pinned:t.owner||null,...(t.checks?.length?{checked:true}:{}),...extra}
 }
 const member=(s,who)=>s.members.find(m=>m.who===who)
 const taskOf=(s,id)=>s.tasks.find(t=>t.id===id)
@@ -98,6 +98,12 @@ export function planCost(s,m,now){
    c+=share*costIn(m,t.kind,now)
  }
  return Math.ceil(c)
+}
+// What the rest of the plan will still take from this member, including calls in flight that no reading shows yet.
+export function owed(s,m,now){
+ let c=planCost(s,m,now)
+ for(const t of s.tasks)if(t.running?.who===m.who)c+=costIn(m,t.running.op==='implement'?t.kind:t.running.op==='review'?'review':'design',now)
+ return c
 }
 function fits(m,kind,mode,now,s){
  if(mode!=='new')return left(m)>0
@@ -142,12 +148,13 @@ function place(s,t,now){
  const pool=staffed.length&&!t.remedy?staffed:s.members.filter(usable)
  const mode=t.remedy?'wrapup':'new'
  const ok=pool.filter(m=>free(m,now)&&fits(m,t.kind,mode,now,s))
- if(ok.length)return best(ok,t.kind)
+ // Whoever wrote the acceptance checks implements the task only when nobody else can.
+ if(ok.length)return best(ok,t.kind,m=>t.checked&&m.who===s.author?-5:0)
  const low=pool.filter(m=>!fits(m,t.kind,mode,now,s))
  if(low.length===pool.length&&pool.length){
    const at=Math.min(...low.map(m=>m.quota.resetAt??Infinity))
    const why=begun(s)?'，低于计划内底线 '+FLOOR+'%，暂停计划':'，整轮预计 '+pool.map(m=>planCost(s,m,now)+'%').join('、')+'，低于保留线不开新任务'
-   waitFor(s,t,now,pool.map(m=>m.who+' 剩余 '+left(m)+'%').join('、')+why+(Number.isFinite(at)?'，等待额度重置':''))
+   waitFor(s,t,now,pool.map(m=>m.who+' 剩余 '+left(m)+'%'+(m.reserved?'（已为先批准的计划留出 '+m.reserved+'%）':'')).join('、')+why+(Number.isFinite(at)?'，等待额度重置':''))
  }else waitFor(s,t,now,'等待 '+pool.map(m=>m.who).join('、')+' 空闲')
  return null
 }
@@ -233,7 +240,11 @@ export function tick(s,now){
 export function report(s,ev,now){
  if(ev.type==='quota'){
    const m=member(s,ev.who)
-   if(m)m.quota={remaining:ev.remaining,resetAt:ev.resetAt??null}
+   if(m){
+     m.quota={remaining:ev.remaining,resetAt:ev.resetAt??null}
+     if(ev.reserved)m.reserved=ev.reserved
+     else delete m.reserved
+   }
    return
  }
  if(ev.type==='restart'){
@@ -277,7 +288,7 @@ export function report(s,ev,now){
    const {files,deps,child}=ev.defer
    if(child)s.tasks.push(task0(child))
    Object.assign(t,{files:[...files],deps:[...deps],kind:inferKind({files}),state:'pending',pinned:t.worker})
-   note(s,now,t.id+' 等待前置任务集成')
+   note(s,now,t.id+(deps.some(d=>taskOf(s,d)?.state!=='integrated')?' 等待前置任务集成':' 稍后重新开始'))
    return
  }
  if(op==='implement'){
@@ -421,5 +432,6 @@ export function simulate(plan,{outcome=()=>({}),start=0,events=[],maxSteps=10000
 export function forecast(sim){
  const mins=Math.round((sim.end-sim.start)/MIN)
  const done=sim.state.tasks.filter(t=>t.state==='integrated').length
- return '预计 '+mins+' 分钟完成 '+done+' 个任务；额度消耗 '+Object.entries(sim.usage).map(([w,u])=>w+' '+u+'%').join('、')
+ const time=mins<180?mins+' 分钟':mins<2880?Math.round(mins/60)+' 小时':Math.round(mins/1440)+' 天'
+ return '预计 '+time+'完成 '+done+' 个任务；额度消耗 '+Object.entries(sim.usage).map(([w,u])=>w+' '+u+'%').join('、')
 }

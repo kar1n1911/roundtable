@@ -60,6 +60,16 @@ test('必需失败阻断，仍报告所有门禁，可选失败和跳过保留�
  await assert.rejects(run(detect(repo),repo,log,AbortSignal.abort()),{name:'AbortError'})
 })
 
+test('门禁已退出时，遗留的子进程不能拖住结果',async t=>{
+ const {repo,configure,log}=fixture(t)
+ const orphan=`const c=require('node:child_process').spawn(process.execPath,['-e','setTimeout(()=>{},20000)'],{stdio:'inherit',detached:true,windowsHide:true});c.unref();console.log('gate output')`
+ configure([{name:'orphan',cmd:['node','-e',orphan],required:true}])
+ const began=Date.now(),result=await run(detect(repo),repo,log)
+ assert.equal(result.ok,true,result.summary)
+ assert.ok(Date.now()-began<15000)
+ assert.match(readFileSync(log,'utf8'),/gate output/)
+})
+
 test('拒绝非法命令和无效字段',t=>{
  const {repo,configure}=fixture(t)
  for(const override of [{cmd:['bash']},{cmd:['../outside']},{cmd:['node',1]},{timeout:0},{required:'false'},{env:{A:1}}]){

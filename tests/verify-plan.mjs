@@ -347,6 +347,8 @@ describe('planner lifecycle',async()=>{
    '../runtime/effort.mjs':'export const forStage=p=>p',
    '../bus.mjs':'export const root="."',
    './checks.mjs':'export const syntaxErrors=async()=>[]',
+   './scheduler.mjs':'export * from '+JSON.stringify(new URL('../src/plan/scheduler.mjs',import.meta.url).href),
+   '../runtime/usage.mjs':'export * from '+JSON.stringify(new URL('../src/runtime/usage.mjs',import.meta.url).href),
    'node:fs':'export const mkdirSync=()=>{},writeFileSync=()=>{},renameSync=()=>{},lstatSync=()=>({isDirectory:()=>true})',
    './build.mjs':`
      export const normalize=x=>x, commandFor=x=>x, digest=JSON.stringify, dispatch=null
@@ -432,6 +434,8 @@ describe('planner lifecycle',async()=>{
    assert.equal(x.tasks[0].error,'保留诊断')
    assert.notEqual(x.error,'等待额度')
  }
+ // The forecast arrives after the draft, so it is not part of the comparison.
+ const same=({forecast,...saved},draft)=>assert.deepEqual(saved,draft)
  function partial(x){
    assert.equal(x.partial,'partial.patch')
    assert.deepEqual(x.partialTasks,['T1'])
@@ -483,7 +487,7 @@ describe('planner lifecycle',async()=>{
    await tick()
    assert.equal(f.calls(),1)
    assert.equal(f.signal.aborted,true)
-   assert.deepEqual(f.storage.get(key),next)
+   same(f.storage.get(key),next)
    clean(blocked)
  })
  test('late saves update only the historical version',async()=>{
@@ -492,7 +496,7 @@ describe('planner lifecycle',async()=>{
    const next=await f.draft(f.p,1)
    f.lateSave()
    assert.equal(f.storage.get(key+'/1').late,true)
-   assert.deepEqual(f.storage.get(key),next)
+   same(f.storage.get(key),next)
  })
  test('polling a recovered room launches exactly one resume without a shutdown marker',async()=>{
    const {storage,p}=await start()
@@ -534,7 +538,7 @@ describe('planner lifecycle',async()=>{
    assert.equal(storage.get(key+'/1').partial,undefined)
    await tick()
    partial(storage.get(key+'/1'))
-   assert.deepEqual(storage.get(key),next)
+   same(storage.get(key),next)
  })
  test('close blocks planning even without a task list',async()=>{
    const {storage}=fixture()
@@ -796,6 +800,120 @@ assert.match(readFileSync('${file}','utf8'),/${text}/)
    const saved=await draft(task('T1','a.txt',[{...valid,script:`import {writeFileSync} from 'node:fs';writeFileSync(${JSON.stringify(marker)},'')`}]))
    assert.equal(saved.status,'draft')
    assert.equal(existsSync(marker),false,'a draft must not run its checks before approval')
+ })
+})
+
+describe('planning without the user arranging it',()=>{
+ const room='auto',key='plan/'+room
+ const team=[['codex','reviewer'],['claude','architect'],['agy','writer']].map(([runtime,role])=>({who:runtime,runtime,role,model:''}))
+ const usage=table=>async p=>table[p.who]===undefined?null:{remaining:table[p.who],resetAt:Date.now()+3600000}
+ const one=(files=['a.txt'],extra={})=>({id:'T1',title:'T1',acceptance:'add a',files,inputs:[],deps:[],...extra})
+ const draft=(p,repo,people,task=one(),name=room)=>p.control({room:name,version:0,action:'plan-draft',repo,test:'node',json:JSON.stringify({goal:'g',tasks:[task]})},people)
+ const answer=({op,task})=>op==='review'?{approved:true,reason:'ok'}:change(task)
+
+ test('a failed drafter is replaced and the draft carries strengths, quota and a forecast',async t=>{
+   const {repo,open}=await repository(t),storage=memoryStorage(),asked=[]
+   const p=open(storage,{readUsage:usage({codex:80,claude:90}),ask:async(member,_rules,data)=>{
+     asked.push([member.who,data])
+     if(member.who==='claude')throw Error('登录已失效')
+     return {goal:'g',tasks:[one()]}
+   }})
+   await p.control({room,version:0,action:'plan-generate',repo,test:'node',goal:'g'},team)
+   const x=await settled(p,room)
+   assert.equal(x.status,'draft',x.error)
+   assert.equal(asked[0][0],'claude','the architect drafts first')
+   assert.equal(asked.length,2)
+   assert.equal(x.author,asked[1][0])
+   assert.match(x.spec.repairs[0].action,/改由 .* 起草/)
+   assert.match(x.spec.repairs[0].errors[0].detail,/登录已失效/)
+   const {roster}=asked[0][1]
+   assert.equal(roster.find(m=>m.who==='claude').remaining,90)
+   assert.equal('remaining' in roster.find(m=>m.who==='agy'),false)
+   assert.ok(roster.every(m=>m.strengths.length))
+   await until(()=>storage.get(key).forecast)
+   assert.match(storage.get(key).forecast.text,/预计 .*完成 1 个任务/)
+   assert.deepEqual(storage.get(key).forecast.unknown,['agy'])
+   assert.equal(storage.get(key).hash,x.hash)
+ })
+
+ test('a member short of quota does not draft while another can',async t=>{
+   const {repo,open}=await repository(t),asked=[]
+   const p=open(memoryStorage(),{readUsage:usage({codex:80,claude:10,agy:80}),ask:async member=>{asked.push(member.who);return {goal:'g',tasks:[one()]}}})
+   await p.control({room,version:0,action:'plan-generate',repo,test:'node',goal:'g'},team)
+   assert.equal((await settled(p,room)).status,'draft')
+   assert.equal(asked.length,1)
+   assert.notEqual(asked[0],'claude')
+ })
+
+ test('approval adopts unrelated commits and a changed team, and refuses touched files',async t=>{
+   const {repo,open}=await repository(t,{'gate.test.mjs':gate,'read.txt':'1\n','other.txt':'1\n'})
+   const p=open(memoryStorage(),{readUsage:false,ask:async(_m,_r,data)=>answer(data)})
+   const x=await draft(p,repo,pair(),one(['a.txt'],{inputs:['read.txt']}))
+   const edit=async file=>{writeFileSync(join(repo,file),'2\n');await git(repo,'add','.');await commit(repo,file)}
+   await edit('other.txt')
+   const head=await git(repo,'rev-parse','HEAD')
+   const people=[...pair().slice(0,1),{who:'C',runtime:'oauth'}]
+   await assert.rejects(p.control({room,version:1,action:'plan-approve',hash:x.hash},people.slice(0,1)),/至少两位/)
+   await p.control({room,version:1,action:'plan-approve',hash:x.hash},people)
+   const done=await settled(p,room)
+   assert.equal(done.status,'done',done.error)
+   assert.equal(done.spec.base,head)
+   assert.deepEqual(done.spec.people.map(m=>m.who),['A','C'])
+   assert.match(done.summary,/已改用最新提交/)
+   assert.match(done.summary,/按当前成员重新分工/)
+
+   const next=await p.control({room,version:1,action:'plan-draft',repo,test:'node',json:JSON.stringify({goal:'g',tasks:[one(['b.txt'],{inputs:['read.txt']})]})},pair())
+   await edit('read.txt')
+   await assert.rejects(p.control({room,version:2,action:'plan-approve',hash:next.hash},pair()),/已有新提交.*read\.txt/)
+   assert.equal(p.get(room).status,'draft')
+ })
+
+ test('a fixed owner who left the team still needs a new draft',async t=>{
+   const {repo,open}=await repository(t)
+   const p=open(memoryStorage(),{readUsage:false})
+   const x=await draft(p,repo,pair(),one(['a.txt'],{owner:'B'}))
+   await assert.rejects(p.control({room,version:1,action:'plan-approve',hash:x.hash},[pair()[0],{who:'C',runtime:'oauth'}]),/已停用或移除.*B/)
+ })
+
+ test('a later plan leaves the quota an earlier plan on the same account still needs',async t=>{
+   const {repo,open}=await repository(t),storage=memoryStorage()
+   const people=['one','two'].map(who=>({who,runtime:'codex',model:''}))
+   let release
+   const held=new Promise(resolve=>{release=resolve})
+   const p=open(storage,{readUsage:usage({one:90,two:90}),ask:async(_m,_r,data,signal)=>{
+     await Promise.race([held,new Promise((_,fail)=>signal.addEventListener('abort',()=>fail(signal.reason),{once:true}))])
+     return answer(data)
+   }})
+   for(const name of ['first','second']){
+     const x=await draft(p,repo,people,one(),name)
+     await p.control({room:name,version:1,action:'plan-approve',hash:x.hash},people)
+     await until(()=>storage.get('plan/'+name).usage,20000)
+     await delay(20)
+   }
+   const members=name=>p.get(name).sched.members
+   assert.ok(members('first').every(m=>!m.reserved),'the earlier plan never waits for the later one')
+   assert.ok(members('second').every(m=>m.reserved>0))
+   assert.ok(members('second').every(m=>m.quota.remaining<90))
+   release()
+   for(const name of ['first','second'])assert.equal((await settled(p,name)).status,'done')
+   assert.ok(Object.values(storage.get('call-minutes/v1')).some(x=>Object.values(x).some(v=>v.n>=1)))
+ })
+
+ test('reading one more committed file needs no approval, an absent one does',async t=>{
+   for(const [file,status] of [['extra.txt','done'],['absent.txt','blocked']]){
+     await t.test(file,async t=>{
+       const {repo,open}=await repository(t,{'gate.test.mjs':gate,'extra.txt':'x\n'})
+       let asked=0
+       const p=open(memoryStorage(),{readUsage:false,ask:async(_m,_r,data)=>data.op==='implement'&&!data.task.inputs.includes(file)&&++asked<4
+         ?{revision:{reason:'需要参考',change:{inputs:[file]}}}:answer(data)})
+       const x=await draft(p,repo,pair())
+       await p.control({room,version:1,action:'plan-approve',hash:x.hash},pair())
+       const end=await settled(p,room)
+       assert.equal(end.status,status,end.error)
+       assert.equal(end.proposals.length,status==='done'?0:1)
+       if(status==='done')assert.deepEqual(end.tasks[0].inputs,[file])
+     })
+   }
  })
 })
 
