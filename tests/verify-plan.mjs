@@ -859,13 +859,16 @@ describe('plan decisions',()=>{
    })
  }
 
- test('plan-decide requires workspace write access',async t=>{
+ test('plan-decide needs an open project, not a writable room',async t=>{
    workspace(t)
    const {manager}=await import('../src/team/team.mjs')
    const storage=new Map([['project/'+room,{path:process.cwd()}]])
    const team=manager({storage},()=>({events:[],tasks:[],cursor:0}))
    try{
-     await assert.rejects(team.request({...decision,op:'read'}),/只读/)
+     await assert.rejects(team.request({...decision,op:'read'}),/版本已变化/)
+     assert.equal(team.permissions(room).permission,'read')
+     storage.delete('project/'+room)
+     await assert.rejects(team.request({...decision,op:'read'}),/请先打开计划所在的项目/)
    }finally{await team.drain()}
  })
 })
