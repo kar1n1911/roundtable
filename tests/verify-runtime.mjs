@@ -168,9 +168,10 @@ else fs.writeFileSync(log,'Print mode: soft-denying tool confirmation "Bash" at 
   await assert.rejects(run('rwread','workspace'),/拒绝文件工具/)
   assert.equal(records().length,13)
   await team.request({room:'demo',op:'read',action:'start',provider:'gemini',member:'longagy',model:'long'})
+  await team.request({room:'demo',op:'say',body:'@longagy again'})
   const read=()=>act({room:'demo',who:'用户'},dir)
-  for(let i=0;i<500&&read().events.length<2;i++)await delay(30)
-  assert.equal(read().events.length,2)
+  for(let i=0;i<500&&read().events.length<3;i++)await delay(30)
+  assert.equal(read().events.length,3)
   assert.equal(read().events.at(-1).body,'测试🌈'.repeat(6000)+'END')
   const member=db.get('members-v3').find(x=>x.who==='longagy')
   assert.equal(member.health,'ok')
@@ -491,6 +492,7 @@ test('complete long messages, tasks, Unicode pages, room isolation, context and 
  const team=manager({storage},(room,after=0,input={})=>act({who:'用户',room,after,...input},dir),async()=>({op:'say',body:17}))
  try{
   await team.request({op:'read',room,action:'start',member:'gemini'})
+  await team.request({op:'say',room,body:'test'})
   await flush()
   const member=db.get('members-v3')[0]
   assert.equal(member.credit,2)

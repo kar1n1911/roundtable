@@ -15,15 +15,16 @@ function tool(name,description,properties,required=[]){
  return {name,description,inputSchema:{type:'object',properties,required,additionalProperties:false}}
 }
 const settings={
- budget:{type:'integer',enum:[32,64,96],description:'Input budget in KiB per research turn, default 64.'},
+ budget:{type:'integer',enum:[32,64,96],description:'Input budget in KiB per research turn. Omit it to fit the material.'},
+ participants:{type:'array',items:{type:'string'},minItems:2,uniqueItems:true,description:'Only when the user names the seats. Omit it and two or three are chosen by question, strengths and quota.'},
  recover:{type:'boolean',description:'Retry transient failures and interruptions twice per stage, default true.'},
  all:{type:'boolean',description:'Only when explicitly authorized, resume ALL excluded, failed or unconfirmed seats and leave active.'}
 }
-const scope=' Uses all active seats, may send project context and consume quota. Use only for user-requested work. Pass returned room and round to wait_result.'
+const scope=' May send project context and consume quota. Use only for user-requested work. Pass returned room and round to wait_result.'
 export const teamTools=[
  tool('list_teams','List existing room IDs, project basenames and active/total member counts.',{}),
  tool('team_status','Check a room before calling it. Shows names, remaining turns, permissions, busy state and latest study.',{room},['room']),
- tool('ask_team','Post as a unique non-member who and reset discussion turns. Members can pass.'+scope,{...question,who:{type:'string'}},['room','who','body']),
+ tool('ask_team','Post as a unique non-member who and reset discussion turns. One suitable member answers. Name members in the body to choose them, or write 大家 / everyone to reach all active seats.'+scope,{...question,who:{type:'string'}},['room','who','body']),
  tool('research','Start independent research with peer review and synthesis. Requires at least two active seats.'+scope,{...question,...settings},['room','body']),
  tool('run_team','Start research by unique project basename or room ID. Set all=true only when asked to activate everyone. start=true starts offline global scheduler.'+scope,{...question,...settings,project:{type:'string'},start:{type:'boolean'}},['body']),
  tool('research_control','Retry one failed seat, or explicitly skip a failed seat or cancel a study only at user request. Always supply the current round.',{room,round:{type:'string'},operation:{type:'string',enum:['retry','skip','cancel']},member:{type:'string'},permission:question.permission},['room','round','operation']),

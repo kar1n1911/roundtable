@@ -18,6 +18,8 @@ import {normalize,available,schedulable,label} from '../src/team/members.mjs'
 import {presets,parseTeam,preview,exportTeam} from '../src/team/templates.mjs'
 import {teamFile} from '../src/team/team-files.mjs'
 import {withEnv} from '../src/platform.mjs'
+import {chooseStudy,fitBudget,formTeam,route,studyTopic} from '../src/team/staffing.mjs'
+import {discover,pickGemini} from '../src/team/discover.mjs'
 import {fakeCli,removeTree,waitExit} from './fixtures.mjs'
 
 const room='demo',member='工程师',key='members-v3'
@@ -139,6 +141,7 @@ if(process.argv[2]==='--check-upgrade'){
 
  registerMemberTests()
  registerTeamTests()
+ registerStaffingTests()
  registerTemplateTests()
 }
 
@@ -244,7 +247,7 @@ function registerMemberTests(){
   assert.deepEqual(names(db.get('research/v1/'+room).people),expected)
   await change('cancel-research')
   await change('mcp-research',{permission:(await change('mcp-status')).permission,body:'恢复后研究',resume:['故障','确认']})
-  assert.deepEqual(names(db.get('research/v1/'+room).people),[...expected,'故障','确认'].sort())
+  assert.deepEqual(names(db.get('research/v1/'+room).people),['故障','确认'].sort(),'named seats come first and fill the study')
   assert.deepEqual(db.get(key).map(p=>p.paused),[false,false,false,false,true])
  })
 
@@ -618,7 +621,7 @@ function registerMemberTests(){
    await add('G1','gemini','',{session:'123456789'})
    await assert.rejects(add('G2','gemini','',{session:'123456789'}),/已绑定/)
    await change('G1','detach')
-   await team.request({room,op:'say',body:'go'})
+   await team.request({room,op:'say',body:'大家 go'})
    await flush()
    assert.equal(pending.length,6)
    assert.deepEqual(pending.slice(0,3).map(({p})=>command(p,'','')[1].at(-1)),['opus','sonnet','opus'])
@@ -671,7 +674,7 @@ function registerTeamTests(){
    await change('chatgpt','start',{model:'test'})
    await change('claude','start',{role:'analyst'})
    await change('gemini','start',{session:'orca_session_id:12345678'})
-   await m.request({room,op:'task',body:'check'})
+   await m.request({room,op:'task',body:'大家 check'})
    await Promise.all([m.tick(),m.tick()])
    assert.deepEqual(calls.map(x=>x.p.runtime),['oauth','claude','orca-chat'])
    assert.equal(calls[1].p.role,'analyst')
@@ -763,10 +766,11 @@ function registerTeamTests(){
    for(const op of ['approve','reject','submit']){
     calls.length=0
     const r='conflict-'+op
+    await m.request({room:r,op:'read',member:'claude',action:'start'})
     const taskId=read(r,0,{who:'用户',op:'task',body:'task-'+op}).tasks[0].id
     read(r,0,{who:'other',op:'claim',id:taskId})
     if(op!=='submit')read(r,0,{who:'other',op:'submit',id:taskId,body:'work'})
-    await m.request({room:r,op:'read',member:'claude',action:'start'})
+    await m.tick()
     await settle()
     assert.equal(calls.length,1,op+' 初始调用')
     if(op!=='submit')read(r,0,{who:'reviewer',op:'approve',id:taskId})
@@ -904,5 +908,125 @@ function registerTemplateTests(){
    const dup=structuredClone(gpt)
    dup.members.push(dup.members[0])
    await assert.rejects(send(dup),/重名/)
+ })
+}
+
+function registerStaffingTests(){
+ const trio=[['claude','claude','architect'],['codex','codex','engineer'],['gemini','agy','recorder']].map(([who,runtime,role])=>({who,runtime,role,model:''}))
+ const quota=(remaining,resetAt=Date.now()+3600000)=>({remaining,resetAt})
+
+ test('研究按问题类型、额度和公司选择席位，由复核能力最强者综合',()=>{
+   const pick=(question,usage={},people=trio,workflow)=>chooseStudy({people,topic:studyTopic(question,workflow),usage:new Map(Object.entries(usage))})
+   assert.equal(pick('审计项目的测试覆盖').participants.length,3)
+   assert.deepEqual(pick('比较两个架构方案',{claude:quota(90),codex:quota(90),gemini:quota(90)}).participants,['claude','codex'])
+   assert.equal(pick('比较方案',{claude:quota(90),codex:quota(20),gemini:quota(90)}).participants.includes('codex'),false)
+   assert.equal(studyTopic('写点东西',{mode:'quick'}).kind,'docs')
+   const plain=trio.map(p=>({...p,role:'analyst'}))
+   assert.equal(pick('比较方案',{},plain).editor,'claude')
+   assert.match(pick('比较方案',{},plain).text,/额度未知/)
+   assert.throws(()=>pick('比较方案',{claude:quota(20),codex:quota(20),gemini:quota(20)}),/额度不足以开始新研究.*恢复/)
+   const same=[plain[0],{...plain[0],who:'claude-2'}]
+   assert.match(pick('比较方案',{},same).text,/同一家公司/)
+   // An unrelated weak local model does not stand in for a second opinion.
+   assert.equal(pick('比较方案',{},[...same,{who:'本地',runtime:'local',role:'analyst'}]).participants.includes('本地'),false)
+   assert.throws(()=>pick('比较方案',{},plain.slice(0,1)),/至少两位/)
+ })
+
+ test('预算取能完整放下材料的最小一档',()=>{
+   assert.equal(fitBudget({question:'q'},2),32)
+   assert.equal(fitBudget({question:'q'},2,true),64)
+   assert.equal(fitBudget({question:'q',materials:{a:'x'.repeat(30000)}},2),64)
+   assert.equal(fitBudget({question:'q',materials:{a:'证'.repeat(40000)}},2),96)
+ })
+
+ test('一条消息按点名、任务、上下文和专长依次选择回应者',()=>{
+   const at=(body,extra={},op='say')=>route({seq:9,who:'用户',op,body,...extra},{people:trio,tasks:[{id:7,title:'x',owner:'gemini'}],events:extra.events??[]})
+   assert.deepEqual(at('让codex看看').seats,['codex'])
+   assert.deepEqual(at('@gemini 和 claude 分别说说').seats.sort(),['claude','gemini'])
+   assert.deepEqual(at('codex-2 是什么').seats,['claude'],'a longer name is not a mention')
+   assert.equal(at('大家怎么看').seats.length,3)
+   assert.deepEqual(at('#7 进展如何').seats,['gemini'])
+   assert.deepEqual(at('修复登录报错').seats,['codex'])
+   assert.deepEqual(at('检查有没有安全漏洞').seats,['claude'])
+   const events=[{seq:5,who:'gemini',op:'say',body:'x'}]
+   assert.deepEqual(at('你刚才的结论依据是什么',{events}).seats,['gemini'])
+   assert.deepEqual(at('修复它',{},'task').seats,['codex'])
+   const submitted=route({seq:9,who:'codex',op:'submit',body:'done',task:7},{people:trio,tasks:[{id:7,owner:'codex'}]})
+   assert.deepEqual(submitted.seats,['claude'])
+   assert.deepEqual(route({seq:9,who:'claude',op:'reject',body:'no',task:7},{people:trio,tasks:[{id:7,owner:'codex'}]}).seats,['codex'])
+ })
+
+ async function trioBoard(t,run){
+   const x=teamBoard(t,run)
+   for(const p of trio)await x.team.request({room,op:'read',action:'start',member:p.who,role:p.role})
+   return x
+ }
+ test('只有被选中的成员回应，其他成员的发言不再引发新一轮',async t=>{
+   const {team,calls,read}=await trioBoard(t)
+   assert.equal(calls.length,0,'joining a room does not call a model')
+   await team.request({room,op:'say',body:'检查有没有安全漏洞'});await settle()
+   assert.deepEqual(calls.map(c=>[c.p.who,c.board.assigned]),[['claude',true]])
+   calls[0].resolve({op:'say',body:'没有'});await settle();await team.tick();await settle()
+   assert.equal(calls.length,1)
+   await team.request({room,op:'say',body:'大家补充一下'});await settle()
+   assert.equal(calls.length,4)
+   for(const c of calls.slice(1))c.resolve({op:'say',body:c.p.who})
+   await settle();await team.tick();await settle()
+   assert.equal(calls.length,4,'answers from other members are not a new question')
+   assert.equal(read(room).events.length,6)
+ })
+
+ test('未点名的成员失败时由下一位接手，点名的不替换',async t=>{
+   const failed=[]
+   const {team,peer,read}=await trioBoard(t,async p=>{
+     if(p.who!=='codex'){failed.push(p.who);throw Error('登录已失效')}
+     return {op:'say',body:'接手'}
+   })
+   await team.request({room,op:'say',body:'检查有没有安全漏洞'});await settle()
+   assert.deepEqual(failed,['claude'])
+   assert.equal(peer(room,'claude').health,'failed')
+   assert.equal(read(room).events.at(-1).body,'接手')
+   await team.request({room,op:'say',body:'@gemini 你怎么看'});await settle()
+   assert.deepEqual(failed,['claude','gemini'])
+   assert.equal(read(room).events.at(-1).who,'用户')
+ })
+
+ test('一条消息的模型调用总数有上限，包括纠正',async t=>{
+   let count=0
+   const {team}=await trioBoard(t,async()=>{count++;throw Object.assign(Error('不合规'),{protocol:true})})
+   await team.request({room,op:'say',body:'检查有没有安全漏洞'});await settle();await team.tick();await settle()
+   assert.equal(count,4)
+ })
+
+ test('新成员不读取加入之前的讨论',async t=>{
+   const {team,calls,read,peer}=teamBoard(t)
+   for(let i=0;i<3;i++)read(room,0,{who:'用户',op:'say',body:'旧消息'+i})
+   await team.request({room,op:'read',action:'start',member:'claude'})
+   await team.request({room,op:'say',body:'新问题'});await settle()
+   assert.equal(calls.length,1)
+   assert.deepEqual(discussionData(peer(room),calls[0].board).events.map(e=>e.body),['新问题'])
+ })
+
+ test('自动组队只使用已登录的入口，按长处分配角色',async t=>{
+   const out={claude:'{"loggedIn":true}',codex:'Logged in',agy:'Gemini Models\tWeekly Limit Remaining\t35%'}
+   const probe=(names,extra={})=>discover([],{run:async name=>{if(!names.includes(name))throw Error('missing');return out[name]},
+     models:async()=>({ids:['claude-opus-5-5','gemini-3-flash','gemini-4-pro'],efforts:{'gemini-4-pro':['low','medium','high']}}),oauth:()=>false,...extra})
+   const all=await probe(['claude','codex','agy'])
+   assert.deepEqual(formTeam(all).map(m=>[m.member,m.role,m.model,m.effort]),[['claude','architect','','auto'],['codex','engineer','','auto'],['gemini','recorder','gemini-4-pro','medium']])
+   assert.deepEqual(formTeam(await probe(['claude'])).map(m=>[m.member,m.role]),[['claude','architect'],['claude-2','auditor']])
+   assert.deepEqual(formTeam(await probe(['claude','codex'],{oauth:()=>true})).map(m=>m.provider),['claude','codex'],'one account per company')
+   assert.deepEqual(formTeam(all,[{who:'c',runtime:'claude'},{who:'d',runtime:'codex'}]).map(m=>m.member),['gemini'])
+   assert.equal(pickGemini({ids:['claude-opus-5-5']}),undefined)
+   assert.deepEqual(await probe([]),[])
+
+   let found=all
+   const {team,peer,calls}=teamBoard(t,undefined,{discover:async()=>found})
+   const form=()=>team.request({room,op:'read',action:'team-auto'})
+   assert.deepEqual((await form()).peers.map(p=>p.who),['claude','codex','gemini'])
+   assert.equal(peer(room,'gemini').effort,'medium')
+   await settle();assert.equal(calls.length,0)
+   await assert.rejects(form(),/都已在团队中/)
+   found=[]
+   await assert.rejects(team.request({room:'empty',op:'read',action:'team-auto'}),/请先在终端登录/)
  })
 }

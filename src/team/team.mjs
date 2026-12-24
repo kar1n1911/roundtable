@@ -12,7 +12,12 @@ import {execute,selectModel,inWorkspace} from '../runtime/runtime.mjs'
 import {USER} from '../identity.mjs'
 import {basename} from 'node:path'
 import {isQuotaError,quotaResetAt} from '../runtime/quota.mjs'
+import {readings,usageReader} from '../runtime/usage.mjs'
+import {bestFor,chooseStudy,formTeam,route,studyTopic} from './staffing.mjs'
+import {discover} from './discover.mjs'
 
+// Model calls one message may cause in a discussion, whatever the reason: answers, corrections, retries, claims.
+const CALLS=4
 const clock=at=>new Date(at).toTimeString().slice(0,5)
 // Quota lookup can launch a CLI. Do not hold the manager queue while it runs.
 async function recovery(error,signal){
@@ -54,6 +59,56 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
  const id=p=>p.room+'/'+p.who
  const memoryKey=p=>'memory/'+id(p)
  const memory=async p=>await orca.storage.get(memoryKey(p))??[]
+ // Who answers the latest message. Kept per room so a restart neither repeats nor forgets a call.
+ const turnKey=room=>'turn/v1/'+room
+ const limit=turn=>Math.max(CALLS,Object.keys(turn.seats).length)
+ // Members talking to each other never opens a turn. Handing in, rejecting or releasing a task does call the next one.
+ async function advanceTurn(room,list,board,forced){
+   const saved=await orca.storage.get(turnKey(room))
+   const turn=saved?structuredClone(saved):{seq:Math.max(0,...list.map(p=>p.cursor??0)),question:0,calls:0,named:[],tried:[],seats:{}}
+   const people=list.filter(available)
+   for(const e of board.events.filter(e=>e.seq>turn.seq)){
+     const inside=list.some(p=>p.who===e.who)
+     if(!(inside?['submit','reject','release']:['say','task','submit','reject','release']).includes(e.op))continue
+     const last=e.seq===board.cursor?forced:undefined
+     const {seats,named,kind}=last?{seats:last,named:true}:route(e,{people,tasks:board.tasks,events:board.events})
+     if(!inside){
+       // A member still owing an answer to the previous message keeps it.
+       for(const [who,seq] of Object.entries(turn.seats))if((people.find(p=>p.who===who)?.cursor??Infinity)>=seq)delete turn.seats[who]
+       Object.assign(turn,{question:e.seq,calls:0,named:[],tried:[]})
+     }
+     turn.kind=kind??'review'
+     for(const who of seats)turn.seats[who]=e.seq
+     if(named)turn.named=[...new Set([...turn.named,...seats])]
+   }
+   turn.seq=Math.max(turn.seq,board.cursor)
+   if(JSON.stringify(turn)!==JSON.stringify(saved))await orca.storage.set(turnKey(room),turn)
+   return turn
+ }
+ async function spend(room){
+   const turn=await orca.storage.get(turnKey(room))
+   if(!turn||turn.calls>=limit(turn))return false
+   turn.calls++
+   await orca.storage.set(turnKey(room),turn)
+   return true
+ }
+ // The chosen member could not answer. Unless the user named it, the next best one takes the message over.
+ async function handOver(room,target,peers,question){
+   const turn=await orca.storage.get(turnKey(room)),seq=turn?.seats[target.who]
+   if(!seq||turn.named.includes(target.who)||turn.calls>=limit(turn))return
+   const next=bestFor(turn.kind??'review',peers.filter(p=>p.room===room&&p.who!==target.who&&schedulable(p)&&!turn.seats[p.who]&&!turn.tried.includes(p.who)))
+   if(!next)return
+   delete turn.seats[target.who]
+   turn.seats[next]=seq
+   turn.tried.push(target.who)
+   await orca.storage.set(turnKey(room),turn)
+   const ask=await orca.storage.get('ask/v1/'+room)
+   if(question&&ask?.question===question)await orca.storage.set('ask/v1/'+room,{...ask,members:ask.members.map(who=>who===target.who?next:who)})
+   delete target.retryQuestion
+   const peer=peers.find(p=>p.room===room&&p.who===next)
+   peer.credit=Math.max(1,peer.credit)
+   return next
+ }
  function clearWake(p){
    const key=id(p)
    if(wakeups.has(key)){
@@ -115,7 +170,8 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
      if(peers.some(x=>x.room===room&&x.who.toLowerCase()===member.toLowerCase()))throw Error('成员名已占用，请换一个名字')
      const role=input.role||def.role,model=input.model?.trim()||def.model
      if(!Object.hasOwn(roles,role)||(model&&!modelPattern.test(model)))throw Error('角色或模型无效')
-     const peer={...def,who:member,provider:def.who,room,role,model,cursor:0,credit:2,excluded:false,health:'ok',force:true}
+     const peer={...def,who:member,provider:def.who,room,role,model,cursor:read(room).cursor,credit:2,excluded:false,health:'ok',force:false}
+     peer.joined=peer.cursor
      if(def.runtime==='local'){
        if(!model)throw Error('请指定本机模型 ID')
        peer.port=localPort(input.port)
@@ -180,22 +236,23 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
    const batch=[]
    const list=peers.filter(p=>p.room===room)
    const before=JSON.stringify(peers)
+   const turn=await advanceTurn(room,list,board)
    for(const p of list){
      if(only&&p.who!==only)continue
      if(reset&&available(p))p.credit=2
      if(closed||!available(p)||jobs.has(id(p)))continue
      if(!schedulable(p)){
        if(p.health!=='cooldown'||!Number.isFinite(p.sleepUntil))continue
-       if(question)p.retryQuestion=question
+       if(question&&turn.seats[p.who])p.retryQuestion=question
        schedule(p)
        continue
      }
      if(p.health==='cooldown')clearWake(p)
-     const pendingQuestion=question??p.retryQuestion
+     const pending=turn.seats[p.who]>p.cursor
+     const pendingQuestion=pending||p.force?question??p.retryQuestion:undefined
      delete p.retryQuestion
-     const pending=board.events.some(e=>e.seq>p.cursor&&e.who!==p.who&&['say','task','submit','reject','release'].includes(e.op))
      if(!board.events.length||(!pending&&!p.force)){if(!p.conflict)p.state='空闲';continue}
-     if(!p.credit){p.state='本轮已达上限';continue}
+     if(!p.credit||!await spend(room)){p.state='本轮已达上限';continue}
      const {conflict,force}=p
      if(conflict)delete p.conflict
      p.force=false;p.credit--;p.state='工作中'
@@ -203,10 +260,10 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
      const working=board.tasks.some(t=>t.state==='working'&&t.owner===p.who)
      const selected=forStage(p,taskReview?'review':working?'implement':'discussion')
      if(p.effort==='auto')p.lastEffort=selected.effort
-     batch.push({p:selected,conflict,force,question:pendingQuestion})
+     batch.push({p:selected,conflict,force,question:pendingQuestion,assigned:pending&&turn.seats[p.who]===turn.question})
    }
    if(before!==JSON.stringify(peers))await save(peers)
-   for(const {p,conflict,force,question} of batch){
+   for(const {p,conflict,force,question,assigned} of batch){
      const token=new AbortController()
      jobs.set(id(p),token)
      const finish=(answer,error,retry)=>serial(async()=>{
@@ -214,7 +271,7 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
        jobs.delete(id(p))
        const current=await load(),target=current.find(x=>id(x)===id(p))
        if(!target||!available(target))return
-       let posted=false,event,boardConflict=false
+       let posted=false,event,boardConflict=false,next
        try{
          if(token.signal.reason?.message==='权限已变更'||error?.message==='权限已变更'||answer?.grant?.revoked){
            target.state='权限已变更，请核对改动后继续';target.force=false;target.health='confirm';target.reason=target.state;target.credit=Math.min(2,target.credit+1)
@@ -268,22 +325,24 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
            }else{
              target.health='failed';target.reason=target.state=String(e?.message??e).slice(0,140)
            }
+           if(!posted&&(target.health==='failed'||retry?.until))next=await handOver(room,target,current,question)
          }
        }
-       if(question&&!target.sleepUntil)target.lastAnswer={question,event,op:posted?answer.op:'failed'}
+       if(question&&!next&&!target.sleepUntil)target.lastAnswer={question,event,op:posted?answer.op:'failed'}
        await save(current)
        if(target.sleepUntil)schedule(target)
+       if(next&&!closed&&!plans.busy(room)&&!study.active(await study.get(room)))await sync(current,room,read(room),false,question,next)
        if(posted&&answer.op==='claim'&&target.credit>0&&schedulable(target)&&!closed&&!plans.busy(room)&&!study.active(await study.get(room))){
          if(!closed&&!plans.busy(room)&&!jobs.has(id(target)))await sync(current,room,read(room),false,question,target.who)
        }
      })
      Promise.resolve().then(async()=>{
        const access=await accessFor(room)
-       const input={...board,access,project:access&&basename(access.root),notes:await memory(p),...(conflict?{conflict}:{})}
+       const input={...board,access,project:access&&basename(access.root),notes:await memory(p),...(conflict?{conflict}:{}),...(assigned?{assigned}:{})}
         try{return await run(p,input,token.signal)}
         catch(e){
           // A malformed reply gets one corrective retry in the same turn. No extra credit is spent.
-          if(!e?.protocol||token.signal.aborted)throw e
+          if(!e?.protocol||token.signal.aborted||!await serial(()=>spend(room)))throw e
           return await run(p,{...input,correction:String(e.message)},token.signal)
         }
      }).then(a=>finish(a),async e=>{
@@ -314,6 +373,33 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
    }catch{return {route:'research'}}
    finally{clearTimeout(timer);routing.delete(token)}
  }
+ // Reading quotas and login states can launch a CLI, so both run before the request enters the serial queue.
+ const readUsage=options.readUsage??usageReader()
+ async function staffStudy(input){
+   const {room,resume=[]}=input
+   const people=await serial(async()=>plans.busy(room)||study.active(await study.get(room))?[]:
+     (await load()).filter(p=>p.room===room&&p.runtime!=='orca-chat'&&(available(p)||Array.isArray(resume)&&resume.includes(p.who))))
+   // Too few members, or only native sessions: the request itself reports what is missing.
+   if(people.length<2)return input
+   const usage=await readings(people,readUsage,12000)
+   const staffing=chooseStudy({people,usage,topic:studyTopic(input.body||input.workflow?.name,input.workflow),required:Array.isArray(resume)?resume:[]})
+   return {...input,participants:staffing.participants,staffing}
+ }
+ async function formRoom(input){
+   const {room}=input
+   const everyone=await serial(load)
+   const found=await (options.discover??discover)(everyone)
+   return serial(async()=>{
+     if(plans.busy(room)||study.active(await study.get(room)))throw Error('请先结束研究或执行')
+     const peers=structuredClone(await load()),list=peers.filter(p=>p.room===room)
+     const members=formTeam(found,list,await orca.storage.get('former/'+room)??[])
+     if(!members.length)throw Error(list.length?'本机可用的模型都已在团队中':'没有检测到可用的模型。请先在终端登录 Claude Code、Codex 或 agy，或在成员页登录 ChatGPT。')
+     for(const m of members)await start(peers,room,{...m,action:'start'})
+     await save(peers)
+     const board=read(room)
+     return {...board,plan:plans.get(room),study:view(await study.get(room)),peers:await sync(peers,room,board)}
+   })
+ }
  // Called inside the same serial queue as panel requests and member completions.
  async function teamCall(input){
    const {room,action,body,who,permission='read',all=false}=input
@@ -340,105 +426,121 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
    for(const member of new Set(resume))await start(peers,room,{member,action:'resume'})
    const participants=list.filter(available)
    if(!participants.length)throw Error('没有启用的成员，需明确指定 resume')
-   const members=participants.map(p=>p.who)
    if(action==='mcp-research'){
-     const board=read(room)
-     await study.control(room,'research',body,participants,undefined,input)
+     const board=read(room),names=input.participants
+     if(names!==undefined&&(!Array.isArray(names)||names.length<2||new Set(names).size!==names.length||names.some(who=>!participants.some(p=>p.who===who))))throw Error('participants 需为至少两位已启用的不同成员')
+     const chosen=names?participants.filter(p=>names.includes(p.who)):participants
+     await study.control(room,'research',body,chosen,undefined,input)
      for(const p of participants){p.force=false;p.cursor=board.cursor}
      await save(peers)
-     return {room,members,round:(await study.get(room)).id}
+     const r=await study.get(room)
+     return {room,members:chosen.map(p=>p.who),...(r.staffing?{staffing:r.staffing}:{}),round:r.id}
    }
    for(const p of participants)forStage(p,'discussion')
    const board=read(room,0,{who,op:'say',body})
    const question=board.cursor
+   const turn=await advanceTurn(room,list,board,all?participants.map(p=>p.who):resume.length?resume:undefined)
+   const members=Object.keys(turn.seats).filter(who=>turn.seats[who]===question)
    await orca.storage.set('ask/v1/'+room,{question,members})
    await sync(peers,room,board,true,question)
    return {room,members,round:'ask-'+question}
  }
+ const handle=input=>serial(async()=>{
+   const {room,op,action}=input
+   if(action?.startsWith('mcp-'))return teamCall(input)
+   if(action==='team-import'&&op!=='read')throw Error('导入仅支持独立操作')
+   if(['permission','apply-edit','reject-edit'].includes(action)){
+     if(op!=='read'||plans.busy(room)||study.active(await study.get(room)))throw Error('请先结束研究或执行')
+     const access=await accessFor(room)
+     if(!access)throw Error('请先打开工作区')
+     const peers=(await load()).filter(p=>p.room===room)
+     if(action==='permission'){
+       rights.change(room,access.root,input.permission)
+       for(const peer of peers)jobs.get(id(peer))?.abort(new Error('权限已变更'))
+     }
+     else{
+       const applied=action==='apply-edit'
+       const path=rights.decide(room,input.editId,applied)
+       read(room,0,{who:USER,op:'say',body:(applied?'已应用编辑 ':'已放弃编辑 ')+path})
+     }
+     return {...read(room),peers,plan:plans.get(room),study:view(await study.get(room))}
+   }
+   const isPlan=action?.startsWith('plan-')
+   if((isPlan||plans.busy(room))&&op!=='read')throw Error('执行期间请等待或停止计划')
+   const isStudy=['research','retry-research','cancel-research','skip-research'].includes(action)
+   if(isStudy&&op!=='read')throw Error('研究操作不可同时发言')
+   const board=read(room,0,{room,op,who:USER,body:input.body,id:input.id})
+   const peers=action==='team-import'?structuredClone(await load()):await load()
+   const list=peers.filter(p=>p.room===room)
+   if(isPlan||plans.busy(room)){
+     if(action&&!isPlan)throw Error('请先停止当前计划')
+     if(study.active(await study.get(room))||list.some(p=>jobs.has(id(p))))throw Error('请等当前研究或讨论结束')
+     const roster=planRoster(list)
+     const access=await accessFor(room)
+     // Approving a plan grants write access to its isolated copies only. The room keeps its own mode,
+     // so discussion and research in a read-only room stay read-only while the plan runs.
+     if(['plan-approve','plan-decide'].includes(action)&&!access)throw Error('请先打开计划所在的项目')
+     const plan=await plans.control(input,roster,await study.get(room),access)
+     return {...board,peers:list,plan}
+   }
+   if(isStudy){
+     if(action==='research'&&list.some(p=>jobs.has(id(p))))throw Error('请等本房间的普通发言完成后再发起研究')
+     let continuation
+     if(action==='research'&&input.continuation){
+       continuation=resolveContinuation(room,input.continuation,input.body,options.reports??reports)
+       input={...input,body:continuation.question}
+     }
+     if(action==='research'&&input.workflow){
+       const workflow=normalizeWorkflow(input.workflow)
+       const {budget,recover,participants}=workflow
+       if(participants.length&&JSON.stringify(participants)!==JSON.stringify(input.participants))throw Error('工作流席位不一致，请刷新')
+       const body=workflowQuestion(input.body,workflow,input.materials??[])
+       input={...input,workflow,body,budget,recover}
+     }
+     let selected=list
+     if(action==='research'&&input.participants!==undefined){
+       const names=input.participants
+       if(!Array.isArray(names)||names.length<2||new Set(names).size!==names.length)throw Error('请至少选择两位不同成员')
+       selected=list.filter(p=>names.includes(p.who))
+       if(selected.length!==names.length||selected.some(p=>!available(p)&&input.all!==true))throw Error('所选成员已变化，请刷新后重选')
+       if(selected.some(p=>p.runtime==='orca-chat'))throw Error('请取消选择绑定的原生会话')
+     }
+     if(action==='research'&&input.all===true){
+       if(study.active(await study.get(room)))throw Error('已有研究进行中')
+       for(const p of selected)if(!available(p))await start(peers,room,{member:p.who,action:'resume'})
+     }
+     await study.control(room,action,input.body,selected.filter(available),input.member,input,continuation)
+     if(action==='research'){
+       for(const p of list)if(available(p)){p.force=false;p.cursor=board.cursor}
+       await save(peers)
+     }
+   }
+   const r=await study.get(room)
+   if(study.active(r)){
+     if(action&&!isStudy)throw Error('研究期间成员固定，如需更换请先取消本轮')
+     return {...board,study:view(r),peers:list}
+   }
+   if(action==='team-import')await importMembers(peers,room,input)
+   else if(action&&!isStudy){
+     if(!['start','pause','resume','detach','forget','effort'].includes(action))throw Error('后台无法识别操作，请检查插件与后台版本')
+     await start(peers,room,input);await save(peers)
+   }
+   return {...board,plan:plans.get(room),study:view(r),peers:await sync(peers,room,board,['say','task','submit','reject','release'].includes(op))}
+ })
  return {
    permissions:rights.state,
-   request:input=>input.action==='goal-route'?routeGoal(input):serial(async()=>{
-     const {room,op,action}=input
-     if(action?.startsWith('mcp-'))return teamCall(input)
-     if(action==='team-import'&&op!=='read')throw Error('导入仅支持独立操作')
-     if(['permission','apply-edit','reject-edit'].includes(action)){
-       if(op!=='read'||plans.busy(room)||study.active(await study.get(room)))throw Error('请先结束研究或执行')
-       const access=await accessFor(room)
-       if(!access)throw Error('请先打开工作区')
-       const peers=(await load()).filter(p=>p.room===room)
-       if(action==='permission'){
-         rights.change(room,access.root,input.permission)
-         for(const peer of peers)jobs.get(id(peer))?.abort(new Error('权限已变更'))
-       }
-       else{
-         const applied=action==='apply-edit'
-         const path=rights.decide(room,input.editId,applied)
-         read(room,0,{who:USER,op:'say',body:(applied?'已应用编辑 ':'已放弃编辑 ')+path})
-       }
-       return {...read(room),peers,plan:plans.get(room),study:view(await study.get(room))}
+   request:async raw=>{
+     const {action}=raw
+     if(action==='goal-route')return routeGoal(raw)
+     if(action==='team-auto'){
+       if(raw.op!=='read')throw Error('自动组队仅支持独立操作')
+       return formRoom(raw)
      }
-     const isPlan=action?.startsWith('plan-')
-     if((isPlan||plans.busy(room))&&op!=='read')throw Error('执行期间请等待或停止计划')
-     const isStudy=['research','retry-research','cancel-research','skip-research'].includes(action)
-     if(isStudy&&op!=='read')throw Error('研究操作不可同时发言')
-     const board=read(room,0,{room,op,who:USER,body:input.body,id:input.id})
-     const peers=action==='team-import'?structuredClone(await load()):await load()
-     const list=peers.filter(p=>p.room===room)
-     if(isPlan||plans.busy(room)){
-       if(action&&!isPlan)throw Error('请先停止当前计划')
-       if(study.active(await study.get(room))||list.some(p=>jobs.has(id(p))))throw Error('请等当前研究或讨论结束')
-       const roster=planRoster(list)
-       const access=await accessFor(room)
-       // Approving a plan grants write access to its isolated copies only. The room keeps its own mode,
-       // so discussion and research in a read-only room stay read-only while the plan runs.
-       if(['plan-approve','plan-decide'].includes(action)&&!access)throw Error('请先打开计划所在的项目')
-       const plan=await plans.control(input,roster,await study.get(room),access)
-       return {...board,peers:list,plan}
-     }
-     if(isStudy){
-       if(action==='research'&&list.some(p=>jobs.has(id(p))))throw Error('请等本房间的普通发言完成后再发起研究')
-       let continuation
-       if(action==='research'&&input.continuation){
-         continuation=resolveContinuation(room,input.continuation,input.body,options.reports??reports)
-         input={...input,body:continuation.question}
-       }
-       if(action==='research'&&input.workflow){
-         const workflow=normalizeWorkflow(input.workflow)
-         const {budget,recover,participants}=workflow
-         if(JSON.stringify(participants)!==JSON.stringify(input.participants))throw Error('工作流席位不一致，请刷新')
-         const body=workflowQuestion(input.body,workflow,input.materials??[])
-         input={...input,workflow,body,budget,recover}
-       }
-       let selected=list
-       if(action==='research'&&input.participants!==undefined){
-         const names=input.participants
-         if(!Array.isArray(names)||names.length<2||new Set(names).size!==names.length)throw Error('请至少选择两位不同成员')
-         selected=list.filter(p=>names.includes(p.who))
-         if(selected.length!==names.length||selected.some(p=>!available(p)&&input.all!==true))throw Error('所选成员已变化，请刷新后重选')
-         if(selected.some(p=>p.runtime==='orca-chat'))throw Error('请取消选择绑定的原生会话')
-       }
-       if(action==='research'&&input.all===true){
-         if(study.active(await study.get(room)))throw Error('已有研究进行中')
-         for(const p of selected)if(!available(p))await start(peers,room,{member:p.who,action:'resume'})
-       }
-       await study.control(room,action,input.body,selected.filter(available),input.member,input,continuation)
-       if(action==='research'){
-         for(const p of list)if(available(p)){p.force=false;p.cursor=board.cursor}
-         await save(peers)
-       }
-     }
-     const r=await study.get(room)
-     if(study.active(r)){
-       if(action&&!isStudy)throw Error('研究期间成员固定，如需更换请先取消本轮')
-       return {...board,study:view(r),peers:list}
-     }
-     if(action==='team-import')await importMembers(peers,room,input)
-     else if(action&&!isStudy){
-       if(!['start','pause','resume','detach','forget','effort'].includes(action))throw Error('后台无法识别操作，请检查插件与后台版本')
-       await start(peers,room,input);await save(peers)
-     }
-     return {...board,plan:plans.get(room),study:view(r),peers:await sync(peers,room,board,['say','task','submit','reject','release'].includes(op))}
-   }),
+     // A named team is used as given. Otherwise the seats, the editor and the budget follow from the question.
+     const {staffing,...given}=raw
+     const automatic=['research','mcp-research'].includes(action)&&given.participants===undefined&&given.all!==true&&!given.workflow?.participants?.length
+     return handle(automatic?await staffStudy(given):given)
+   },
    tick:()=>serial(async()=>{
      const peers=await load()
      for(const room of new Set(peers.filter(available).map(p=>p.room))){

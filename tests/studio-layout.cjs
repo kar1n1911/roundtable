@@ -81,6 +81,8 @@ async function check(){
        if(input.action==='pause'||input.action==='resume'){const p=peers.find(p=>p.who===input.member);p.excluded=input.action==='pause';p.health='ok';delete p.reason;p.paused=p.excluded}
        if(input.action==='detach')peers.splice(peers.findIndex(p=>p.who===input.member),1)
        if(input.action==='service-stop')online=false
+       if(window.clearTeam){window.team=peers.splice(0);window.clearTeam=false}
+       if(input.action==='team-auto')peers.push(...window.team)
        if(input.action==='plan-approve')window.plan={...window.plan,status:'running',tasks:[{...spec.plan.tasks[0],state:'approved',worker:'成员0',feedback:'首轮审查意见\n已通过不显示'},{...spec.plan.tasks[1],state:'working',worker:'成员1',feedback:'首轮门禁未通过\n第二轮修复中'}]}
        if(input.action==='plan-stop')window.plan={...window.plan,status:'cancelled',quota:undefined,tasks:[{...spec.plan.tasks[0],state:'integrated',worker:'成员0',commit:'abc123456789',feedback:'首轮门禁失败\n已集成不显示'},{...spec.plan.tasks[1],state:'blocked',worker:'成员1',error:'agy 超时',feedback}]}
        if(input.action==='plan-decide')window.plan={...window.plan,status:'running'}
@@ -524,6 +526,18 @@ async function check(){
    assert.deepEqual(await page.evaluate(()=>window.routes),[{room:'test',goal:'分析缓存'}])
    assert.equal((await last()).action,'research')
    assert.equal((await last()).body,'分析缓存')
+   // Untouched seats and budget are left to the scheduler.
+   assert.ok(!('participants' in await last())&&!('all' in await last()))
+   assert.equal((await last()).budget,0)
+   // An empty room forms its team from the goal alone.
+   await page.evaluate(()=>{window.clearTeam=true})
+   await page.locator('#refresh').click()
+   await page.getByText('会自动组队').waitFor({state:'attached'})
+   await goal.fill('没有团队的目标')
+   await begin.click()
+   await page.waitForFunction(()=>window.calls.at(-1).body==='没有团队的目标')
+   assert.deepEqual(await page.evaluate(()=>window.calls.slice(-2).map(c=>c.action)),['team-auto','research'])
+   await page.evaluate(()=>{window.routes.pop()})
    await page.evaluate(()=>{window.route='plan'})
    await goal.fill('修复缓存')
    const before=await page.evaluate(()=>window.calls.length)
@@ -562,9 +576,12 @@ async function check(){
      const spec=structuredClone(window.plan.spec)
      spec.plan.tasks[0].checks=[{name:'登录返回 <b>200</b>',expect:'new',script:'const tag="<img>"'},{name:'旧接口可用',expect:'keep',script:'1'}]
      window.beforeChecks=window.plan
-     window.plan={version:12,status:'draft',hash:'h',spec}
+     window.plan={version:12,status:'draft',hash:'h',spec,forecast:{text:'预计 30 分钟完成 2 个任务',wait:new Date(Date.now()+3600000).toISOString(),unknown:['成员1']}}
    })
    await page.locator('#refresh').click()
+   await page.getByText('预计 30 分钟完成 2 个任务').waitFor()
+   await page.getByText('额度不足以现在开始').waitFor()
+   await page.getByText('成员1 的额度读取不到').waitFor()
    const checked=page.locator('.plan-task',{hasText:'T1 · 写接口'})
    await checked.getByText('• 登录返回 <b>200</b>',{exact:true}).waitFor()
    await checked.getByText('• 旧接口可用（保持不变）',{exact:true}).waitFor()

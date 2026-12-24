@@ -135,19 +135,20 @@ export default async function activate(orca){
      await client.stop()
      for(let n=0;n<100&&client.online();n++)await delay(60)
      if(client.online())throw Error('后台正在退出，请稍后刷新')
-   }else if(permissionAction||input.action==='team-import'||input.action==='service-start'||input.action==='start'||input.action==='resume'){
+   }else if(permissionAction||input.action==='team-import'||input.action==='team-auto'||input.action==='service-start'||input.action==='start'||input.action==='resume'){
      await startService(client)
    }
    if(input.action?.startsWith('service-'))input={room:input.room,op:'read'}
    const former=()=>client.get('former/'+input.room)??[]
    if(client.online()){
      const studyAction=input.action?.endsWith('research')
-     if(permissionAction||input.action==='team-import'||studyAction){
+     if(permissionAction||['team-import','team-auto'].includes(input.action)||studyAction){
        // Older daemons treat unknown actions as a single-member request.
        const caps=await client.send({probe:'team-import',room:input.room,op:'read'})
        if(input.continuation&&caps.continuationApi!==1)throw Error('旧后台不支持续研，请先重启圆桌后台')
        if(input.workflow&&caps.workflowApi!==1)throw Error('旧后台不支持工作流，请先重启圆桌后台')
        if((input.participants||input.materials)&&caps.materialsApi!==1)throw Error('旧后台不支持材料和选席，请先重启圆桌后台')
+       if((input.action==='team-auto'||input.action==='research'&&!input.participants)&&caps.staffingApi!==1)throw Error('旧后台不支持自动选择成员，请先重启圆桌后台')
        if(studyAction&&caps.teamApi!==2)throw Error('请先升级并重启圆桌后台')
        if(permissionAction&&caps.projectReadVersion!==3)throw Error('请先在成员页停止所有房间并重启后台')
        if(caps.teamImportVersion!==1)throw Error('后台版本不匹配。请先在成员页停止所有房间，再启动后台后导入，无需修改成员名。')

@@ -88,7 +88,7 @@ async function serve(b){
      try{
        if(input.stop){stop=true;writeLog('serve stop requested');try{b.set('service-wanted',false)}catch(e){handleBusy(e,'stop')}
          reply={result:'stopped'}}
-       else if(input.probe==='team-import')reply={result:{continuationApi:1,workflowApi:1,materialsApi:1,teamApi:2,teamImportVersion:1,projectReadVersion:3,longReplyVersion:1}}
+       else if(input.probe==='team-import')reply={result:{continuationApi:1,workflowApi:1,materialsApi:1,teamApi:2,staffingApi:1,teamImportVersion:1,projectReadVersion:3,longReplyVersion:1}}
        else if(input.action?.startsWith?.('mcp-'))reply={result:await team.request(input)}
        else reply={result:{...previewBoard(await team.request(input)),...team.permissions(input.room),teamImportVersion:1,projectReadVersion:3,longReplyVersion:1}}
      }catch(e){reply={error:e.message}}

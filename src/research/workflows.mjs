@@ -2,17 +2,18 @@ import {randomUUID} from 'node:crypto'
 import {budgetBytes} from './research-budget.mjs'
 
 const presets=[
- ['paper','论文审查','逐项核对论文主张、方法和实验，区分已验证的结论与缺失证据。','论文正文，可附补充材料或评审标准。',1,'按重要性列出主要问题、次要问题、原文位置、影响与修改建议。','full',96],
- ['audit','项目审计','审计项目目标、实际实现和测试覆盖，标明每个判断的依据。','已关联的项目目录或上传的源码、需求和测试记录。',0,'按严重程度给出发现、文件位置、修复建议和可执行的验收步骤。','full',96],
- ['experiment','实验设计','把研究问题转化为可检验的假设，明确变量、对照组与潜在混杂因素。','可附研究计划、数据说明和已有测量结果。',0,'给出假设、基线、样本设计、实验步骤、指标、成功标准与有效性威胁，未测结果标为待测。','auto',64],
- ['writing','文档编写','根据材料撰写适合目标读者的文档，核对术语和事实，对缺失信息明确标注。','可附模板、初稿、提纲或事实清单。',0,'使用 Markdown 交付可直接编辑的完整正文，优先遵循所附模板。','quick',64]
-].map(([id,name,brief,requirement,minFiles,output,mode,budget])=>({id,name,brief,requirement,minFiles,output,mode,budget,recover:true,participants:[],builtin:true}))
+ ['paper','论文审查','逐项核对论文主张、方法和实验，区分已验证的结论与缺失证据。','论文正文，可附补充材料或评审标准。',1,'按重要性列出主要问题、次要问题、原文位置、影响与修改建议。','full'],
+ ['audit','项目审计','审计项目目标、实际实现和测试覆盖，标明每个判断的依据。','已关联的项目目录或上传的源码、需求和测试记录。',0,'按严重程度给出发现、文件位置、修复建议和可执行的验收步骤。','full'],
+ ['experiment','实验设计','把研究问题转化为可检验的假设，明确变量、对照组与潜在混杂因素。','可附研究计划、数据说明和已有测量结果。',0,'给出假设、基线、样本设计、实验步骤、指标、成功标准与有效性威胁，未测结果标为待测。','auto'],
+ ['writing','文档编写','根据材料撰写适合目标读者的文档，核对术语和事实，对缺失信息明确标注。','可附模板、初稿、提纲或事实清单。',0,'使用 Markdown 交付可直接编辑的完整正文，优先遵循所附模板。','quick']
+].map(([id,name,brief,requirement,minFiles,output,mode])=>({id,name,brief,requirement,minFiles,output,mode,budget:0,recover:true,participants:[],builtin:true}))
 
 export function normalizeWorkflow(value){
  const {mode,minFiles,budget,recover,participants}=value??{}
- budgetBytes(budget)
+ // No budget and no participants mean the scheduler decides both when the study starts.
+ if(budget!==0)budgetBytes(budget)
  if(!['quick','auto','full'].includes(mode)||!Number.isInteger(minFiles)||minFiles<0||minFiles>6||typeof recover!=='boolean')throw Error('请检查工作流的阶段、材料数量和预算')
- if(!Array.isArray(participants)||participants.length<2||new Set(participants).size!==participants.length||participants.some(n=>typeof n!=='string'||!n.trim()||n.length>48))throw Error('工作流至少需要两个不同席位')
+ if(!Array.isArray(participants)||participants.length===1||new Set(participants).size!==participants.length||participants.some(n=>typeof n!=='string'||!n.trim()||n.length>48))throw Error('工作流至少需要两个不同席位')
  const fields={}
  for(const [key,label,max] of [['name','模板名称',40],['brief','研究目标',600],['requirement','材料说明',240],['output','交付格式',400]]){
    const text=value[key]
