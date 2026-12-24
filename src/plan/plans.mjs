@@ -6,6 +6,8 @@ import {execFile} from 'node:child_process'
 import {mkdirSync,writeFileSync,renameSync,lstatSync} from 'node:fs'
 import {build,normalize,commandFor,digest,snapshot,dispatch,partialDelivery} from './build.mjs'
 import {syntaxErrors} from './checks.mjs'
+import {createPlan,forecast,owed,profileFor,simulate,RESERVE} from './scheduler.mjs'
+import {account} from '../runtime/usage.mjs'
 import {root} from '../bus.mjs'
 const key=room=>'plan/'+room
 const active=x=>x?.status==='running'||x?.status==='planning'
@@ -81,12 +83,73 @@ async function probeUsage(member,options){
  const {readUsage}=await import('../runtime/usage.mjs')
  return readUsage(member,options)
 }
+const changedFiles=(repo,from,to,resolveCommand)=>new Promise((ok,fail)=>{
+ const [file,args]=resolveCommand('git',['diff','--name-only','--no-renames','-z',from,to])
+ execFile(file,args,{cwd:repo,windowsHide:true,maxBuffer:16*1024*1024},(err,out)=>err?fail(err):ok(out.split('\0').filter(Boolean)))
+})
+const gateFiles=/(^|\/)(?:package\.json|pytest\.ini|pyproject\.toml|\.orca\/gates\.json)$/i
+const strengths={design:'架构',implement:'实现',docs:'文档',review:'复核'}
 const isTest=file=>/(^|\/)(tests?\/|__tests__\/|verify-|test_)|[._](test|spec)\./i.test(file)
-const planRules='仓库 files 清单可能截断。按一条门禁能验证的范围拆分，单模块单验收只出 1 项，最多 6 项。无门禁时写明可操作的验收步骤。能用代码判断的验收标准写成该任务的 checks，每项最多 4 条，无法用代码判断的留在 acceptance 并在 reason 中说明。check 的 name 用一句话向用户说明做到什么算完成。script 是 Node ESM 脚本（4000 字以内），存放在仓库的 .roundtable-checks/ 下并以仓库根目录为工作目录运行，引用仓库模块写 ../src/x.mjs，不满足时抛错或以非零退出，只检查行为和约定的接口，不检查写法，不访问网络。非 Node 项目用 child_process.spawnSync 调用。expect 为 new 时改动前必须失败、改动后必须通过，为 keep 时前后都必须通过（用于重构和防止回退）。脚本用到的接口名须写入 acceptance。把只读文件逐个列入 inputs，共享读写必须串行。不要分配执行人，owner 和 coordinator 留空，由调度器分配。收到 errors 时根据 previous 重写完整草案。possibly-missing 仅提示可能漏列的测试，可列入 files 或 inputs，或在 reason 中说明无需改动并保持原样。返回 {"goal":"目标","constraints":"约束","reason":"","tasks":[{"id":"T1","title":"描述","acceptance":"验收标准","deps":[],"inputs":[],"files":["可写的具体文件路径"],"checks":[{"name":"说明","expect":"new","script":"脚本"}]}]}。'
+const planRules='仓库 files 清单可能截断。按一条门禁能验证的范围拆分，单模块单验收只出 1 项，最多 6 项。无门禁时写明可操作的验收步骤。能用代码判断的验收标准写成该任务的 checks，每项最多 4 条，无法用代码判断的留在 acceptance 并在 reason 中说明。check 的 name 用一句话向用户说明做到什么算完成。script 是 Node ESM 脚本（4000 字以内），存放在仓库的 .roundtable-checks/ 下并以仓库根目录为工作目录运行，引用仓库模块写 ../src/x.mjs，不满足时抛错或以非零退出，只检查行为和约定的接口，不检查写法，不访问网络。非 Node 项目用 child_process.spawnSync 调用。expect 为 new 时改动前必须失败、改动后必须通过，为 keep 时前后都必须通过（用于重构和防止回退）。脚本用到的接口名须写入 acceptance。把只读文件逐个列入 inputs，共享读写必须串行。不要分配执行人，owner 和 coordinator 留空，由调度器分配。roster 列出各成员的长处和剩余额度百分比，仅用于判断任务大小，额度紧张时减少任务数。收到 errors 时根据 previous 重写完整草案。possibly-missing 仅提示可能漏列的测试，可列入 files 或 inputs，或在 reason 中说明无需改动并保持原样。返回 {"goal":"目标","constraints":"约束","reason":"","tasks":[{"id":"T1","title":"描述","acceptance":"验收标准","deps":[],"inputs":[],"files":["可写的具体文件路径"],"checks":[{"name":"说明","expect":"new","script":"脚本"}]}]}。'
 export function planner(storage,options={}){
  const jobs=new Map(),ask=options.ask??dispatch
  const readUsage=options.readUsage??(process.env.ROUNDTABLE_USAGE_PROBE==='0'?undefined:probeUsage)
  let closing=false
+ // Rooms share accounts. A plan approved earlier keeps the quota it still needs, so two plans never
+ // count on the same percent and never wait for each other.
+ const live=new Map()
+ function reserved(room,who,now){
+   const own=live.get(room)?.approvedAt??''
+   let total=0
+   for(const [other,x] of live){
+     if(other===room||!x.sched||(x.approvedAt??'')>=own)continue
+     for(const m of x.sched.members)if(!m.paused&&account(m)===account(who))total+=owed(x.sched,m,now)
+   }
+   return total
+ }
+ // Average minutes per call by runtime and model, from calls that succeeded.
+ const timesKey='call-minutes/v1',timeKey=p=>p.runtime+'/'+(p.model||'')
+ function observe(member,kind,minutes){
+   const all=storage.get(timesKey)??{},of=all[timeKey(member)]??={},old=of[kind]??{n:0,avg:0}
+   const n=old.n+1
+   of[kind]={n,avg:old.avg+(minutes-old.avg)/Math.min(n,10)}
+   try{storage.set(timesKey,all)}catch{}
+ }
+ function profile(member){
+   const of=storage.get(timesKey)?.[timeKey(member)]
+   const known=Object.entries(of??{}).filter(([,v])=>v.n>=3)
+   return known.length?{minutes:Object.fromEntries(known.map(([k,v])=>[k,v.avg]))}:undefined
+ }
+ async function readings(people){
+   if(!readUsage)return new Map()
+   const values=await Promise.all(people.map(p=>Promise.resolve().then(()=>readUsage(p)).catch(()=>null)))
+   return new Map(people.map((p,i)=>[p.who,values[i]]).filter(([,v])=>Number.isFinite(v?.remaining)))
+ }
+ // Shown at approval. It never blocks the draft and is not part of what the user approves.
+ async function predict(x){
+   const {plan,people}=x.spec,usage=await readings(people),now=Date.now()
+   const sim=simulate(createPlan({goal:plan.goal,tasks:plan.tasks,now,author:x.author,
+     members:people.map(p=>({who:p.who,runtime:p.runtime,model:p.model,role:p.role,profile:profile(p),quota:usage.get(p.who)}))}),
+     {start:now,outcome:({op})=>op==='review'?{approved:true}:{}})
+   const current=storage.get(key(x.room))
+   if(closing||current?.version!==x.version||current.status!=='draft')return
+   const first=sim.state.log.find(l=>/^分配 /.test(l.text))
+   const wait=first&&first.at-now>60000?new Date(first.at).toISOString():undefined
+   const unknown=people.filter(p=>!usage.has(p.who)).map(p=>p.who)
+   save({...current,forecast:{text:forecast(sim),...(wait?{wait}:{}),...(unknown.length?{unknown}:{})}})
+ }
+ // Prefer the architect seat, then design skill. A member short of quota drafts only when nobody else can.
+ async function draftOrder(people){
+   const usage=await readings(people)
+   const low=p=>(usage.get(p.who)?.remaining??100)<RESERVE
+   const rank=p=>[low(p)?1:0,p.role==='architect'?0:1,-profileFor(p).skill.design]
+   const order=people.map((p,i)=>({p,i,r:rank(p)})).sort((a,b)=>a.r[0]-b.r[0]||a.r[1]-b.r[1]||a.r[2]-b.r[2]||a.i-b.i).map(x=>x.p)
+   const roster=people.map(p=>{
+     const {skill}=profileFor(p),top=Math.max(...Object.values(skill))
+     return {who:p.who,role:p.role,strengths:Object.keys(strengths).filter(k=>skill[k]>=top-0.1).map(k=>strengths[k]),...(usage.has(p.who)?{remaining:Math.round(usage.get(p.who).remaining)}:{})}
+   })
+   return {order,roster}
+ }
  const save=x=>{
    if(x.dir&&lstatSync(x.dir,{throwIfNoEntry:false})?.isDirectory()){
      const path=join(x.dir,'record.json')
@@ -118,10 +181,12 @@ export function planner(storage,options={}){
    return x
  }
  function launchBuild(x,settings={}){
+   live.set(x.room,x)
    launch(x,async signal=>{
      const needsDelivery=run=>run.status==='done'&&run.head&&run.head!==run.spec.base&&!run.branch
      // Keep intermediate checkpoints. Publish completion with the delivery result.
-     await build(x,run=>{if(!needsDelivery(run))save(run)},signal,ask,{...settings,readUsage,usageRecheck:options.usageRecheck})
+     await build(x,run=>{if(!needsDelivery(run))save(run)},signal,ask,{...settings,readUsage,usageRecheck:options.usageRecheck,
+       observe,profile,reserved:(who,now)=>reserved(x.room,who,now)})
      if(!needsDelivery(x)||signal.aborted)return
      try{
        const {deliverBranch}=await import('./deliver.mjs')
@@ -134,7 +199,9 @@ export function planner(storage,options={}){
    })
  }
  function release(room,c){
-   if(jobs.get(room)===c)jobs.delete(room)
+   if(jobs.get(room)!==c)return
+   jobs.delete(room)
+   live.delete(room)
  }
  function launch(x,action){
    const controller=new AbortController()
@@ -197,12 +264,30 @@ export function planner(storage,options={}){
    }
    if(action==='plan-approve'){
      if(old?.status!=='draft'||!hash||hash!==old.hash||digest(old.spec)!==hash)throw Error('审批内容已改变')
-     const latest=await snapshot(old.spec.repo)
-     if(latest.base!==old.spec.base)throw Error('基准提交已变化，请重新生成草案')
-     if(digest(people)!==digest(old.spec.people))throw Error('参与成员已变化，请重新生成草案')
+     // The user approves the goal, the tasks and their checks. Who does the work and unrelated commits
+     // since the draft are not theirs to confirm again, so the plan adopts both and records it.
+     const spec=structuredClone(old.spec),gateNotes=[]
+     const latest=await snapshot(spec.repo)
+     if(latest.base!==spec.base){
+       const {resolveCommand}=await import('../platform.mjs')
+       const changed=await changedFiles(spec.repo,spec.base,latest.base,resolveCommand).catch(()=>null)
+       const used=new Set(spec.plan.tasks.flatMap(t=>[...t.files,...t.inputs]))
+       const clash=changed?.filter(f=>used.has(f)||gateFiles.test(f))
+       if(!clash||clash.length)throw Error('草案生成后，计划涉及的文件已有新提交，请重新生成草案'+(clash?.length?'：'+clash.slice(0,5).join('、'):''))
+       spec.base=latest.base
+       gateNotes.push('仓库在草案之后有新提交，未涉及计划文件，已改用最新提交 '+latest.base.slice(0,10))
+     }
+     if(digest(people)!==digest(spec.people)){
+       if(people.length<2)throw Error('执行与复核需要至少两位已启用的成员')
+       const named=[spec.plan.coordinator,...spec.plan.tasks.map(t=>t.owner)].filter(Boolean)
+       const gone=named.filter(who=>!people.some(p=>p.who===who))
+       if(gone.length)throw Error('计划指定的成员已停用或移除，请重新生成草案：'+[...new Set(gone)].join('、'))
+       spec.people=people
+       gateNotes.push('成员在草案之后有变化，已按当前成员重新分工')
+     }
      const dir=join(options.root??root,'runs',randomUUID())
      mkdirSync(dir,{recursive:true,mode:0o700})
-     const x={...old,dir,status:'running',approvedAt:new Date().toISOString(),calls:0,messages:[],proposals:[],tasks:structuredClone(old.spec.plan.tasks).map(t=>({...t,state:'pending'}))}
+     const x={...old,spec,hash:digest(spec),...(gateNotes.length?{gateNotes}:{}),dir,status:'running',approvedAt:new Date().toISOString(),calls:0,messages:[],proposals:[],tasks:structuredClone(old.spec.plan.tasks).map(t=>({...t,state:'pending'}))}
      launchBuild(x)
      return x
    }
@@ -220,6 +305,7 @@ export function planner(storage,options={}){
    const finish=(plan,repairs=[])=>{
      x.spec={...source,command,gates,people,plan,repairs}
      x.hash=digest(x.spec);x.status='draft';save(x)
+     predict(structuredClone(x)).catch(()=>{})
    }
    if(!generate){
      const plan=normalize(JSON.parse(input.json),people)
@@ -231,16 +317,31 @@ export function planner(storage,options={}){
      const goal=input.goal?.trim()||study?.question
      if(!goal)throw Error('请填写目标或先完成独立研究')
      launch(x,async signal=>{
-       const lead=people.find(p=>p.role==='architect')??people[0]
+       const {order,roster}=await draftOrder(people)
+       signal.throwIfAborted()
+       let lead=order.shift()
        const context={op:'plan',goal,summary:clipBytes(String(summary),16000),files,command,
-         gates:gates.map(({env,...gate})=>gate),roster:people.map(({who,role})=>({who,role})),people:people.map(p=>p.who)}
+         gates:gates.map(({env,...gate})=>gate),roster,people:people.map(p=>p.who)}
        const repairs=[],reported=new Set(),cache=new Map()
        let revision={}
        if(!gates.length)repairs.push({round:0,errors:[],action:'未检测到门禁，执行时不会自动验证，请核对验收标准'})
        for(let round=1;round<=3;round++){
          signal.throwIfAborted()
-         const raw=await inWorkspace(lead,access?.root===repo?access:null,planRules,{...context,...revision},
-           (rules,data,workspace,permission)=>ask(forStage(lead,'plan'),rules,data,signal,workspace,permission))
+         let raw
+         for(;;){
+           try{
+             raw=await inWorkspace(lead,access?.root===repo?access:null,planRules,{...context,...revision},
+               (rules,data,workspace,permission)=>ask(forStage(lead,'plan'),rules,data,signal,workspace,permission))
+             break
+           }catch(e){
+             signal.throwIfAborted()
+             const next=order.shift()
+             if(!next)throw e
+             repairs.push({round,errors:[{code:'member',detail:lead.who+' '+String(e?.message??e).slice(0,300)}],action:'改由 '+next.who+' 起草'})
+             lead=next
+           }
+         }
+         x.author=lead.who
          signal.throwIfAborted()
          const fixes=[],errors=[]
          let plan

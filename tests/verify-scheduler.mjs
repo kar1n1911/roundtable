@@ -64,6 +64,14 @@ test('dispatch as dependencies integrate with cross-company review',()=>{
  for(const t of sim.state.tasks)assert.notEqual(company[t.worker],company[t.reviewer],t.id+' cross-company review')
  assert.match(forecast(sim),/预计 \d+ 分钟完成 4 个任务/)
 })
+test('whoever wrote the checks implements only when nobody else can',()=>{
+ const members=['one','two'].map(who=>({who,runtime:'codex',role:'engineer'}))
+ const checked=[{id:'T1',title:'实现',files:['src/a.mjs'],checks:[{}]}]
+ const worker=options=>simulate(createPlan({tasks:checked,members,...options}),{outcome:approve}).state.tasks[0].worker
+ assert.equal(worker({}),'one')
+ assert.equal(worker({author:'one'}),'two')
+ assert.equal(worker({author:'one',tasks:[{...checked[0],owner:'one'}]}),'one')
+})
 // 3. Checking quota and wrapping up by hand → pacing. The reserve is checked once against the whole plan; once the plan
 //    has started its own tasks are work in hand and only stop at the floor. No shuffling to Claude either way.
 test('pace implementation until quota resets',()=>{

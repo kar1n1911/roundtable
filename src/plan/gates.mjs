@@ -26,6 +26,7 @@ function script(repo,name){
 }
 // Gate timeouts only catch hangs. A busy machine can make a healthy suite several times slower.
 const hang=1800000
+const drain=3000
 
 function validate(repo,g){
  const bad=field=>{throw Error('.orca/gates.json 门禁字段无效：'+field)}
@@ -94,7 +95,15 @@ async function attempt({cmd,timeout,required,env},cwd,path,base,signal){
  let status='通过',output='',timedOut=false
  try{
    const [file,args]=command(cmd,cwd,path)
-   const r=await exec(file,args,{cwd,env:withEnv(base,env??{}),timeout,killSignal:'SIGKILL',maxBuffer:2000000,signal,windowsHide:true})
+   const running=exec(file,args,{cwd,env:withEnv(base,env??{}),timeout,killSignal:'SIGKILL',maxBuffer:2000000,signal,windowsHide:true})
+   const {child}=running
+   // A process the gate left behind can hold its output pipes open for as long as it lives.
+   // The gate itself is over once it exits, so give the last output a moment and stop reading.
+   child.once('exit',()=>{
+     const timer=setTimeout(()=>{child.stdout.destroy();child.stderr.destroy()},drain)
+     child.once('close',()=>clearTimeout(timer))
+   })
+   const r=await running
    output=r.stdout+'\n'+r.stderr
    if(/(?:^|\n)(?:# |ℹ )?tests 0\b|Ran 0 tests\b/m.test(output))status='失败：没有发现测试'
  }catch(e){

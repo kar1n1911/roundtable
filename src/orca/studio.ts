@@ -724,6 +724,11 @@ function planView(d:Room,study:boolean){
  }
  if(x?.status==='draft'){
    const gate=el(content,'section','','box plan-gate')
+   if(x.forecast){
+     el(gate,'p',x.forecast.text,'copy')
+     if(x.forecast.wait)el(gate,'p','额度不足以现在开始，批准后约 '+quotaTime(x.forecast.wait)+' 自动开始','warn copy')
+     if(x.forecast.unknown)el(gate,'p',x.forecast.unknown.join('、')+' 的额度读取不到，按充足估算','muted copy')
+   }
    el(gate,'p',approval,'copy')
    const actions=box(gate,'row wrap')
    btn(actions,'批准并执行 v'+x.version,()=>planCommand(d,'plan-approve'),'primary').disabled=!d.online

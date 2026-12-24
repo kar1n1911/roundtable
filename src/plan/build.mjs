@@ -7,7 +7,7 @@ import {promisify} from 'node:util'
 import {homedir,tmpdir} from 'node:os'
 import {copyFileSync,mkdtempSync,rmSync,mkdirSync,writeFileSync,readFileSync,existsSync,lstatSync,readdirSync,realpathSync} from 'node:fs'
 import {join,dirname,isAbsolute,posix} from 'node:path'
-import {createPlan,tick,report} from './scheduler.mjs'
+import {createPlan,inferKind,tick,report} from './scheduler.mjs'
 import {createHash} from 'node:crypto'
 import {nativeCLI,researchCall,parseReply} from '../runtime/runtime.mjs'
 import {chat} from '../runtime/orca-chat.mjs'
@@ -486,7 +486,7 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    reviewing:'review',redesign:'pending',redesigning:'working',integrated:'integrated','needs-user':'blocked',replaced:'replaced',dropped:'dropped'}
  const restored=options.resume&&run.sched
  const sched=run.sched=restored||createPlan({goal:plan.goal,tasks:run.tasks,now:nowFn(),
-   members:people.map(({who,runtime,model,role})=>({who,runtime,model,role}))})
+   author:run.author,members:people.map(p=>({who:p.who,runtime:p.runtime,model:p.model,role:p.role,profile:options.profile?.(p)}))})
  const resumedReviews=new Set()
  if(options.resume){
    check(lstatSync(join(integrated,'.git')).isDirectory(),'集成仓库无效')
@@ -546,7 +546,12 @@ export async function build(run,save,signal,ask=dispatch,options={}){
          resumingTimeout=false
          if(t){delete t.error;update()}
        }
-       try{return await invoke(payload)}catch(e){
+       try{
+         const began=performance.now(),reply=await invoke(payload)
+         // Later plans are scheduled and forecast with what this member really took.
+         if(['implement','review','redesign'].includes(op))options.observe?.(member,op==='implement'?inferKind(t):op==='review'?'review':'design',(performance.now()-began)/60000)
+         return reply
+       }catch(e){
          if(e instanceof TaskError)throw e
          if(!signal?.aborted&&isQuotaError(e)){
            if(await waitForReset(e,t,quotaWaits)){
@@ -613,7 +618,7 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    const replaced=new Set(sched.tasks.filter(t=>t.state==='replaced').map(t=>t.id))
    if(!replaced.size||!run.tasks.every(t=>candidate.tasks.some(x=>x.id===t.id)))return normalize(candidate,people)
    return normalizeGraph({...candidate,tasks:candidate.tasks.filter(t=>!replaced.has(t.id))},people)
- })
+ },path=>git(integrated,'cat-file','-e',(run.head||base)+':'+path).then(()=>true,()=>false))
  if(options.resume){
    await git(integrated,'checkout','-q','-f','-B','integration',run.head||base)
  }else{
@@ -916,7 +921,8 @@ export async function build(run,save,signal,ask=dispatch,options={}){
      const resetAt=Number.isFinite(sample.resetAt)?sample.resetAt:null
      samples.set(who,sample)
      updates.push([who,{remaining,resetAt,at:now}])
-     report(sched,{type:'quota',who,remaining,resetAt},now)
+     const reserved=options.reserved?.(participants.get(who),now)??0
+     report(sched,{type:'quota',who,remaining:Math.max(0,remaining-reserved),resetAt,reserved},now)
    }
    if(updates.length)run.usage={...run.usage,...Object.fromEntries(updates)}
  }

@@ -5,11 +5,11 @@ export const protocol=`可同时附带 message 字段发布接口约定。不确
 {"waitFor":"任务编号","reason":"依赖原因"} 等另一已批准模块集成后再继续。
 {"op":"extend","files":["相对路径"],"reason":"必须修改的原因"} 仅实现阶段可申请增加可写文件。不可同时提交内容或删除。获批后在新副本继续，保留已有编辑。拒绝后按原范围完成或返回 blocked。
 {"supplement":{"title":"补充步骤","files":["父任务的一个输出"],"acceptance":"可测试的附加条件"}} 将父任务部分文件拆出先行实现，至少留一个父任务输出，不能扩大权限。
-{"revision":{"reason":"具体原因","change":{"inputs":["完整读入列表"]},"add":{"id":"T4","title":"新增工作","files":["新增输出"],"deps":[],"acceptance":"标准"}} 请求重新审批。change 仅修改当前任务，add 可选且会成为前置任务。变更约束、目标和接口时说明原因。没有授权的行为不得自行执行。所有通信只写技术要点，勿转发日志、密钥或源码。`
+{"revision":{"reason":"具体原因","change":{"inputs":["完整读入列表"]},"add":{"id":"T4","title":"新增工作","files":["新增输出"],"deps":[],"acceptance":"标准"}} 请求重新审批。change 仅修改当前任务，add 可选且会成为前置任务。变更约束、目标和接口时说明原因。只追加仓库中已有的只读 inputs 时自动批准，随后重新开始本任务。没有授权的行为不得自行执行。所有通信只写技术要点，勿转发日志、密钥或源码。`
 const clean=v=>typeof v==='string'?v.trim().slice(0,1200):''
 const requireValue=(ok,msg)=>{if(!ok)throw Error(msg)}
 export const specTask=({id,title,acceptance,files,inputs,deps,owner})=>({id,title,acceptance,files,inputs,deps,owner})
-export function collaboration(run,update,call,normalize){
+export function collaboration(run,update,call,normalize,hasFile=async()=>false){
  const {plan,people}=run.spec
  const names=people.map(p=>p.who)
  run.messages??=[]
@@ -106,6 +106,22 @@ export function collaboration(run,update,call,normalize){
    post(t,from,reason,'用户','修订')
    throw Error('等待人工修订 · '+reason)
  }
+ // Reading one more committed file changes neither the scope nor the result, so nobody has to approve it.
+ // It still may not race a task that writes the file, and each task gets two of these.
+ async function grantInputs(t,from,v){
+   const wanted=v?.change?.inputs
+   if(from!==t.worker||!Array.isArray(wanted)||Object.keys(v.change).length!==1||v.add||v.constraints||v.goal||(t.inputGrants??0)>=2)return false
+   const added=[...new Set(wanted)].filter(f=>!t.inputs.includes(f)&&!t.files.includes(f))
+   if(!added.length)return false
+   const inputs=[...t.inputs,...added]
+   try{normalize({...plan,tasks:run.tasks.map(x=>x===t?{...specTask(t),inputs}:specTask(x))},people)}catch{return false}
+   for(const path of added)if(!await hasFile(path))return false
+   t.inputs=inputs
+   t.inputGrants=(t.inputGrants??0)+1
+   t.state='pending'
+   post(t,'调度器','已追加只读输入 '+added.join('、')+'。'+clean(v.reason),t.worker,'扩展')
+   return true
+ }
  function wait(t,who,other,reason){
    const previous=run.tasks.find(x=>x.id===other)
    requireValue(previous&&previous.state!=='integrated'&&!t.deps.includes(other),'等待对象不存在、已完成或已依赖')
@@ -138,7 +154,10 @@ export function collaboration(run,update,call,normalize){
      const files=[...new Set([...original.files,...t.files,...t.extensionDenied.files])]
      proposed(t,from,{reason:reply.blocked,change:{files}})
    }
-   if(reply.revision)proposed(t,from,reply.revision)
+   if(reply.revision){
+     if(await grantInputs(t,from,reply.revision))return 'defer'
+     proposed(t,from,reply.revision)
+   }
    if(reply.waitFor){wait(t,from,reply.waitFor,reply.reason);return 'defer'}
    if(reply.supplement){split(t,from,reply.supplement);return 'defer'}
    if(!reply.ask&&!reply.blocked)return 'finish'

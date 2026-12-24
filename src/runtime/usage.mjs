@@ -117,14 +117,18 @@ async function probe(runtime,group,run,now){
  return readSession(dir,before,[result?.stderr,result?.stdout??result].join('\n'))
 }
 
+// Members with the same key draw on the same quota, whichever room they sit in.
+export function account({runtime,model=''}){
+ return runtime==='agy'?(/^(claude|gpt)-/i.test(model)?'Claude and GPT models':'Gemini Models'):runtime
+}
 // Cache the promise too. Each completed sample keeps its identity until the next probe.
 export async function readUsage(member,options={}){
  try{
-   const {runtime,model}=member
+   const {runtime}=member
    if(!['agy','claude','codex'].includes(runtime))return null
    const {run=command,now=Date.now}=options
    const at=Number(typeof now==='function'?now():now)
-   const group=runtime==='agy'?(/^(claude|gpt)-/i.test(model)?'Claude and GPT models':'Gemini Models'):runtime
+   const group=account(member)
    let cache=caches.get(run)
    if(!cache)caches.set(run,cache=new Map())
    const entry=cache.get(group)
