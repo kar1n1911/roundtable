@@ -571,6 +571,12 @@ async function savePlan(d:Room,action:'plan-generate'|'plan-draft'){
    rerender()
  }
 }
+// Only a starting point that weakens the check is worth the user's attention.
+function checkStart(c:{expect:string,before?:string}){
+ return c.before==='timeout'?' · 改动前运行超时，未能确认起点'
+   :c.expect==='new'&&c.before==='pass'?' · 改动前已经通过，不能证明改动有效'
+   :c.expect==='keep'&&c.before==='fail'?' · 改动前就不通过，已跳过，请人工核对':''
+}
 function planView(d:Room,study:boolean){
  const x=d.plan,s=x?.spec,busy=x?.status==='running'||x?.status==='planning'
  const head=box(content,'row spread wrap')
@@ -676,6 +682,14 @@ function planView(d:Room,study:boolean){
    el(item,'div',(t.owner||'待认领')+' · 依赖 '+(t.deps.join(', ')||'无'),'muted')
    el(item,'div','读入 '+(t.inputs.join(', ')||'无')+' · 读写 '+t.files.join(', '),'muted copy')
    el(item,'div','验收 · '+t.acceptance,'copy')
+   if(t.checks?.length){
+     el(item,'div','做到以下几条算完成，由插件自动检查','muted')
+     for(const c of t.checks)el(item,'div','• '+c.name+(c.expect==='keep'?'（保持不变）':'')+checkStart(c),'copy')
+     const code=el(item,'details') as HTMLDetailsElement
+     code.dataset.key='checks:'+t.id
+     el(code,'summary','查看检查脚本')
+     for(const c of t.checks){el(code,'div',c.name,'muted copy');el(code,'pre',c.script)}
+   }
    if(r)el(item,'div',[planStates[r.state]||r.state,r.worker,r.reviewer?'→ '+r.reviewer:'',r.commit?.slice(0,10),x?.status==='running'&&r.quota?'等待额度':''].filter(Boolean).join(' · '),'good')
    if(r?.review)el(item,'div',r.review,'copy')
    const deciding=x?.status==='blocked'&&r?.decide===true

@@ -14,6 +14,7 @@ import {chat} from '../runtime/orca-chat.mjs'
 import {isWindows,reservedName,resolveCommand,samePath,searchPath,systemEnv} from '../platform.mjs'
 import {isQuotaError,quotaResetAt} from '../runtime/quota.mjs'
 import {run as runGates,gateSummary} from './gates.mjs'
+import {baselineNote,checkGates,checksOf,contract,normalizeChecks,reserved,usable} from './checks.mjs'
 export {gateSummary}
 const exec=promisify(execFile)
 class TaskError extends Error{}
@@ -61,7 +62,9 @@ function normalizeGraph(raw,people,fixes){
      check(str(t.title)&&str(t.acceptance)&&Array.isArray(t.deps??[]),'缺少任务描述、验收标准或依赖格式错误')
      const files=fileList(t.files)
      check(files.length&&(!t.owner||names.includes(t.owner)),'需指定输出文件，指定的执行者必须在线')
-     return {id:t.id,title:t.title,acceptance:t.acceptance,deps:[...new Set(t.deps??[])],files,inputs:fileList(t.inputs??[]),owner:t.owner||''}
+     const inputs=fileList(t.inputs??[]),checks=normalizeChecks(t.checks)
+     check(![...files,...inputs].some(reserved),'.roundtable-checks 目录保留给验收检查')
+     return {id:t.id,title:t.title,acceptance:t.acceptance,deps:[...new Set(t.deps??[])],files,inputs,owner:t.owner||'',...(checks.length?{checks}:{})}
    }catch(e){
      e.task=typeof t?.id==='string'&&t.id.length<=31?t.id:'#'+(i+1)
      throw e
@@ -152,7 +155,7 @@ const isVerify=f=>/^(?:tests\/)?verify-[^/]+\.mjs$/.test(f)
 async function assessExtension(tree,t,gates,request,files){
  const deleting=request.delete||request.action==='delete'||(Array.isArray(request.deleted)?request.deleted.length:request.deleted)
  if(deleting)return {locked:'扩展不允许删除'}
- if(!files.every(pathOK)||files.some(f=>f.split('/').some(part=>part.endsWith('.'))))return {locked:'路径不允许扩展'}
+ if(!files.every(pathOK)||files.some(reserved)||files.some(f=>f.split('/').some(part=>part.endsWith('.'))))return {locked:'路径不允许扩展'}
  if(t.files.length+files.length>40)return {locked:'扩展超过文件上限'}
  try{
    for(const name of files){
@@ -433,13 +436,14 @@ export async function build(run,save,signal,ask=dispatch,options={}){
  const {spec,dir}=run
  const {repo,base,people,plan,command}=spec
  const gates=spec.gates??[{name:'test',cmd:command,timeout:120000,required:true}]
- async function test(cwd,log,reuse=false){
-   const target=log+'.checkout'
-   if(gates.length&&!reuse){
+ async function test(cwd,log,reuse=false,items=[]){
+   const target=log+'.checkout',required=items.filter(usable)
+   if((gates.length||required.length)&&!reuse){
      mkdirSync(target)
      await git(cwd,'checkout-index','--all','--prefix='+target+'/')
    }
-   const {ok,timedOut,gateNotes,summary}=await runGates(gates,target,log,signal,options.gateOptions)
+   const all=required.length?[...gates,...checkGates(target,required)]:gates
+   const {ok,timedOut,gateNotes,summary}=await runGates(all,target,log,signal,options.gateOptions)
    if(gateNotes.length)run.gateNotes=[...new Set([...(run.gateNotes??[]),...gateNotes])]
    if(!ok){
      const error=new TaskError('测试未通过 '+log+'\n'+summary)
@@ -447,6 +451,24 @@ export async function build(run,save,signal,ask=dispatch,options={}){
      throw error
    }
    return summary
+ }
+ // Run each check on the task's starting point once. A new check has to fail there to prove anything.
+ async function baseline(t,tree){
+   const items=checksOf(t).filter(x=>!x.check.before)
+   if(!items.length)return
+   const log=tree+'.before.log',target=tree+'.before'
+   t.state='testing';update()
+   mkdirSync(target)
+   try{
+     await git(tree,'checkout-index','--all','--prefix='+target+'/')
+     for(const item of items){
+       const {ok,timedOut}=await runGates(checkGates(target,[item]),target,log,signal,options.gateOptions)
+       item.check.before=ok?'pass':timedOut?'timeout':'fail'
+       const note=baselineNote(item)
+       if(note)run.gateNotes=[...new Set([...(run.gateNotes??[]),note])]
+     }
+   }finally{rmSync(target,{recursive:true,force:true})}
+   t.state='working';update()
  }
  const integrated=join(dir,'integration')
  const update=()=>{
@@ -647,6 +669,7 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    update()
    const tree=treeOf(t)
    await git(integrated,'worktree','add','-q','-b','task/'+t.id+'-'+t.turn,tree,run.head||base)
+   await baseline(t,tree)
    function readSources(source){
      let budget=sourceBudgetLimit
      const names=native?[...new Set([...t.files,...t.inputs])]:[...new Set([...t.inputs,...t.files])]
@@ -701,9 +724,12 @@ export async function build(run,save,signal,ask=dispatch,options={}){
      }finally{dropEdit(old)}
    }
    try{
+     // A replaced task hands its checks to its parts. The last part to integrate has to pass them.
+     const parent=run.tasks.find(x=>x.id===t.parent&&x.state==='replaced')
+     const checks=[...contract(t),...contract(parent)]
      let answer
      for(;;){
-       answer=await interact(t,t.worker,'implement',edit?'实现任务（已批准的计划，属于用户明确要求的实际修改）。当前工作目录是只含 task.inputs 与 task.files 的任务起点副本，不含 .git 和其他项目文件。请用原生文件工具直接编辑 task.files 中的文件，可新建其中尚不存在的文件，task.inputs 只读，不得修改、新建其他任何文件或目录，不得创建符号链接，越界改动会被整次作废。禁止运行 git、安装依赖或访问当前目录以外的路径。删除文件请直接删除并列入 deleted。完成后只返回 {"done":true,"summary":"改动摘要","deleted":[]}，不要在回复里放文件内容。若方案不可行返回 {"blocked":"原因"}。有 feedback 时据此修正。':'实现任务。返回 {"files":[{"path":"相对路径","content":"完整文件内容"}]}。仅修改 files 中的文件，保留其余功能。若方案不可行返回 {"blocked":"原因"}。',{sources,feedback,priorDiff,extensionDenied:t.extensionDenied},tree,edit)
+       answer=await interact(t,t.worker,'implement',(checks.length?'checks 是已锁定的验收检查，以仓库根目录为工作目录运行，全部通过才算完成。按其中的接口实现，不得针对脚本特判。确认检查本身有误时返回 blocked 并说明。':'')+(edit?'实现任务（已批准的计划，属于用户明确要求的实际修改）。当前工作目录是只含 task.inputs 与 task.files 的任务起点副本，不含 .git 和其他项目文件。请用原生文件工具直接编辑 task.files 中的文件，可新建其中尚不存在的文件，task.inputs 只读，不得修改、新建其他任何文件或目录，不得创建符号链接，越界改动会被整次作废。禁止运行 git、安装依赖或访问当前目录以外的路径。删除文件请直接删除并列入 deleted。完成后只返回 {"done":true,"summary":"改动摘要","deleted":[]}，不要在回复里放文件内容。若方案不可行返回 {"blocked":"原因"}。有 feedback 时据此修正。':'实现任务。返回 {"files":[{"path":"相对路径","content":"完整文件内容"}]}。仅修改 files 中的文件，保留其余功能。若方案不可行返回 {"blocked":"原因"}。'),{sources,feedback,priorDiff,extensionDenied:t.extensionDenied,...(checks.length?{checks}:{})},tree,edit)
        if(answer?.op!=='extend')break
        await expand(answer)
        sources=readSources(edit??tree)
@@ -744,7 +770,7 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    try{
      for(let retry=0;;retry++){
        try{
-         t.gateSummary=await test(tree,t.log,retry>0)
+         t.gateSummary=await test(tree,t.log,retry>0,checksOf(t))
          return {}
        }catch(e){
          if(!await retryGate(t,e,retry))return {gate:false,reason:e instanceof TaskError?e.message:e.message.slice(-1500)}
@@ -753,6 +779,16 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    }finally{delete t.retest}
  }
  let integrationQueue=Promise.resolve()
+ // Tracked here because the next merge can start before the scheduler records the previous one.
+ const merged=new Set(run.tasks.filter(t=>t.state==='integrated').map(t=>t.id))
+ // Everything integrated so far must still pass, so a later task cannot undo an earlier result.
+ function checksAt(done){
+   return run.tasks.filter(x=>{
+     if(done.has(x.id))return true
+     const parts=x.state==='replaced'?run.tasks.filter(y=>y.parent===x.id&&y.state!=='replaced'):[]
+     return parts.length>0&&parts.every(y=>done.has(y.id))
+   }).flatMap(checksOf)
+ }
  async function integrate(t){
    signal.throwIfAborted()
    const before=run.head||base
@@ -760,11 +796,12 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    for(let retry=0;;retry++){
      try{
        await git(integrated,'merge','--no-ff','-qm','Integrate '+t.id,t.commit)
-       await test(integrated,log,retry>0)
+       await test(integrated,log,retry>0,checksAt(new Set([...merged,t.id])))
        const head=await git(integrated,'rev-parse','HEAD')
        signal.throwIfAborted()
        run.head=head
        run.log=log
+       merged.add(t.id)
        return {approved:true}
      }catch(e){
        await git(integrated,'reset','--hard',before)
@@ -782,7 +819,7 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    }
    const diff=reviewDiff(await diffOf(t.commit))
    const tests=t.gateSummary??gateSummary(readFileSync(t.log,'utf8'),2500)
-   const reply=await interact(t,t.reviewer,'review','独立审查实现、测试与验收标准，拒绝绕过测试的实现。返回 {"approved":true,"reason":"审查依据"}。',{diff,tests},treeOf(t))
+   const reply=await interact(t,t.reviewer,'review',(t.checks?'checks 已由插件执行并通过，无需重复核对，只有 before 为 fail 的 keep 检查未计入，需自行判断。重点审查检查覆盖不到的问题，以及实现是否针对脚本特判。':'')+'独立审查实现、测试与验收标准，拒绝绕过测试的实现。返回 {"approved":true,"reason":"审查依据"}。',{diff,tests,...(t.checks?{checks:t.checks}:{})},treeOf(t))
    if(!reply)return deferred(t)
    check(str(reply.reason),'缺少审查意见')
    t.review=reply.reason
@@ -794,7 +831,7 @@ export async function build(run,save,signal,ask=dispatch,options={}){
  }
  async function redesign(t,who){
    const diff=reviewDiff(await diffOf(t.commit))
-   const reply=await call(who,'redesign','把原任务拆成 1–4 个更小的任务，返回 {"tasks":[{"id":"新编号","title":"描述","acceptance":"验收标准","deps":[],"files":[],"inputs":[]}]}。编号不得重复。只允许原输出或新增测试文件（tests/verify-*.mjs 或根目录 verify-*.mjs），输入限原任务读写范围和前置任务产物。原依赖自动继承，共享文件须串行。',{task:specTask(t),feedback:t.feedback,diff})
+   const reply=await call(who,'redesign','把原任务拆成 1–4 个更小的任务，返回 {"tasks":[{"id":"新编号","title":"描述","acceptance":"验收标准","deps":[],"files":[],"inputs":[]}]}。编号不得重复。只允许原输出或新增测试文件（tests/verify-*.mjs 或根目录 verify-*.mjs），输入限原任务读写范围和前置任务产物。原依赖自动继承，共享文件须串行。'+(t.checks?'checks 是原任务已锁定的验收检查，全部子任务集成后须通过，不得修改。':''),{task:specTask(t),feedback:t.feedback,diff,...(t.checks?{checks:contract(t)}:{})})
    return {tasks:reply?.tasks}
  }
  // Validate the graph produced by the scheduler before publishing any replacements.
@@ -925,6 +962,8 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    update()
    throw Error(blocked?.question||sched.tasks.find(t=>t.waiting)?.waiting||'任务依赖阻塞，无法继续调度')
  }
+ const covered=new Set(checksAt(merged).map(x=>x.task))
+ for(const t of run.tasks)if(t.checks&&!covered.has(t.id))run.gateNotes=[...new Set([...(run.gateNotes??[]),'检查 '+t.id+'：任务未全部完成，未执行'])]
  const patch=await gitExec(integrated,['diff','--binary',base,run.head])
  check(patch.stdout.length,'集成结果为空')
  run.patch=join(dir,'delivery.patch')

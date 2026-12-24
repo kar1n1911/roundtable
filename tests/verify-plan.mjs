@@ -346,6 +346,7 @@ describe('planner lifecycle',async()=>{
    '../runtime/runtime.mjs':'export const inWorkspace=(_lead,_access,rules,data,call)=>call(rules,data)',
    '../runtime/effort.mjs':'export const forStage=p=>p',
    '../bus.mjs':'export const root="."',
+   './checks.mjs':'export const syntaxErrors=async()=>[]',
    'node:fs':'export const mkdirSync=()=>{},writeFileSync=()=>{},renameSync=()=>{},lstatSync=()=>({isDirectory:()=>true})',
    './build.mjs':`
      export const normalize=x=>x, commandFor=x=>x, digest=JSON.stringify, dispatch=null
@@ -700,6 +701,101 @@ describe('plan recovery',()=>{
    assert.equal(next.get(room).status,'blocked')
    assert.equal(storage.get(key).status,'blocked')
    assert.equal(next.busy(room),false)
+ })
+})
+
+describe('acceptance checks',()=>{
+ const room='checks',people=pair()
+ const script=(file,text)=>`import {readFileSync} from 'node:fs'
+import assert from 'node:assert/strict'
+assert.match(readFileSync('${file}','utf8'),/${text}/)
+`
+ const check=(name,expect,file,text)=>({name,expect,script:script(file,text)})
+ const task=(id,file,checks,deps=[])=>({id,title:id,acceptance:'add '+file,files:[file],inputs:[],deps,...(checks?{checks}:{})})
+ async function run(t,tasks,ask,files={'gate.test.mjs':gate,'kept.txt':'kept\n'}){
+   const {repo,open}=await repository(t,files)
+   const calls=[]
+   const p=open(memoryStorage(),{readUsage:false,ask:async(member,hint,data)=>{
+     calls.push({hint,...structuredClone(data)})
+     return ask(data,calls)
+   }})
+   const {hash}=await p.control({room,version:0,action:'plan-draft',repo,test:'node',json:JSON.stringify({goal:'checked',tasks})},people)
+   await p.control({room,version:1,action:'plan-approve',hash},people)
+   return {repo,calls,plan:await settled(p,room)}
+ }
+ const write=(task,content)=>({files:[{path:task.files[0],content}]})
+
+ test('a new check must fail first, rejects a wrong result and passes after the repair',async t=>{
+   const {calls,plan,repo}=await run(t,[task('T1','a.txt',[check('a says ready','new','a.txt','ready'),check('kept stays','keep','kept.txt','kept')])],
+     ({op,task,feedback})=>op==='review'?{approved:true,reason:'ok'}:write(task,feedback?'ready\n':'wrong\n'))
+   assert.equal(plan.status,'done',plan.error)
+   const [done]=plan.tasks
+   assert.equal(done.attempt,2)
+   assert.deepEqual(done.checks.map(c=>c.before),['fail','pass'])
+   assert.equal(plan.gateNotes,undefined)
+   const work=calls.filter(c=>c.op==='implement')
+   assert.equal(work.length,2)
+   assert.match(work[0].hint,/已锁定的验收检查/)
+   assert.deepEqual(work[0].checks,plan.spec.plan.tasks[0].checks)
+   assert.match(work[1].feedback,/检查 T1 a says ready：失败/)
+   assert.match(work[1].feedback,/AssertionError/)
+   // Only finished work reaches a reviewer, and the reviewer sees what was already proven.
+   const reviews=calls.filter(c=>c.op==='review')
+   assert.equal(reviews.length,1)
+   assert.equal(reviews[0].checks[0].before,'fail')
+   assert.match(reviews[0].tests,/检查 T1 a says ready：通过/)
+   assert.ok(!readFileSync(plan.patch,'utf8').includes('roundtable-checks'))
+   assert.equal(await git(repo,'status','--porcelain'),'')
+ })
+
+ test('weak and broken starting points are reported without blocking the plan',async t=>{
+   const {plan}=await run(t,[task('T1','a.txt',[check('already true','new','kept.txt','kept'),check('never true','keep','kept.txt','absent')])],
+     ({op,task})=>op==='review'?{approved:true,reason:'ok'}:write(task,'x\n'))
+   assert.equal(plan.status,'done',plan.error)
+   assert.equal(plan.tasks[0].attempt,1)
+   assert.deepEqual(plan.gateNotes,['检查 T1 already true：改动前已经通过，不能证明改动有效','检查 T1 never true：改动前就不通过，已跳过，请人工核对'])
+   assert.match(plan.summary,/请人工核对/)
+ })
+
+ test('a later task cannot undo an integrated check',async t=>{
+   const second={...task('T2','a.txt',undefined,['T1']),inputs:[]}
+   const {calls,plan}=await run(t,[task('T1','a.txt',[check('a says ready','new','a.txt','ready')]),second],
+     ({op,task,feedback})=>op==='review'?{approved:true,reason:'ok'}:write(task,task.id==='T1'?'ready\n':feedback?'ready and more\n':'replaced\n'))
+   assert.equal(plan.status,'done',plan.error)
+   assert.deepEqual(plan.tasks.map(x=>x.attempt),[1,2])
+   assert.match(calls.find(c=>c.op==='implement'&&c.task.id==='T2'&&c.feedback).feedback,/集成门禁失败[\s\S]*检查 T1 a says ready/)
+ })
+
+ test('a redesigned task keeps its checks until every part is integrated',async t=>{
+   const parts=[task('P1','a.txt'),task('P2','b.txt',undefined,['P1'])]
+   let last=0
+   const {calls,plan}=await run(t,[{...task('T1','a.txt',[check('b says ready','new','b.txt','ready')]),files:['a.txt','b.txt']}],
+     ({op,task})=>{
+       if(op==='review')return {approved:true,reason:'ok'}
+       if(op==='redesign')return {tasks:parts}
+       return write(task,task.id==='P2'&&last++?'ready\n':'draft\n')
+     })
+   assert.equal(plan.status,'done',plan.error)
+   assert.equal(calls.find(c=>c.op==='redesign').checks[0].name,'b says ready')
+   assert.deepEqual(plan.tasks.map(x=>[x.id,x.state,x.attempt]),[['T1','replaced',2],['P1','integrated',1],['P2','integrated',2]])
+   assert.equal(calls.find(c=>c.task?.id==='P1').checks[0].name,'b says ready')
+   assert.equal(plan.gateNotes,undefined)
+ })
+
+ test('reject malformed checks and the reserved folder without running anything',async t=>{
+   const {root,repo,open}=await repository(t)
+   const p=open(memoryStorage(),{ask:async()=>assert.fail('no model call')})
+   const marker=join(root,'ran')
+   const draft=x=>p.control({room,version:0,action:'plan-draft',repo,test:'node',json:JSON.stringify({goal:'g',tasks:[x]})},people)
+   const valid={name:'n',expect:'new',script:'1'}
+   for(const [changes,pattern] of [
+     [{checks:{}},/应为数组/],[{checks:Array(5).fill(valid)},/最多 4 条/],[{checks:[{...valid,name:'a\nb'}]},/name/],
+     [{checks:[{...valid,expect:'maybe'}]},/expect/],[{checks:[{...valid,script:'x'.repeat(4001)}]},/script/],
+     [{files:['.roundtable-checks/a.mjs']},/保留/],[{checks:[{...valid,script:'const ='}]},/T1 的检查「n」有语法错误：SyntaxError/]
+   ])await assert.rejects(draft({...task('T1','a.txt'),...changes}),pattern)
+   const saved=await draft(task('T1','a.txt',[{...valid,script:`import {writeFileSync} from 'node:fs';writeFileSync(${JSON.stringify(marker)},'')`}]))
+   assert.equal(saved.status,'draft')
+   assert.equal(existsSync(marker),false,'a draft must not run its checks before approval')
  })
 })
 
@@ -1146,6 +1242,13 @@ describe('plan generation',()=>{
   const kept=await generate(()=>({tasks:[task('V','value.mjs')],reason:'existing test covers it'}),2)
   assert.deepEqual(kept.spec.plan.tasks[0].files,['value.mjs'])
   assert.equal(kept.spec.repairs.at(-1).reason,'existing test covers it')
+ })
+ test('return a check that does not parse to the architect',async t=>{
+  const {generate,calls}=await setup(t)
+  const plan=await generate(({errors})=>({tasks:[task('A','new.mjs',{checks:[{name:'parses',expect:'new',script:errors?'process.exit(1)':'const ='}]})]}),2)
+  assert.match(calls[0].rules,/checks/)
+  assert.ok(calls[1].data.errors.some(e=>e.code==='invalid-check'&&e.task==='A'))
+  assert.equal(plan.spec.plan.tasks[0].checks[0].script,'process.exit(1)')
  })
  test('block persistent cycles after three attempts',async t=>{
   const {generate,calls}=await setup(t)
