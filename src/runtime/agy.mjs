@@ -38,5 +38,7 @@ export function agyResult({out,stderr,err,log}){
  throw Error('agy 未返回最终回复，请检查工具权限或登录状态后点击继续')
 }
 
-export const agyTools='这是 agy 非交互会话。优先使用原生文件读取、目录列表、文件检索工具，无需启动终端。不要申请需要人工确认的命令。无法读取时明确报告限制，仍须按要求给出完整最终回复。'
-export const retryTools='上次 Bash 需要人工确认而被拒绝。本次严禁使用 Bash、Shell 或终端命令。仅使用内置文件工具。无法获取材料时请说明缺失内容，不猜测，不返回空白。'
+export const agyTools='这是 agy 非交互会话。读文件用 read_file。不要使用终端，也不要申请需要人工确认的操作。无法读取时明确报告限制，仍须按要求给出完整最终回复。'
+export const agySearch='这是 agy 非交互会话。读文件用 read_file，列目录和检索用终端里的 ls、grep、git log 等只读命令，先检索再读相关文件，不要逐个通读。终端在沙箱内运行，不要写入或联网，不要申请在沙箱外运行。无法读取时明确报告限制，仍须按要求给出完整最终回复。'
+export const retryTools='上次的终端命令需要人工确认而被拒绝。本次不要使用终端，仅用 read_file 读文件。无法获取材料时请说明缺失内容，不猜测，不返回空白。'
+export const retrySandbox='上次申请在沙箱外运行命令而被拒绝。本次只在沙箱内运行只读命令，失败时不要申请脱离沙箱。无法获取材料时请说明缺失内容，不猜测，不返回空白。'

@@ -9,7 +9,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {fakeCli,removeTree} from './fixtures.mjs'
 import {planner} from '../src/plan/plans.mjs'
 import {build,commandFor,digest,dispatch,normalize,snapshot} from '../src/plan/build.mjs'
-import {effectiveMode} from '../src/runtime/cli-permissions.mjs'
+import {agyTerminal,cliPermissions,effectiveMode} from '../src/runtime/cli-permissions.mjs'
 import {execute,cliTimeout,nativeCLI} from '../src/runtime/runtime.mjs'
 import {forStage} from '../src/runtime/effort.mjs'
 import {resolveCommand,searchPath,systemEnv} from '../src/platform.mjs'
@@ -363,9 +363,14 @@ test('原生计划 agy-review',async t=>{
   assert.equal(discuss.who,'agy');assert.equal(discuss.op,'discuss');assert.equal(discuss.cwd,r.repo)
   assert.ok(agyFlags(discuss.argv).includes('--sandbox'))
   assert.equal(discuss.argv[discuss.argv.indexOf('--mode')+1],'plan')
-  assert.ok(agyFlags(discuss.argv).some(a=>a.includes('strict')))
-  assert.ok(!agyFlags(discuss.argv).some(a=>a.includes('proceed-in-sandbox')||a.includes('accept-edits')))
-  assert.deepEqual(JSON.parse(discuss.argv[discuss.argv.indexOf('--settings')+1]),{toolPermission:'strict',allowNonWorkspaceAccess:false})
+  assert.ok(!agyFlags(discuss.argv).some(a=>a.includes('accept-edits')))
+  // A read-only room never lets agy change the project, and never asks for approval that print mode cannot give.
+  const settings=(...a)=>JSON.parse(cliPermissions('agy',...a).at(-1))
+  assert.deepEqual(JSON.parse(discuss.argv[discuss.argv.indexOf('--settings')+1]),settings(r.repo,'read'))
+  assert.deepEqual(settings(r.repo,'read','darwin'),{toolPermission:'proceed-in-sandbox',allowNonWorkspaceAccess:false,permissions:{deny:[`write_file(${r.repo})`]}})
+  for(const os of ['linux','win32'])assert.deepEqual(settings(r.repo,'read',os),{toolPermission:'request-review',allowNonWorkspaceAccess:false,permissions:{deny:['command(*)']}})
+  assert.deepEqual(settings(undefined,'read','darwin'),{toolPermission:'strict',allowNonWorkspaceAccess:false})
+  assert.deepEqual([agyTerminal(r.repo,'read','darwin'),agyTerminal(r.repo,'read','linux'),agyTerminal(r.repo,'scratch','linux'),agyTerminal(undefined,'read','darwin')],[true,false,true,false])
 })
 
 test('原生计划 retry-429-ok',async t=>{
