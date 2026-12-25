@@ -15,6 +15,7 @@
 - 模型、角色和运行环境独立，允许一家供应商多个席位。`templates/` 有 13 个团队预设，含七人团队。自动思考只选低、中、高，Max 必须手动设置。界面的剩余次数指圆桌调度次数，失败应退回本轮发言次数。
 - ChatGPT OAuth 独立于 Codex CLI。Claude 使用自定义系统提示词，研究稿只接收完整终稿标记内的正文。Gemini 使用 agy。支持本地 HTTP 和绑定的 Orca 会话，绑定会话不参与独立研究。
 - 项目以目录区分，支持无项目模式。主页面可通过侧栏按钮、命令面板「圆桌：打开主页面」（`roundtable.openStudio`）、快捷键 `Mod+Alt+R`（macOS 为 `Cmd+Option+R`）或状态栏「圆桌」按钮打开；状态栏汇总显示待应用编辑、待批准计划与待复核任务数。聚焦本机项目时，首次在项目内创建 `.orca/roundtable.roundtable`，并通过 `.orca/.gitignore` 或本地 `info/exclude` 保持 `git status` 干净，经 `editor.open` 在当前项目中打开（依赖清单声明的 `workspace:write` 能力，更新后需在 Orca 中重新批准），打开时切换到该项目的房间，首次打开会把该目录登记为圆桌项目（默认只读、无成员）；没有聚焦的本机项目时回退打开圆桌数据目录下的 `studio/main.roundtable`。最近项目列表自动去掉已删除的目录。原生 CLI 在项目内使用原生文件工具，可自行处理 Word 等二进制文件。OAuth 和本地 HTTP 走插件文本接口。不要把所有入口统一改回临时空目录。
+- agy 的非交互会话只给模型 `read_file` 和终端，没有目录列表和检索工具，任何需要确认的操作都会直接结束整轮回复。只读房间在 macOS 上允许沙箱内的终端命令，并用 `write_file(<项目>)` 拒绝规则禁止写入项目，沙箱同时禁止联网和写主目录，但命令可以读到项目外的文件，与 Codex 的只读沙箱相同。其他系统的 agy 沙箱未经验证，只允许 `read_file`。设置见 `src/runtime/cli-permissions.mjs`，升级 agy 后用真实调用复测。
 - 只读、工作区读写、完全访问按房间同步至 CLI。完全访问手动确认，后台重启恢复只读。批准计划即授权写入该计划的隔离副本，不要求也不改变房间权限。任务复核不能继承完整工作区权限。
 - 后台是否应当运行记录在 `service-wanted`：`bus.start()` 置为真，`bus.stop()` 与停止请求置为假。`src/orca/supervise.mjs` 只在应当运行而心跳停止超过 20 秒时重启。停止后台一律走 `bus.stop()`，直接结束进程会被重新拉起。
 - 分工由圆桌决定，用户点名时照办。研究席位、综合人、预算和讨论回应者由 `src/team/staffing.mjs` 的纯函数选择，不为此额外调用模型。讨论按消息记录在 `turn/v1/<房间>`，每条消息的调用总数有上限，成员发言不引发新一轮。自动组队（`team-auto`）只运行登录状态和额度查询命令。计划的预计时长和跨房间额度预留在 `src/plan/plans.mjs`。
@@ -60,7 +61,7 @@
 - 新增测试写进对应模块现有的 `tests/verify-*.mjs`（plan、scheduler、build、gates、quota、runtime、research、studio、members、service、mcp），不要新建验证文件。确需新模块时才新增 `tests/verify-<模块>.mjs`。
 - 快速回归运行 `node tests/verify-mcp.mjs`、`node tests/verify-runtime.mjs`、`node tests/verify-service.mjs`、`orca plugin check . --json` 和 `orca plugin test . --json`。
 - 研究相关改动运行 `node tests/verify-research.mjs`，覆盖续研、工作流、材料和恢复。
-- 常规验证主要使用模拟成员。仅在获准消耗模型额度时运行 `node tests/verify-research.mjs --live`，它调用真实 Codex 和 Claude 两席。真实 agy 在用户工作区的权限和长回复仍待实际使用验证。
+- 常规验证主要使用模拟成员。仅在获准消耗模型额度时运行 `node tests/verify-research.mjs --live`，它调用真实 Codex 和 Claude 两席。真实 agy 的只读房间已于 2026-12-26 在 macOS 上用 agy 1.6.4 实测，长回复仍待验证。
 
 ## 提交与发布
 

@@ -1,7 +1,7 @@
 import test,{after,before,describe} from 'node:test'
 import assert from 'node:assert/strict'
 import {execFile} from 'node:child_process'
-import {copyFileSync,existsSync,mkdtempSync,mkdirSync,readFileSync,symlinkSync,writeFileSync} from 'node:fs'
+import {realpathSync,copyFileSync,existsSync,mkdtempSync,mkdirSync,readFileSync,symlinkSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {basename,delimiter,join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
@@ -153,14 +153,17 @@ test('本机路径只写入被忽略的文件，公开版为空',async t=>{
  const dir=mkdtempSync(join(tmpdir(),'rt-configure-'))
  t.after(()=>removeTree(dir))
  mkdirSync(join(dir,'src'))
- for(const f of ['configure.mjs','orca-plugin.json','src/paths.mjs'])copyFileSync(join(here,f),join(dir,f))
+ for(const f of ['configure.mjs','orca-plugin.json','src/paths.mjs','src/platform.mjs'])copyFileSync(join(here,f),join(dir,f))
  const source=readFileSync(join(dir,'src/paths.mjs'),'utf8'),url=pathToFileURL(join(dir,'src/paths.mjs')).href
  const published=await import(url+'?published')
  assert.deepEqual([published.nodePath,published.servicePath],['',''])
  await execFileAsync(process.execPath,[join(dir,'configure.mjs')],{windowsHide:true})
  const local=await import(url+'?configured')
- assert.equal(local.nodePath,process.execPath)
+ assert.equal(realpathSync(local.nodePath),realpathSync(process.execPath))
  assert.equal(basename(local.servicePath),'background.mjs')
+ writeFileSync(join(dir,'src/paths.local.json'),JSON.stringify({nodePath:join(dir,'removed-by-upgrade'),servicePath:local.servicePath}))
+ const upgraded=await import(url+'?upgraded')
+ assert.deepEqual([upgraded.nodePath,upgraded.servicePath],['',local.servicePath])
  assert.equal(readFileSync(join(dir,'src/paths.mjs'),'utf8'),source)
  assert.ok(readFileSync(join(here,'.gitignore'),'utf8').split(/\r?\n/).includes('/src/paths.local.json'))
 })
