@@ -22,9 +22,9 @@ import {deliveryState} from '../plan/deliver.mjs'
 import {supervisor} from './supervise.mjs'
 import {listStudioRooms,openFallbackStudio,openStudio,summarizePending} from './studio-open.mjs'
 // Whether a delivery is already in the user's code changes outside Roundtable, so it is read, not stored.
-async function withDelivery(plan){
- const found=await deliveryState(plan)
- return found?{...plan,branch:{...plan.branch,state:found.state,files:found.files.slice(0,200)}}:plan??null
+async function withDelivery(plan,ttl){
+ const found=await deliveryState(plan,ttl)
+ return found?{...plan,branch:{...plan.branch,...(found.target?{target:found.target}:{}),state:found.state,files:found.files.slice(0,200)}}:plan??null
 }
 let client,auth,stopStatus=()=>{}
 /**
@@ -128,6 +128,7 @@ export default async function activate(orca){
    return {route:route==='plan'?'plan':'research'}
  })
  orca.panels.handle('room',async input=>{
+   if(input.action==='plan-merge'&&(!client.online()||(await client.send({probe:'team-import',room:input.room,op:'read'})).planControlApi!==1))throw Error('请先升级并重启圆桌后台')
    if(input.action==='team-import')input={...input,json:JSON.stringify(parseTeam(input.json))}
    const permissionAction=['permission','apply-edit','reject-edit'].includes(input.action)
    const project=projectFor(client,input.room)
@@ -161,7 +162,7 @@ export default async function activate(orca){
      }
      if(input.change&&(await client.send({probe:'team-import',room:input.room,op:'read'})).planChangeApi!==1)throw Error('旧后台不支持按要求修改计划，请先重启圆桌后台')
      const result=await client.send(input)
-     return {...result,plan:await withDelivery(result.plan),oldReplyLimit:result.longReplyVersion!==1,projectRead:result.projectReadVersion===3,legacyService:result.teamImportVersion!==1,online:true,project,oauth:auth.request('status'),former:former()}
+     return {...result,plan:await withDelivery(result.plan,input.action==='plan-merge'?0:undefined),oldReplyLimit:result.longReplyVersion!==1,projectRead:result.projectReadVersion===3,legacyService:result.teamImportVersion!==1,online:true,project,oauth:auth.request('status'),former:former()}
    }
    if(input.action)throw Error('请先启动后台服务')
    const board=previewBoard(act({...input,who:USER}))

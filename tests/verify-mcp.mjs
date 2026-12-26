@@ -81,7 +81,7 @@ else if(x.question){
  })
 
  test('工具发现、离线团队列表与状态错误',async()=>{
-   assert.deepEqual(await rpc(),['goal','wait_result','ask_team','research','team_status','list_teams','research_control','roundtable'])
+   assert.deepEqual(await rpc(),['goal','wait_result','plan_revise','delivery_status','ask_team','research','team_status','list_teams','research_control','roundtable'])
    assert.equal((await rpc('list_teams')).online,false)
    await rpc('team_status',{room},true)
  })
@@ -159,6 +159,16 @@ else if(x.question){
    assert.equal((await rpc('wait_result',{round:'plan-1',seconds:0},false,sub)).plan.goal,'给 a.txt 加一行')
    await rpc('wait_result',{round:second.round,seconds:30},false,sub)
    await rpc('goal',{goal:'x',approve:true},true,sub)
+   // Feedback redrafts the plan. Approving, deciding and merging stay on the plan page.
+   assert.equal((await rpc('delivery_status',{room,round:second.round})).state,'none')
+   assert.match(await rpc('plan_revise',{room,round:'plan-1',change:'补测试'},true),/计划版本已变化/)
+   await rpc('plan_revise',{room,round:second.round,change:' '},true)
+   const revised=await rpc('plan_revise',{round:second.round,change:'补测试'},false,sub)
+   assert.equal(revised.round,'plan-3')
+   const v3=await rpc('wait_result',{room,round:'plan-3',seconds:30})
+   assert.deepEqual([v3.status,v3.plan.idea],['needs_approval','换一个目标'])
+   b.set('plan/'+room,{...b.get('plan/'+room),status:'cancelled'})
+   assert.match(await rpc('plan_revise',{room,round:'plan-3',change:'补测试'},true),/等待批准/)
  })
 
  test('计划结果只给调用方能用的内容',async()=>{

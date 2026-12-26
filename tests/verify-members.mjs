@@ -53,7 +53,7 @@ function teamBoard(t,run,options){
  t.after(async()=>{
    try{await team.drain()}finally{await removeTree(dir)}
  })
- return {read,team,calls,peer}
+ return {read,team,calls,peer,storage}
 }
 
 async function settle(){
@@ -642,7 +642,7 @@ function registerMemberTests(){
 function registerTeamTests(){
  test('目标分类优先架构师，限制为只读并在不确定或失败时回退研究',async t=>{
    const routes=[],answers=['plan','research','unclear',null]
-   const {team:routing,read}=teamBoard(t,undefined,{invoke:async(p,rules,json,signal,workspace,permission)=>{
+   const {team:routing,read,storage}=teamBoard(t,undefined,{invoke:async(p,rules,json,signal,workspace,permission)=>{
      routes.push({who:p.who,rules,goal:JSON.parse(json).goal,workspace,permission})
      const result=answers.shift()
      if(!result)throw Error('offline')
@@ -666,6 +666,12 @@ function registerTeamTests(){
      assert.ok(!call.permission||call.permission==='read')
    }
    assert.equal(read(request.room).events.length,0)
+   // A pain point becomes a plan only where there is a project to change.
+   assert.match(routes[0].rules,/明确要求修改/)
+   answers.push('plan')
+   storage.set('project/routing',{path:tmpdir()})
+   await route()
+   assert.match(routes[4].rules,/痛点/)
  })
 
  test('角色和运行时选择、并行 tick、暂停忽略迟到回复、竞争领取后提交',async t=>{

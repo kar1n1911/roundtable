@@ -247,6 +247,17 @@ describe('后台服务端到端',{concurrency:false},()=>{
    assert.deepEqual(done.effortLog.map(x=>[x.op,x.effort]),[['implement','medium'],['review','high']])
    await git(repo,'apply','--check',done.patch)
    assert.equal(await git(repo,'status','--porcelain'),'')
+   // The page keeps its own view of a delivery. A click there must show the merge at once.
+   const {room:panel}=await activate()
+   try{
+     const {plan:{version,branch}}=await panel({room:'paper',op:'read'})
+     assert.deepEqual([branch.state,branch.target],['open',await git(repo,'symbolic-ref','HEAD')])
+     const merge={room:'paper',op:'read',action:'plan-merge',version,commit:branch.commit,target:branch.target}
+     const {plan:merged}=await panel(merge)
+     assert.deepEqual([merged.branch.state,merged.branch.target],['merged',undefined])
+     assert.equal(await git(repo,'rev-parse','HEAD'),branch.commit)
+     await assert.rejects(panel(merge),/已变化/)
+   }finally{await worker.deactivate()}
  })
 })
 

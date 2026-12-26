@@ -65,7 +65,7 @@ const all=$<HTMLInputElement>('#all'),auto=$<HTMLInputElement>('#auto'),budget=$
 const phases:Record<string,string>={answer:'独立作答',review:'交叉审查',verify:'分歧复核',summary:'综合报告',done:'已完成',cancelled:'已取消'}
 const accessNote:Record<string,string>={read:'成员不会直接修改项目',workspace:'成员可直接修改项目文件',full:'成员可读写项目外的文件'}
 const states:Record<string,string>={open:'待领取',working:'进行中',review:'待复核',done:'完成',blocked:'受阻',running:'执行中',draft:'待批准',planning:'规划中',cancelled:'取消'}
-const tabs=['目标','讨论','任务','计划','历史','成员']
+const tabs=['想法','讨论','任务','计划','历史','成员']
 // Pages keep their numbers. The rail lists what the user decides on first.
 const railOrder=[0,3,1,2,4,5]
 const planBadge:Record<string,string>={draft:'待批准',blocked:'需处理',running:'执行中',planning:'起草中'}
@@ -566,7 +566,7 @@ async function startGoal(){
  // A continuation, attachments or an explicit research setup already specify intent.
  if(continuation||flow.value||materials.length||excluded.size||all.checked)return post('research')
  const goal=area.value.trim()
- if(!goal){note('请先输入目标');area.focus();return}
+ if(!goal){note('先说说你的想法');area.focus();return}
  if(!board.peers?.length){
    if(!await formTeam()||switching()||!board?.peers?.length||area.value.trim()!==goal)return
    return startGoal()
@@ -574,7 +574,7 @@ async function startGoal(){
  const lock={gen:roomGen},d=board
  writer=lock
  serial.board++
- note('正在判断目标…')
+ note('正在理解你的想法…')
  let route:'research'|'plan'
  try{
    route=(await bridge.request('goal-route',{room,goal})).route
@@ -617,15 +617,21 @@ function deliveryView(x:NonNullable<Room['plan']>,goal:string){
  el(card,'h3','交付结果')
  if(summary)el(card,'div',summary,'copy')
  if(branch){
-   const {state,files}=branch,merge='git merge '+branch.name
+   const {state,files,target}=branch,merge='git merge '+branch.name
    el(card,'p',state==='merged'?'已合入当前代码 · 分支 '+branch.name:state==='deleted'?'分支 '+branch.name+' 已删除，改动没有合入':'已提交到分支 '+branch.name+' · '+branch.commit.slice(0,10)+'（未合并）',state==='deleted'?'warn copy':'good copy')
    if(state!=='merged'&&state!=='deleted'){
-     el(card,'p','确认后在项目目录运行下面的命令合入。合入前，新计划仍从当前代码开始。','muted copy')
-     const row=box(card,'row command'),code=el(row,'code',merge,'grow')
-     btn(row,'复制命令',async()=>{
-       try{await navigator.clipboard.writeText(merge);note('已复制 '+merge)}
-       catch{getSelection()?.selectAllChildren(code);note('未能写入剪贴板，命令已选中，请手动复制')}
-     },'line')
+     // A click covers the usual case. The command is for when the two branches have moved apart.
+     if(target&&board?.online){
+       el(card,'p','合入前，新计划仍从当前代码开始。','muted copy')
+       btn(card,'合入当前分支',()=>confirmAction('将 '+branch.name+' 快进合入 '+target.replace('refs/heads/','')+'？只改本地，不推送。',()=>command('plan-merge','read','',{version:x.version,commit:branch.commit,target})),'primary')
+     }else{
+       el(card,'p','工作区有未提交改动或当前分支有新提交时，需要在项目目录运行下面的命令合入。合入前，新计划仍从当前代码开始。','muted copy')
+       const row=box(card,'row command'),code=el(row,'code',merge,'grow')
+       btn(row,'复制命令',async()=>{
+         try{await navigator.clipboard.writeText(merge);note('已复制 '+merge)}
+         catch{getSelection()?.selectAllChildren(code);note('未能写入剪贴板，命令已选中，请手动复制')}
+       },'line')
+     }
    }
    if(files?.length){
      const sum=(key:'added'|'removed')=>files.reduce((n,f)=>n+f[key],0)
@@ -668,7 +674,7 @@ function planView(d:Room,study:boolean){
    if(await command('research','read',goal)&&gen===roomGen)navigate(0)
  },'line').disabled=!d.online
  if(busy){
-   if(x?.status==='planning')el(content,'p',(x.goal?short(x.goal,160)+'\n':'')+'架构师正在拆分任务，完成后生成待批准的草案。','muted copy')
+   if(x?.status==='planning')el(content,'p',(x.goal?short(x.goal,160)+'\n':'')+'正在根据你的想法整理目标和计划…','muted copy')
    btn(buttons,'停止执行',()=>confirmAction('停止当前计划？已发出的请求可能继续运行。',()=>planCommand(d,'plan-stop')),'warn').disabled=!d.online
  }
  const people=(d.peers??[]).filter(p=>!p.paused).length
@@ -684,7 +690,7 @@ function planView(d:Room,study:boolean){
    }
    const form=el(content,'section','','box plan-form')
    const repo=d.project?.path||s?.repo||'',editing=planForm.editing||x?.status==='blocked'
-   if(!editing)el(form,'p','还没有计划。在「目标」页写下要修改什么，圆桌会起草计划，等你批准后再执行。')
+   if(!editing)el(form,'p','还没有计划。在「想法」页说说哪里不方便，圆桌会提出目标和计划。')
    // An empty room forms its team from the first goal, so only a team that is too small needs fixing.
    if(!d.online||people<2&&(editing||!!d.peers?.length))el(form,'p',!d.online?'生成和执行计划需要后台在线，请先在右上角启动后台。':'执行与复核需要至少两位已启用的成员，请先在「成员」页启用。','warn')
    if(editing){
@@ -693,7 +699,7 @@ function planView(d:Room,study:boolean){
      const text=el(form,'textarea','') as HTMLTextAreaElement
      text.id=words?'plan-change':'plan-goal';text.rows=3;text.maxLength=4000
      text.value=words?planForm.change:planForm.goal
-     text.placeholder=words?'想怎么改？例如：先不做第二个任务，锁定时间改成五分钟。没提到的部分保持不变。':'计划目标。留空则使用最近一轮研究的题目，草案会参考已完成研究的综合报告。'
+     text.placeholder=words&&s?.question?s.question:words?'想怎么改？例如：先不做第二个任务，锁定时间改成五分钟。没提到的部分保持不变。':'原始想法。留空则使用最近一轮研究的题目，草案会参考已完成研究的综合报告。'
      text.oninput=()=>{if(words)planForm.change=text.value;else planForm.goal=text.value}
      const actions=box(form,'row wrap')
      btn(actions,'重新起草',()=>{
@@ -702,7 +708,7 @@ function planView(d:Room,study:boolean){
        return words?savePlan(d,'plan-generate','',wish):savePlan(d,'plan-generate')
      },'primary').disabled=!d.online||people<2||!repo
      if(planForm.editing&&s)btn(actions,'取消',()=>{planForm.editing=false;rerender()},'line')
-   }else btn(form,'输入目标',()=>{navigate(0);area.focus()},'primary').style.margin='10px 0'
+   }else btn(form,'写下想法',()=>{navigate(0);area.focus()},'primary').style.margin='10px 0'
    advanced(form,repo)
    const paste=el(form,'details') as HTMLDetailsElement
    paste.dataset.key='plan-json'
@@ -732,7 +738,16 @@ function planView(d:Room,study:boolean){
  if(!s){repairLog();return}
  const revising=planForm.editing&&!busy
  const plan=el(content,'section')
+ if(x?.status==='draft'){
+   if(x.goal&&x.goal!==s.plan.goal){
+     const idea=el(plan,'details');idea.dataset.key='idea'
+     el(idea,'summary','最初的想法 · '+short(x.goal,60),'muted')
+     el(idea,'p',x.goal,'copy')
+   }
+   el(plan,'strong','建议目标')
+ }
  el(plan,'h3',s.plan.goal,'copy')
+ if(x?.status==='draft'&&s.question)el(plan,'p',s.question,'warn copy')
  // Long constraints must not push the decision off the first screen.
  const limits=s.plan.constraints||''
  if(limits.length>160){
@@ -754,7 +769,7 @@ function planView(d:Room,study:boolean){
    el(more,'summary','更多说明','muted');el(more,'p',approvalMore,'copy')
    const actions=box(gate,'row wrap')
    btn(actions,'批准并执行 v'+x.version,()=>planCommand(d,'plan-approve'),'primary').disabled=!d.online
-   btn(actions,'提出修改',change,'line').disabled=!d.online
+   btn(actions,s.question?'回答或修改':'提出修改',change,'line').disabled=!d.online
  }
  for(const proposal of x?.proposals??[]){
    const card=el(content,'section','','box')
@@ -1050,9 +1065,9 @@ function studyView(d:Room){
  }
  if(!s){
    const empty=box(content,'empty')
-   el(empty,'h2','这次想完成什么？')
-   el(empty,'p','输入一句目标。分析问题会发起研究，修改项目会先生成计划，等你批准后再执行。')
-   for(const topic of d.project?['找出这个项目最容易出错的三处，列出文件依据和修复建议。','说明主要模块如何配合，指出最值得先改进的一处。','给缺少测试的关键功能补上测试。']:['比较两个设计方案的限制、实现成本和验收标准。','检查研究计划中的对照组、统计假设和潜在混杂因素。','审查所附材料中证据最薄弱的三个结论。']){
+   el(empty,'h2','有什么想法？')
+   el(empty,'p','可以只说一个困扰。圆桌会提出想改善什么、怎么做、怎样算完成。你可以继续修改，确认后再执行。')
+   for(const topic of d.project?['第一次打开这个项目，我不知道该从哪里开始。','说明主要模块如何配合，指出最值得先改进的一处。','给缺少测试的关键功能补上测试。']:['比较两个设计方案的限制、实现成本和验收标准。','检查研究计划中的对照组、统计假设和潜在混杂因素。','审查所附材料中证据最薄弱的三个结论。']){
      btn(empty,topic,()=>{area.value=topic;area.focus()},'line')
    }
    return
@@ -1139,7 +1154,7 @@ function paint(){
    const meta=(m.model||m.runtime)+' · '+(m.paused?'暂停':status||m.state)
    el(desc,'div',meta,'muted cut').title=meta
  }
- if(!members.length)el(roster,'p','还没有团队。输入目标后点「开始」会自动组队，也可在「成员」页手动添加。','muted')
+ if(!members.length)el(roster,'p','还没有团队。写下想法后点「开始」会自动组队，也可在「成员」页手动添加。','muted')
  $('#start').hidden=!!d.online
  $('footer').hidden=false;fit()
  $('#compose').hidden=blocked||tab>=3
@@ -1168,7 +1183,7 @@ function paint(){
  $('#allLabel').hidden=enabled.length===members.length
  renderFlow(n);sourceBar()
  const actions=$('#actions');actions.replaceChildren()
- area.placeholder=[continuation?(continuation.kind==='ask'?'输入针对上轮材料的问题…':'补充'+intents[continuation.kind]+'要求（可选）…'):flow.value?'补充本轮研究对象或要求（可选）…':'想分析或修改什么？','向团队发言，@ 可指定成员','输入任务说明…'][tab]||''
+ area.placeholder=[continuation?(continuation.kind==='ask'?'输入针对上轮材料的问题…':'补充'+intents[continuation.kind]+'要求（可选）…'):flow.value?'补充本轮研究对象或要求（可选）…':'说说你的想法，或者哪里让你觉得不方便…','向团队发言，@ 可指定成员','输入任务说明…'][tab]||''
  if(tab===0){
    btn(actions,'开始',startGoal,'primary').disabled=reading||!d.online||(members.length?n<2:!!flow.value||materials.length>0||!!continuation)||!!missing.length||materials.length<Number(field('min').value)
    advanced($('#setup'),d.project?.path??'')
