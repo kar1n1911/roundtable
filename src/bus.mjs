@@ -23,17 +23,24 @@ export function bus(){
  async function send(input){
    const id=randomUUID()
    db.prepare('INSERT INTO queue VALUES(?,?,?,NULL)').run(id,Date.now(),JSON.stringify(input))
+   const read=db.prepare('SELECT reply FROM queue WHERE id=?')
+   let raw
    for(let i=0;i<600;i++){
      await delay(50)
-     const raw=db.prepare('SELECT reply FROM queue WHERE id=?').get(id)?.reply
-     if(!raw)continue
-     db.prepare('DELETE FROM queue WHERE id=?').run(id)
-     const {error,result}=JSON.parse(raw)
-     if(error)throw Error(error)
-     return result
+     raw=read.get(id)?.reply
+     if(raw)break
    }
-   db.prepare('DELETE FROM queue WHERE id=? AND req IS NOT NULL').run(id)
-   throw Error('调度超时，刷新核对状态后再操作')
+   if(!raw){
+     const {changes}=db.prepare('DELETE FROM queue WHERE id=? AND req IS NOT NULL').run(id)
+     if(changes===1)throw Object.assign(Error('操作没有执行，可以重试'),{code:'SEND_NOT_RUN',retryable:true})
+     // A reply may have arrived between the last poll and the withdrawal.
+     raw=read.get(id)?.reply
+     if(!raw)throw Object.assign(Error('操作可能已经生效，先刷新核对再操作'),{code:'SEND_UNKNOWN',retryable:false,id})
+   }
+   db.prepare('DELETE FROM queue WHERE id=?').run(id)
+   const {error,result}=JSON.parse(raw)
+   if(error)throw Error(error)
+   return result
  }
  const wanted=()=>get('service-wanted')===true
  async function start(node=process.execPath,file=fileURLToPath(new URL('../background.mjs',import.meta.url))){
