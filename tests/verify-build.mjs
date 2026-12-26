@@ -1186,6 +1186,14 @@ if(n>=0&&n<Number(count)){
  const controller=new AbortController(),calls=[],waits=[],shown=[]
  const ask=async(member,hint,{op})=>{
    calls.push([op,history().length])
+   // The integration gate only runs when another change was merged after this task passed.
+   if(op==='review'&&integration){
+     const cwd=join(dir,'integration')
+     writeFileSync(join(cwd,'other.mjs'),'')
+     await git(cwd,'add','other.mjs')
+     await git(cwd,'-c','user.name=t','-c','user.email=t@localhost','commit','-qm','other')
+     run.head=await git(cwd,'rev-parse','HEAD')
+   }
    if(op==='review')return {approved:true,reason:'ok'}
    return {files:[{path:'T.mjs',content:'export default '+calls.length+'\n'}]}
  }
@@ -1227,7 +1235,7 @@ if(n>=0&&n<Number(count)){
  assert.equal(logs.length,waits.length)
  assert.deepEqual(calls,repair?[['implement',0],['implement',failures],['review',failures+1]]:
    [['implement',0],['review',integration?1:3]])
- assert.equal(paths.length,failures+2)
+ assert.equal(paths.length,failures+1+offset)
  if(!assertion)assert.equal(new Set(paths.slice(offset,offset+failures+Number(!repair))).size,1)
  if(repair)assert.match(run.tasks[0].feedback,assertion?/AssertionError/:/test timed out after/)
 }
