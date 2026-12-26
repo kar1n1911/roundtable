@@ -29,17 +29,34 @@ export async function planContext(run,limit=12000){
  if(!run?.spec||!planStates[run.status])return
  const about={version:run.version,state:planStates[run.status],goal:run.spec.plan.goal,...(run.error?{error:run.error}:{})}
  const {name,commit}=run.branch??{}
- if(run.status!=='done'||!commit)return about
+ if(run.status!=='done'||!commit){
+   const delivered=await unmerged(run,limit)
+   return delivered?{...about,delivered}:about
+ }
  try{
    const git=gitIn(run.spec.repo),base=run.spec.base
    const files=(await git('diff','--name-only','-z',base,commit)).split('\0').filter(Boolean)
    // Also true after a squash merge, which leaves no ancestry.
    const same=await git('diff','--quiet',commit,'HEAD','--',...files.map(f=>':(top,literal)'+f)).then(()=>true,()=>false)
    if(same||await git('merge-base','--is-ancestor',commit,'HEAD').then(()=>true,()=>false))return {...about,branch:name,files,note:'改动已合入当前代码。'}
+   if(!await git('show-ref','--verify','--quiet','refs/heads/'+name).then(()=>true,()=>false))return {...about,note:'交付分支 '+name+' 已删除，改动没有合入。'}
    const diff=Array.from(await git('diff','--no-color','--no-ext-diff','--no-textconv',base,commit))
    return {...about,branch:name,files,note:'改动只在分支 '+name+' 上，尚未合入工作目录。工作目录里仍是旧代码，讨论这次交付时以 diff 为准。',
      diff:diff.length>limit?diff.slice(0,limit).join('')+'\n…[其余改动已省略]':diff.join('')}
  }catch{return about}
+}
+
+// The latest delivery the user has not merged yet, also from before the current draft.
+export async function unmerged(run,limit){
+ const last=run?.status==='done'&&run.branch?run:run?.previous
+ const found=last&&await planContext(last,limit)
+ return found?.diff?found:undefined
+}
+// Enough of a delivered plan for later plans in the room to recognise its branch.
+export function deliveryRecord(run){
+ if(!run?.branch)return run?.previous
+ const {version,branch,spec:{repo,base,plan:{goal}}}=run
+ return {version,status:'done',branch,spec:{repo,base,plan:{goal}}}
 }
 
 export async function deliverBranch(run){

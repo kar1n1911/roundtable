@@ -39,6 +39,7 @@ function prompt(r,p){
  const input={question:r.question}
  if(r.prior)input.prior={...r.prior}
  if(r.materials)input.materials={...r.materials}
+ if(r.delivery)input.delivery={...r.delivery}
  for(const [stage,group] of Object.entries(r.public)){
    input[stage]=Object.fromEntries(Object.entries(group).filter(([who])=>r.phase!=='review'||who!==p.who).map(([who,text])=>[index(r,who),text]))
  }
@@ -92,7 +93,7 @@ export async function researchDraft(p,system,input,...args){
  if(start<0||end<=start||text.slice(end+close.length).trim())throw Error('未收到完整终稿')
  return text.slice(start+open.length,end).trim()
 }
-export function research(storage,serial,publish,invoke=researchDraft,accessFor=()=>null){
+export function research(storage,serial,publish,invoke=researchDraft,accessFor=()=>null,delivered=async()=>undefined){
  const jobs=new Map()
  let closed=false
  const get=room=>storage.get(key(room))
@@ -122,7 +123,7 @@ export function research(storage,serial,publish,invoke=researchDraft,accessFor=(
      const dispute=Object.entries(r.public.review??{}).some(([who,s])=>!r.skipped?.[who]&&!s.trim().endsWith('[OK]'))
      const mode=r.workflow?.mode??'auto'
      r.phase=({answer:mode==='quick'?'summary':'review',review:(mode==='full'||dispute)?'verify':'summary',verify:'summary',summary:'done'})[phase]
-     if(!active(r)){r.finished=now;delete r.materials;delete r.prior}
+     if(!active(r)){r.finished=now;delete r.materials;delete r.prior;delete r.delivery}
      await save(r)
      if(!active(r))return
    }
@@ -181,11 +182,13 @@ export function research(storage,serial,publish,invoke=researchDraft,accessFor=(
      const reads=people.some(p=>['oauth','local'].includes(p.runtime))&&!!await accessFor(room)
      const budget=options.budget||fitBudget({question,materials:{...materials},prior:{...continuation?.prior}},people.length,reads)
      budgetBytes(budget)
+     const last=await delivered(room)
+     const delivery=last&&{目标:last.goal,说明:last.note,改动:last.diff}
      const workflow=options.workflow?{name:options.workflow.name,mode:options.workflow.mode}:null
-     r={...(continuation?{source:continuation.source,prior:continuation.prior}:{}),...(workflow?{workflow}:{}),...(staffing?{staffing:staffing.text}:{}),...(materialNames.length?{materials,materialNames}:{}),budget,recover,created:now,phaseStart:now,stats:{},calls:0,progress:[],skipped:{},id:randomUUID(),room,question:question.trim(),phase:'answer',people,editor:editor.who,public:{},drafts:{},errors:{},started:{}}
+     r={...(continuation?{source:continuation.source,prior:continuation.prior}:{}),...(workflow?{workflow}:{}),...(staffing?{staffing:staffing.text}:{}),...(materialNames.length?{materials,materialNames}:{}),...(delivery?{delivery}:{}),budget,recover,created:now,phaseStart:now,stats:{},calls:0,progress:[],skipped:{},id:randomUUID(),room,question:question.trim(),phase:'answer',people,editor:editor.who,public:{},drafts:{},errors:{},started:{}}
      await save(r)
    }else if(action==='cancel-research'&&active(r)){
-     abort(r);delete r.materials;delete r.prior;r.finished=Date.now();r.phase='cancelled';r.drafts={};r.errors={};await save(r)
+     abort(r);delete r.materials;delete r.prior;delete r.delivery;r.finished=Date.now();r.phase='cancelled';r.drafts={};r.errors={};await save(r)
    }else if(action==='skip-research'&&active(r)&&Object.hasOwn(r.errors,member)){
      if(r.phase==='summary'||targets(r).length<=2)throw Error('综合阶段不能跳过，其他阶段至少保留两席')
      ;(r.skipped??={})[member]=r.phase

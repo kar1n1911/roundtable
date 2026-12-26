@@ -397,6 +397,7 @@ async function check(){
    assert.equal(await page.getByText('/tmp/demo-run/partial.patch').count(),0)
    await page.evaluate(()=>{
      window.plan.branch={name:'roundtable/plan-v8',commit:'1234567890abcdef'}
+     window.plan.notice='计划 v7 的改动没有合入'
      window.plan.summary='完成两项任务\n已提交到分支 roundtable/plan-v8（未合并）'
      window.plan.messages=[{seq:1,task:'T1',from:'成员1',to:'全员',kind:'消息',body:'连字符也会被删掉'},{seq:2,task:'T1',from:'成员1',to:'成员0',kind:'审查',body:'通过'}]
    })
@@ -408,6 +409,7 @@ async function check(){
    await delivered.getByText('T1 · 成员1　连字符也会被删掉',{exact:true}).waitFor()
    assert.equal(await delivered.getByText('通过').count(),0)
    assert.equal(await page.getByText('待认领',{exact:false}).count(),0)
+   assert.equal(await page.getByText('计划 v7 的改动没有合入').count(),0)
    assert.equal(await page.getByText('已提交到分支',{exact:false}).count(),1)
    await page.evaluate(()=>{
      delete window.plan.branch

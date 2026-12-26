@@ -12,7 +12,7 @@ import {planner} from '../src/plan/plans.mjs'
 import {normalize,partialDelivery} from '../src/plan/build.mjs'
 import {act} from '../src/core.mjs'
 import {USER} from '../src/identity.mjs'
-import {deliverBranch,planContext} from '../src/plan/deliver.mjs'
+import {deliverBranch,planContext,unmerged} from '../src/plan/deliver.mjs'
 import {detect} from '../src/plan/gates.mjs'
 import {createPlan,tick as schedule} from '../src/plan/scheduler.mjs'
 
@@ -1320,6 +1320,14 @@ describe('branch delivery',()=>{
     assert.ok(patch.includes('+change '+id))
     assert.equal(await git(repo,'show',run.branch.name+':'+id+'.txt'),'change '+id)
   }
+  // The next plan starts from code without the delivery. Say so until the branch is merged or dropped.
+  const next=await p.control({room,version:1,action:'plan-draft',repo,test:'node',json},people)
+  assert.match(next.notice,/计划 v1 的改动还在分支 roundtable\/plan-v1 上/)
+  assert.equal((await unmerged(next)).branch,'roundtable/plan-v1')
+  assert.match((await planContext(next)).delivered.diff,/change T1/)
+  await git(repo,'branch','-D','roundtable/plan-v1')
+  assert.equal(await unmerged(next),undefined)
+  assert.equal((await p.control({room,version:2,action:'plan-draft',repo,test:'node',json},people)).notice,undefined)
  })
 })
 

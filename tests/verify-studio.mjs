@@ -535,7 +535,8 @@ test('orca-plugin.json declares workspace:write, commands, keybindings, and stat
    {id:'roundtable',text:'圆桌',icon:'layers',tooltip:'打开圆桌主页面',command:'roundtable.openStudio'}
  ])
  assert.equal(manifest.contributes.mcpServers?.[0]?.name,'roundtable')
- assert.equal(manifest.contributes.mcpServers?.[0]?.command,'node')
+ // configure.mjs replaces the portable launcher with this machine's Node in a development checkout.
+ if(!existsSync(join(rootDir,'src/paths.local.json')))assert.equal(manifest.contributes.mcpServers?.[0]?.command,'node')
 })
 
 const snapshot=(status,extra={},phase='summary',round='a')=>({
