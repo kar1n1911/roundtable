@@ -1,6 +1,6 @@
 # Roundtable 开发交接
 
-当前基线为 Orca 插件 v1.6.0，macOS 为主要平台，兼容 Linux 与 Windows。本目录是源码根目录。用中文与用户沟通。安装、角色和运行边界见 [README.md](README.md)，首版验收范围见 [RELEASE.md](RELEASE.md)。
+当前基线为 Orca 插件 v1.7.0-beta.1，macOS 为主要平台，兼容 Linux 与 Windows。本目录是源码根目录。用中文与用户沟通。安装、角色和运行边界见 [README.md](README.md)，首版验收范围见 [RELEASE.md](RELEASE.md)。
 
 ## 先确认正在运行的版本
 
@@ -68,4 +68,4 @@
 
 - 不提交凭据、数据库、私有讨论记录或本机绝对路径。配置后用 `git diff --cached` 和 `git show :orca-plugin.json` 核对暂存内容。本机 Git 过滤器不会随克隆传播。CI 的 studio 任务会检查已提交文件中的用户目录路径，但它在推送之后才运行，不能代替提交前核对。
 - 发版时同步 `orca-plugin.json`、`mcp.mjs`、`README.md`、`AGENTS.md` 和 `listing/index.html` 的当前版本，保留历史版本说明。用干净的 Git 导出副本执行 `orca plugin validate . --json` 和回归，避免本机配置掩盖安装问题。
-- 仅在用户授权范围内推送、创建公开 Release 或更新本机。仓库为 `kar1n1911/roundtable`，使用 MIT 许可证。Orca 市场通过 `orca-plugin` 主题及 `vX.Y.Z` 标签索引。区分 GitHub 已发布、市场已收录和本机已更新三种状态。
+- 仅在用户授权范围内推送、创建公开 Release 或更新本机。仓库为 `kar1n1911/roundtable`，使用 MIT 许可证。Orca 市场通过 `orca-plugin` 主题及 `vX.Y.Z` 标签索引。测试版使用 `vX.Y.Z-beta.N` 标签并标为 Pre-release，不合并到 `main`。只要存在正式版标签，Orca 选择最新版本时会跳过带 `-` 的标签。区分 GitHub 已发布、市场已收录和本机已更新三种状态。
