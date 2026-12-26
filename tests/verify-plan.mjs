@@ -1290,6 +1290,19 @@ describe('branch delivery',()=>{
   await git(repo,'clone','-q',repo,dropped)
   await git(dropped,'fetch','-q','origin',name)
   assert.equal((await deliveryState({...run,spec:{...spec,repo:dropped}})).state,'deleted')
+  // Later work on the same files must not turn a squash merge back into an open delivery.
+  const squashed=join(root,'squashed')
+  await git(repo,'clone','-q',repo,squashed)
+  await git(squashed,'fetch','-q','origin',name+':'+name)
+  await git(squashed,'merge','-q','--squash',name)
+  await git(squashed,'commit','-qm','squash','--date','2020-01-01T00:00:00Z')
+  writeFileSync(join(squashed,'T1'),'changed again')
+  await git(squashed,'commit','-qam','later')
+  const later={...run,spec:{...spec,repo:squashed}}
+  assert.equal((await deliveryState(later,0)).state,'merged')
+  await git(squashed,'reset','-q','--hard',base)
+  assert.equal((await deliveryState(later,0)).state,'open')
+  assert.equal((await deliveryState(later,0)).target,'refs/heads/main')
   assert.equal(await deliveryState({...run,status:'draft'}),undefined)
   assert.equal(after.diff,undefined)
   assert.deepEqual(await planContext({...run,status:'blocked',error:'等待决定'}),{version:3,state:'受阻',goal:spec.plan.goal,error:'等待决定'})
@@ -1363,10 +1376,10 @@ describe('plan generation',()=>{
    calls.push({member,rules,data})
    return {goal,...reply(data)}
   }})
-  async function generate(fn,count,status='draft',input={goal}){
+  async function generate(fn,count,status='draft',input={goal},study){
    calls.length=0
    reply=fn
-   await p.control({room,...input,action:'plan-generate',version:p.get(room)?.version??0},people)
+   await p.control({room,...input,action:'plan-generate',version:p.get(room)?.version??0},people,study)
    const result=await settled(p,room,90000)
    assert.equal(result.status,status,result.error)
    assert.equal(calls.length,count)
@@ -1420,11 +1433,14 @@ describe('plan generation',()=>{
  test('change a draft in words, keeping the goal and what the user did not mention',async t=>{
   const {generate,calls}=await setup(t)
   await assert.rejects(generate(()=>({}),1,'draft',{change:'smaller'}),/没有可以修改的计划/)
-  const first=await generate(()=>({tasks:[task('A','new.mjs'),task('B','other.mjs')]}),1)
+  const first=await generate(()=>({question:'Both files?',tasks:[task('A','new.mjs'),task('B','other.mjs')]}),1)
   const next=await generate(({current})=>({goal:'reworded',tasks:current.tasks.slice(0,1)}),1,'draft',{goal:'',change:' drop B '})
   const {data,rules}=calls[0]
   assert.equal(data.goal,goal)
   assert.equal(data.change,'drop B')
+  assert.equal(data.question,'Both files?')
+  assert.equal(next.spec.question,undefined)
+  assert.equal(next.spec.plan.goal,'reworded')
   assert.deepEqual(data.current,first.spec.plan)
   assert.match(rules,/没有提到的任务/)
   assert.deepEqual(next.spec.plan.tasks.map(t=>t.id),['A'])
@@ -1434,6 +1450,13 @@ describe('plan generation',()=>{
   await generate(()=>({tasks:[task('C','cycle.mjs')]}),1,'draft',{change:'no cycle'})
   assert.equal(calls[0].data.current,blocked.raw)
  })
+ test('pass the latest research with its question to any goal',async t=>{
+  const {generate,calls}=await setup(t)
+  const study={phase:'done',question:'Which part is weakest?',public:{summary:{A:'2. fix the lock'}}}
+  await generate(()=>({tasks:[task('A','new.mjs')]}),1,'draft',{goal:'do the second suggestion'},study)
+  assert.deepEqual([calls[0].data.summary,calls[0].data.studied],['2. fix the lock',study.question])
+  assert.match(calls[0].rules,/与 goal 无关时忽略/)
+ })
  test('block persistent cycles after three attempts',async t=>{
   const {generate,calls}=await setup(t)
   const blocked=await generate(()=>({tasks:[task('C','cycle.mjs',{deps:['C']})]}),3,'blocked')
@@ -1442,4 +1465,52 @@ describe('plan generation',()=>{
   assert.equal(calls[2].data.errors[0].code,'cycle')
   assert.equal(blocked.spec,undefined)
  })
+})
+
+test('idea becomes a proposal, only confirmed work runs, merge verifies both ends',async t=>{
+ const {manager}=await import('../src/team/team.mjs')
+ const {repo,root,base}=await repository(t)
+ const storage=memoryStorage(),room='goal',key='plan/'+room,ops=[]
+ storage.set('project/'+room,{path:repo})
+ storage.set('members-v3',pair().map(p=>({...p,room,credit:10,paused:false})))
+ const team=manager({storage},()=>({room,cursor:0,events:[],tasks:[]}),undefined,undefined,{
+   root,readUsage:async()=>({remaining:95,resetAt:Date.now()+3600000}),
+   ask:async(_member,_hint,{op,task})=>{
+     ops.push(op)
+     if(op!=='plan')return respond(op,task)
+     return {goal:'add file',tasks:[{id:'T1',title:'add file',acceptance:'add a.txt',files:['a.txt'],checks:[
+       {name:'file exists',expect:'new',script:"import {readFileSync} from 'node:fs';readFileSync('a.txt')"}]}]}
+   }
+ })
+ t.after(()=>team.drain())
+ const req=(action,extra={})=>team.request({room,op:'read',action,repo,version:0,...extra})
+ await req('plan-generate',{goal:'I keep losing the note',test:'node'})
+ await until(()=>storage.get(key)?.forecast||storage.get(key)?.status==='blocked')
+ assert.equal(storage.get(key).status,'draft',storage.get(key).error)
+ await Promise.all([team.tick(),team.tick()])
+ const proposal=storage.get(key)
+ assert.equal(proposal.status,'draft')
+ assert.equal(proposal.goal,'I keep losing the note')
+ assert.equal(proposal.spec.plan.goal,'add file')
+ assert.deepEqual(ops,['plan'])
+ await req('plan-approve',{hash:proposal.hash,version:1})
+ await until(()=>['done','blocked'].includes(storage.get(key)?.status))
+ const x=storage.get(key)
+ assert.equal(x.status,'done',x.error)
+ assert.deepEqual(ops,['plan','implement','review'])
+ assert.equal(team.permissions(room).permission,'read')
+ assert.equal(await git(repo,'rev-parse','HEAD'),base)
+ const args={choice:'merge',version:1,hash:x.hash,commit:x.branch.commit,target:'refs/heads/main'}
+ const merge=()=>req('plan-merge',args)
+ await git(repo,'checkout','-qb','different')
+ await assert.rejects(merge,/目标已变化/)
+ await git(repo,'checkout','-q','main')
+ writeFileSync(join(repo,'dirty'),'x')
+ await assert.rejects(merge,/不干净/)
+ rmSync(join(repo,'dirty'))
+ await assert.rejects(req('plan-merge',{...args,commit:'other'}),/变化/)
+ assert.deepEqual([(await deliveryState(x,0)).state,(await deliveryState(x)).target],['open','refs/heads/main'])
+ await merge()
+ assert.equal(await git(repo,'rev-parse','HEAD'),args.commit)
+ assert.equal((await deliveryState(x,0)).state,'merged')
 })

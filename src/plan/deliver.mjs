@@ -23,28 +23,39 @@ function gitIn(repo){
 }
 
 // A squash merge leaves no ancestry, and a delivery amended while merging no longer matches as a patch.
-// Amending, cherry-picking and rebasing all keep the author time, so that is compared last.
+// Amending, cherry-picking and rebasing all keep the author time, so that is compared next. A squash
+// keeps nothing but the content, which later work may have replaced, so the history is searched last.
 async function branchState(git,{name,commit},base,files){
  const ok=(...args)=>git(...args).then(()=>true,()=>false)
  if(await ok('diff','--quiet',commit,'HEAD','--',...files.map(f=>':(top,literal)'+f))||await ok('merge-base','--is-ancestor',commit,'HEAD'))return 'merged'
  const at=await git('show','-s','--format=%at',commit)
  if((await git('log','--format=%at',base+'..HEAD')).split('\n').includes(at))return 'merged'
- return await ok('show-ref','--verify','--quiet','refs/heads/'+name)?'open':'deleted'
+ const paths=files.map(f=>':(top,literal)'+f)
+ for(const id of (await git('log','-n','100','--format=%H',base+'..HEAD','--',...paths)).split('\n').filter(Boolean)){
+   if(await ok('diff','--quiet',commit,id,'--',...paths))return 'merged'
+ }
+ return branchLeft(git,name)
 }
-// What the page shows about a delivery: whether it is in the current code, and what it changes.
+const branchLeft=(git,name)=>git('show-ref','--verify','--quiet','refs/heads/'+name).then(()=>'open',()=>'deleted')
+// What the page shows about a delivery: whether it is in the current code, what it changes, and the
+// branch a click could fast-forward. Only new commits can merge a delivery or undo a merge.
 const seen=new Map()
 export async function deliveryState(run,ttl=10000){
  const {branch,status,spec}=run??{}
  if(status!=='done'||!branch?.commit)return
  const id=spec.repo+'\0'+branch.commit,old=seen.get(id)
- if(old&&(old.state==='merged'||Date.now()-old.at<ttl))return old
+ if(old&&Date.now()-old.at<ttl)return old
  try{
    const git=gitIn(spec.repo)
    const files=old?.files??(await git('diff','--numstat','--no-renames','-z',spec.base,branch.commit)).split('\0').filter(Boolean).map(line=>{
      const [added,removed,...path]=line.split('\t')
      return {path:path.join('\t'),added:Number(added)||0,removed:Number(removed)||0}
    })
-   const found={files,state:await branchState(git,branch,spec.base,files.map(f=>f.path)),at:Date.now()}
+   const head=await git('rev-parse','HEAD')
+   const state=old?.head!==head?await branchState(git,branch,spec.base,files.map(f=>f.path))
+     :old.state==='merged'?'merged':await branchLeft(git,branch.name)
+   const target=state==='open'?await mergeTarget(run).then(t=>t.ref,()=>undefined):undefined
+   const found={files,head,state,target,at:Date.now()}
    if(seen.size>50)seen.clear()
    seen.set(id,found)
    return found
@@ -136,4 +147,27 @@ export async function deliverBranch(run){
  }catch{
    run.branchError=reason
  }
+}
+
+// A merge grant identifies both ends of a local fast-forward. Never use the
+// heuristic delivery label as authority to modify a checkout.
+export async function mergeTarget(run){
+ const {spec,branch}=run
+ if(run.status!=='done'||!branch?.commit)throw Error('没有可合入的交付')
+ const git=gitIn(spec.repo)
+ const ref=await git('symbolic-ref','HEAD')
+ if(!ref.startsWith('refs/heads/')||ref==='refs/heads/'+branch.name)throw Error('请切换到接收交付的本地分支')
+ const head=await git('rev-parse','HEAD')
+ if(head!==spec.base||await git('rev-parse','--verify','refs/heads/'+branch.name)!==branch.commit)
+   throw Error('基线或交付分支已变化，请手动核对')
+ if(await git('status','--porcelain','--untracked-files=all'))throw Error('工作区不干净，无法合入')
+ return {ref,head,commit:branch.commit}
+}
+export async function mergeDelivery(run,target){
+ const current=await mergeTarget(run)
+ if(!target||current.ref!==target.ref||current.head!==target.head||current.commit!==target.commit)
+   throw Error('合入目标已变化')
+ const git=gitIn(run.spec.repo)
+ await git('merge','--ff-only','--no-edit','--no-autostash','--no-overwrite-ignore',current.commit)
+ if(await git('rev-parse','HEAD')!==current.commit)throw Error('请核对合入后的提交')
 }

@@ -85,6 +85,7 @@ async function check(){
        if(input.action==='team-auto')peers.push(...window.team)
        if(input.action==='plan-approve')window.plan={...window.plan,status:'running',tasks:[{...spec.plan.tasks[0],state:'approved',worker:'成员0',feedback:'首轮审查意见\n已通过不显示'},{...spec.plan.tasks[1],state:'working',worker:'成员1',feedback:'首轮门禁未通过\n第二轮修复中'}]}
        if(input.action==='plan-stop')window.plan={...window.plan,status:'cancelled',quota:undefined,tasks:[{...spec.plan.tasks[0],state:'integrated',worker:'成员0',commit:'abc123456789',feedback:'首轮门禁失败\n已集成不显示'},{...spec.plan.tasks[1],state:'blocked',worker:'成员1',error:'agy 超时',feedback}]}
+       if(input.action==='plan-merge')window.plan={...window.plan,branch:{...window.plan.branch,state:'merged',target:undefined}}
        if(input.action==='plan-decide')window.plan={...window.plan,status:'running'}
        if(input.action==='plan-draft'||input.action==='plan-generate')window.plan={version:window.plan.version+1,status:'draft',hash:'h2',spec}
        if(window.routes&&input.action==='research')study.question=input.body
@@ -188,7 +189,7 @@ async function check(){
     // Default read-only state and the header text "page · project".
     assert.ok(await page.evaluate(()=>document.querySelector('#access').classList.contains('perm-read')))
     const heading=await page.evaluate(()=>document.querySelector('h1').textContent)
-    assert.ok(heading.includes('目标')&&heading.includes(' · '))
+    assert.ok(heading.includes('想法')&&heading.includes(' · '))
    const shot=async name=>{if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+'/'+name+'.png'})}
    await page.getByRole('button',{name:'1 项编辑待审批 ↓'}).click()
    assert.equal(await page.evaluate(()=>document.querySelector('.scroll').scrollTop),0)
@@ -292,7 +293,7 @@ async function check(){
    await page.evaluate(()=>{window.plan=window.short})
    await page.locator('#refresh').click()
    await approveBtn.waitFor()
-   await page.locator('nav button',{hasText:'目标'}).click()
+   await page.locator('nav button',{hasText:'想法'}).click()
    await page.getByText('计划 v1 待批准 · 实现登录',{exact:true}).waitFor()
    await page.getByRole('button',{name:'查看计划'}).click()
    await approveBtn.click()
@@ -479,6 +480,17 @@ async function check(){
    await branchState('open')
    await planNav.getByText('待合入',{exact:true}).waitFor()
    await delivered.getByText('改动 1 个文件 · +3 −1',{exact:true}).waitFor()
+   assert.equal(await delivered.getByRole('button',{name:'合入当前分支'}).count(),0)
+   await page.evaluate(()=>{window.plan.branch.target='refs/heads/main'})
+   await branchState('open')
+   await delivered.getByRole('button',{name:'合入当前分支'}).waitFor()
+   assert.equal(await delivered.getByText('git merge',{exact:false}).count(),0)
+   await delivered.getByRole('button',{name:'合入当前分支'}).click()
+   await page.locator('.confirm').getByText('快进合入 main？只改本地，不推送。',{exact:false}).waitFor()
+   await page.getByRole('button',{name:'确认',exact:true}).click()
+   await delivered.getByText('已合入当前代码 · 分支 roundtable/plan-v8',{exact:true}).waitFor()
+   assert.deepEqual(await page.evaluate(()=>{const {action,version,commit,target}=window.calls.at(-1).action?window.calls.at(-1):window.calls.findLast(c=>c.action);return [action,version,commit,target]}),['plan-merge',8,'1234567890abcdef','refs/heads/main'])
+   await page.evaluate(()=>{delete window.plan.branch.target})
    await branchState('deleted')
    await delivered.getByText('分支 roundtable/plan-v8 已删除，改动没有合入',{exact:true}).waitFor()
    await branchState('merged')
@@ -847,7 +859,7 @@ async function checkSwitches(browser){
  await start()
  await run(()=>hostOpen('new'))
  await page.waitForFunction(()=>document.querySelector('#project').selectedOptions[0]?.text==='新项目')
- assert.equal((await state()).title,'目标 · 新项目')
+ assert.equal((await state()).title,'想法 · 新项目')
  // 1b. A write already dispatched stays with A.
  await start()
  await run(()=>{go(2);hold('room','A');button('通过');hostOpen('B')})
