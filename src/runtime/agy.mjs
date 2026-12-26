@@ -13,7 +13,29 @@ function tail(path){
  finally{if(fd!==undefined)closeSync(fd)}
 }
 
-export function agyResult({out,stderr,err,log}){
+// Bound each stream independently so a noisy stdout cannot hide stderr, or vice versa.
+function streamTail(text,limit){
+ const lines=(text??'').slice(-limit-2).replace(/\r?\n$/,'').split(/\r?\n/).slice(-40)
+ const bytes=Buffer.from(lines.join('\n'))
+ let start=Math.max(0,bytes.length-limit)
+ while((bytes[start]&0xc0)===0x80)start++
+ return bytes.toString('utf8',start)
+}
+
+export function cliTails(stderr,stdout){
+ return [streamTail(stderr,4000),streamTail(stdout,3999)].filter(Boolean)
+}
+
+export function modelUnavailable(bin,model){
+ return Error(model?'模型 '+model+' 不可用，请在成员页更换模型':bin+' 默认模型不可用，请在成员页指定模型')
+}
+
+function missingAgyModel(text){
+ return /\bmodels\/[^\s"']+ is not found for API version\b/i.test(text)||
+   (/\bstatus["']?\s*[:=]\s*["']?NOT_FOUND\b/i.test(text)&&/\bmodels?\b/i.test(text))
+}
+
+export function agyResult({out,stderr,err,log,model}){
  if(err?.name==='AbortError')throw err
  if(err?.killed)throw Object.assign(Error('agy 超时或输出过大，请缩小任务范围'),{code:'TIMEOUT'})
  if(err?.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER')throw Error('agy 超时或输出过大，请缩小任务范围')
@@ -34,6 +56,7 @@ export function agyResult({out,stderr,err,log}){
    throw Object.assign(Error('agy 服务限流或额度不足，请稍后重试'),{code:'QUOTA',provider:'agy',model:null,diagnostic:diagnostic.slice(-4000)})
  }
  if(/UNAUTHENTICATED|login required|not logged in/i.test(diagnostic))throw Error('agy 登录失效，请检查 agy login')
+ if(cliTails(stderr,out).some(missingAgyModel))throw modelUnavailable('agy',model)
  if(err)throw Error('agy 调用失败，请检查本机登录、模型和权限')
  throw Error('agy 未返回最终回复，请检查工具权限或登录状态后点击继续')
 }

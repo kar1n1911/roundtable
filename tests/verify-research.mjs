@@ -337,6 +337,29 @@ test('materials: material chunks, limits, text excerpts, invalid input and Word 
  await assert.rejects(extractMaterial('broken.docx',Buffer.from('504b030400000000','hex')),/无法提取/)
 })
 
+test('research preserves model guidance and sanitizes other CLI failures',async t=>{
+ const cases=[
+   ['codex','x','模型 x 不可用，请在成员页更换模型'],
+   ['claude','','claude 默认模型不可用，请在成员页指定模型'],
+   ['agy','v429','模型 v429 不可用，请在成员页更换模型'],
+   ['other','','agy 调用失败，请检查本机登录、模型和权限','客户端调用失败，请检查模型和登录'],
+   ['raw','','SECRET 模型 x 不可用，请在成员页更换模型','调用失败，请检查服务状态']
+ ]
+ const seats=cases.map(([who,model])=>({who,model,runtime:who==='codex'||who==='claude'?who:'agy',role:'reviewer'}))
+ const calls=[]
+ const job=research(memoryStorage(),fn=>fn(),assert.fail,capture(calls))
+ t.after(()=>job.close())
+ await job.control('test','research','proof',seats,'',{budget:32})
+ await flush()
+ for(const [who,,message,expected=message] of cases){
+   calls.find(c=>c.p.who===who).reject(Error(message))
+   await flush()
+   const status=view(await job.get('test')).status.find(s=>s.who===who)
+   assert.equal(status.reason,expected)
+   assert.equal(status.state,'需重试')
+ }
+})
+
 test('recovery: bounded retries, restart, sealed barriers, budget, skip disclosure and cancellation',async t=>{
  workspace(t)
  const storage=memoryStorage()
