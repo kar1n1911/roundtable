@@ -93,7 +93,7 @@ async function check(){
            gates:[{name:'单测',cmd:['node','--test'],required:true,timeout:600000}],
            repairs:[{round:1,errors:[{code:'overlap',task:'T2',detail:'补依赖'}],action:'自检通过'}]}
        }
-       return {room:'test',project:window.noProject?null:project,permission,edits,projectRead:true,peers,study,online,tasks,events:[],plan:window.plan}
+       return {room:'test',project:window.noProject?null:project,permission,edits,projectRead:true,peers,study,online,tasks,events:window.talk||[],cursor:window.talk?.length??0,plan:window.plan}
      }}}
    })
    await page.addScriptTag({content:bundle('src/orca/studio.ts')})
@@ -132,39 +132,48 @@ async function check(){
     await page.setViewportSize({width:375,height:620})
     await page.evaluate(()=>{document.querySelector('#notice').textContent='';document.activeElement?.blur?.()})
     await page.waitForFunction(()=>!document.querySelector('footer').classList.contains('open'))
-    assert.equal(await page.locator('#budget').isVisible(),false)
+    assert.equal(await page.locator('#options').isVisible(),false)
     assert.ok(await page.evaluate(()=>document.querySelector('.scroll').clientHeight>=innerHeight*0.5))
     await page.locator('textarea').focus()
-    await page.locator('#budget').waitFor({state:'visible'})
+    await page.locator('#options').waitFor({state:'visible'})
     assert.ok(await page.evaluate(()=>document.querySelector('footer').getBoundingClientRect().height<=innerHeight*0.55+1))
     assert.ok(await page.evaluate(()=>document.querySelector('.scroll').clientHeight>0))
     await page.locator('textarea').fill('一份草稿')
     await page.evaluate(()=>document.querySelector('textarea').blur())
     await page.waitForTimeout(100)
-    assert.equal(await page.locator('#budget').isVisible(),true)
+    assert.equal(await page.locator('#options').isVisible(),true)
     await page.locator('textarea').fill('')
     await page.evaluate(()=>document.querySelector('textarea').blur())
-    await page.locator('#budget').waitFor({state:'hidden'})
+    await page.locator('#options').waitFor({state:'hidden'})
     await page.locator('#files').setInputFiles({name:'note.txt',mimeType:'text/plain',buffer:Buffer.from('材料正文')})
     await page.locator('#materials summary').filter({hasText:'note.txt'}).waitFor()
     await page.evaluate(()=>document.activeElement?.blur?.())
     await page.waitForTimeout(100)
     assert.equal(await page.evaluate(()=>document.querySelector('footer').classList.contains('open')),true)
-    assert.equal(await page.locator('#budget').isVisible(),true)
+    assert.equal(await page.locator('#options').isVisible(),true)
     await page.locator('#materials').getByRole('button',{name:'移除',exact:true}).click()
-    await page.locator('#budget').waitFor({state:'hidden'})
+    await page.locator('#options').waitFor({state:'hidden'})
     assert.equal(await page.evaluate(()=>document.querySelector('footer').classList.contains('open')),false)
     await page.locator('textarea').focus()
+    // Settings stay folded until asked for, and the button says what was changed.
+    assert.equal(await page.locator('#budget').isVisible(),false)
+    await page.locator('#options').click()
     await page.locator('#flow').waitFor({state:'visible'})
+    assert.equal(await page.locator('#budget').isVisible(),true)
     await page.selectOption('#flow','w1')
     await page.evaluate(()=>document.activeElement?.blur?.())
     await page.waitForTimeout(100)
     assert.equal(await page.evaluate(()=>document.querySelector('footer').classList.contains('open')),true)
     assert.equal(await page.locator('#wf-description').isVisible(),true)
-    assert.equal(await page.locator('#budget').isVisible(),true)
+    assert.equal(await page.locator('#options').isVisible(),true)
+    assert.equal(await page.locator('#options').textContent(),'设置 · 设计评审 · 64 KiB')
     await page.selectOption('#flow','')
+    assert.equal(await page.locator('#options').textContent(),'设置')
+    await page.locator('textarea').focus()
+    await page.locator('#options').click()
+    await page.locator('#flow').waitFor({state:'hidden'})
     await page.evaluate(()=>document.activeElement?.blur?.())
-    await page.locator('#budget').waitFor({state:'hidden'})
+    await page.locator('#options').waitFor({state:'hidden'})
     await page.setViewportSize({width:320,height:568})
     await page.waitForFunction(()=>!document.querySelector('footer').classList.contains('open'))
     const compact=await page.evaluate(()=>({
@@ -179,7 +188,7 @@ async function check(){
     // Default read-only state and the header text "page · project".
     assert.ok(await page.evaluate(()=>document.querySelector('#access').classList.contains('perm-read')))
     const heading=await page.evaluate(()=>document.querySelector('h1').textContent)
-    assert.ok(heading.includes('研究')&&heading.includes(' · '))
+    assert.ok(heading.includes('目标')&&heading.includes(' · '))
    const shot=async name=>{if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+'/'+name+'.png'})}
    await page.getByRole('button',{name:'1 项编辑待审批 ↓'}).click()
    assert.equal(await page.evaluate(()=>document.querySelector('.scroll').scrollTop),0)
@@ -191,6 +200,21 @@ async function check(){
    await page.getByText('应用编辑',{exact:true}).click()
    assert.deepEqual(await last(),{room:'test',action:'apply-edit',member:'',op:'read',body:'',editId:'e1'})
    await page.locator('.edit').waitFor({state:'detached'})
+   // Discussion reads downwards, opens at the newest message and renders replies as text-only Markdown.
+   await page.evaluate(()=>{window.talk=Array.from({length:30},(_,i)=>({seq:i+1,who:i%2?'成员1':'用户',op:'say',at:'2026-01-01 00:00:00',body:'第'+(i+1)+'条 `代码` <b>原样</b>'}))})
+   await page.locator('nav button',{hasText:'讨论'}).click()
+   await page.locator('#refresh').click()
+   await page.getByText('第30条').waitFor()
+   const talk=page.locator('.talk'),scroll=()=>page.evaluate(()=>{const s=document.querySelector('.scroll');return s.scrollHeight-s.clientHeight-s.scrollTop})
+   assert.match(await talk.first().textContent(),/第1条 `代码`/)
+   assert.equal(await talk.last().locator('code').textContent(),'代码')
+   assert.equal(await talk.locator('b').count(),0)
+   assert.ok(await scroll()<2)
+   await page.evaluate(()=>{document.querySelector('.scroll').scrollTop=100;window.talk=[...window.talk,{...window.talk[1],seq:31,body:'第31条'}]})
+   await page.locator('#refresh').click()
+   await page.getByText('第31条').waitFor({state:'attached'})
+   assert.ok(await scroll()>100)
+   await page.evaluate(()=>{window.talk=undefined})
    await page.locator('nav button',{hasText:'任务'}).click()
    for(const label of ['领取','提交','退回','通过','需修改'])await page.getByRole('button',{name:label,exact:true}).waitFor()
    await page.getByRole('button',{name:'领取',exact:true}).click()
@@ -245,11 +269,17 @@ async function check(){
    assert.equal((await last()).permission,'read')
    await page.locator('nav button',{hasText:'计划'}).click()
    await page.getByRole('heading',{name:'计划 v1  ·  待批准'}).waitFor()
-   const approvalText=page.getByText('批准后将向对应模型发送',{exact:false})
+   const approvalText=page.getByText('批准后，成员会把所列源码',{exact:false})
    await approvalText.waitFor()
+   // The decision is on the first screen, before the tasks, and the rail says one is waiting.
+   assert.equal(await page.locator('nav button',{hasText:'计划'}).locator('small').textContent(),'待批准')
    const approveBtn=page.getByRole('button',{name:'批准并执行 v1'})
    const [approvalBox,approveBox]=await Promise.all([approvalText.boundingBox(),approveBtn.boundingBox()])
    assert.ok(approvalBox&&approveBox&&approveBox.y-(approvalBox.y+approvalBox.height)>=8)
+   assert.ok(approveBox.y+approveBox.height<(await page.locator('.plan-task').first().boundingBox()).y)
+   await page.locator('nav button',{hasText:'目标'}).click()
+   await page.getByText('计划 v1 待批准 · 实现登录',{exact:true}).waitFor()
+   await page.getByRole('button',{name:'查看计划'}).click()
    await approveBtn.click()
    assert.deepEqual(await last(),{room:'test',action:'plan-approve',member:'',op:'read',body:'',version:1,hash:'h1',repo:'/tmp/demo',test:'node',json:'',goal:''})
    await page.getByText('实现中 · 成员1').waitFor()
@@ -286,7 +316,8 @@ async function check(){
    assert.equal((await last()).action,'plan-stop')
    await page.locator('.plan-task',{hasText:'T1 · 写接口'}).getByText('已集成').waitFor()
    assert.equal(await page.locator('#content > p.warn',{hasText:'额度耗尽 · 约'}).count(),0)
-   assert.equal(await page.locator('.plan-task',{hasText:'T1 · 写接口'}).locator('details').count(),0)
+   // Finished work folds its requirements and drops its old feedback.
+   assert.deepEqual(await page.locator('.plan-task',{hasText:'T1 · 写接口'}).locator('summary').allTextContents(),['查看要求'])
    const fb=page.locator('.plan-task',{hasText:'T2 · 补校验'}).locator('details')
    assert.equal(await fb.locator('summary').textContent(),'最近反馈')
    assert.equal(await fb.evaluate(e=>e.open),false)
@@ -392,7 +423,7 @@ async function check(){
    })
    await page.locator('#refresh').click()
    await page.getByRole('heading',{name:'计划 v8  ·  已交付'}).waitFor()
-   await page.getByText('交付补丁 · /tmp/demo-run/delivery.patch',{exact:true}).waitFor()
+   await page.getByText('交付补丁 · /tmp/demo-run/delivery.patch',{exact:true}).waitFor({state:'attached'})
    assert.equal(await page.getByText('部分交付补丁').count(),0)
    assert.equal(await page.getByText('/tmp/demo-run/partial.patch').count(),0)
    await page.evaluate(()=>{
@@ -419,7 +450,7 @@ async function check(){
    await page.locator('#refresh').click()
    await page.locator('#content .warn').filter({hasText:'分支交付失败 · 无法创建分支 <test>'}).waitFor()
    assert.equal(await page.getByText('已提交到分支',{exact:false}).count(),0)
-   await page.getByText('交付补丁 · /tmp/demo-run/delivery.patch',{exact:true}).waitFor()
+   await page.getByText('交付补丁 · /tmp/demo-run/delivery.patch',{exact:true}).waitFor({state:'attached'})
    // Seats, adding a model and team presets live on the main page's 成员 tab.
    await page.locator('nav button',{hasText:'成员'}).click()
    await page.getByRole('heading',{name:'成员 · 7'}).waitFor()
@@ -559,7 +590,7 @@ async function check(){
    assert.equal(await page.locator('#setup details.advanced').evaluate(e=>e.open),false)
    await begin.click()
    await page.getByText('overlap T2 补依赖').waitFor()
-   await page.getByText('必需 · 单测 · node --test · 600 秒').waitFor()
+   await page.getByText('必需 · 单测 · node --test · 600 秒').waitFor({state:'attached'})
    const generated=await last()
    assert.equal(generated.action,'plan-generate')
    assert.equal(generated.goal,'修复缓存')
@@ -706,7 +737,8 @@ function raceHost(initial){
  }
  Object.assign(window,{
    hold,holds,hostOpen:room=>handlers['studio.open']({room}),pick,button,
-   go:n=>document.querySelectorAll('nav button')[n].click(),
+   // Page numbers, in the order the rail shows them.
+   go:n=>document.querySelectorAll('nav button')[[0,3,1,2,4,5].indexOf(n)].click(),
    enterM:()=>{pick('+');q('#room-name').value='M';q('#enter').click()},
    refreshPage:()=>q('#refresh').click(),
    inspectRoom:()=>({
@@ -769,7 +801,7 @@ async function checkSwitches(browser){
  await start()
  await run(()=>hostOpen('new'))
  await page.waitForFunction(()=>document.querySelector('#project').selectedOptions[0]?.text==='新项目')
- assert.equal((await state()).title,'研究 · 新项目')
+ assert.equal((await state()).title,'目标 · 新项目')
  // 1b. A write already dispatched stays with A.
  await start()
  await run(()=>{go(2);hold('room','A');button('通过');hostOpen('B')})
