@@ -377,6 +377,71 @@ async function until(check,description){
  }
 }
 
+test('send 超时区分撤回、领取后失联、清理和撤回前回复',async t=>{
+ const home=tempHome('send')
+ t.after(installHome(home))
+ const {bus,root}=await import('../src/bus.mjs?send')
+ assert.equal(root,join(home,'.orca-roundtable'))
+ const b=bus()
+ try{await checkSendTimeouts(b)}finally{b.db.close()}
+})
+
+async function checkSendTimeouts({db,send}){
+ const prepare=db.prepare.bind(db)
+ const claim=prepare('UPDATE queue SET req=NULL WHERE id=? AND req IS NOT NULL')
+ const reply=prepare('UPDATE queue SET reply=? WHERE id=?')
+ const late=new Map()
+ // Inject replies at the withdrawal boundary without racing the polling timer.
+ db.prepare=function(sql,...args){
+   const stmt=prepare(sql,...args)
+   if(!/^DELETE FROM queue WHERE .*req IS NOT NULL/i.test(sql))return stmt
+   return {run(id){
+     if(late.has(id)){
+       reply.run(JSON.stringify(late.get(id)),id)
+       late.delete(id)
+     }
+     return stmt.run(id)
+   }}
+ }
+ const start=Date.now()
+ const tags=['pending','claimed','gone','lateResult','lateError','ok','error']
+ const outcomes=Promise.allSettled(tags.map(tag=>send({tag})))
+ const rows=prepare('SELECT id,req FROM queue').all()
+ const ids=Object.fromEntries(rows.map(({id,req})=>[JSON.parse(req).tag,id]))
+ for(const tag of tags.slice(1))assert.equal(claim.run(ids[tag]).changes,1)
+ prepare('DELETE FROM queue WHERE id=?').run(ids.gone)
+ late.set(ids.lateResult,{result:{v:1}})
+ late.set(ids.lateError,{error:'迟到的业务错误'})
+ reply.run(JSON.stringify({result:false}),ids.ok)
+ reply.run(JSON.stringify({error:'业务错误'}),ids.error)
+
+ const [pending,claimed,gone,lateResult,lateError,ok,error]=await outcomes
+ const elapsed=Date.now()-start
+ assert.ok(elapsed>=29000&&elapsed<90000,'等待时间 '+elapsed+' ms')
+ assert.ok(ids.pending)
+ assert.ok(pending.reason instanceof Error)
+ assert.equal(pending.reason.code,'SEND_NOT_RUN')
+ assert.equal(pending.reason.retryable,true)
+ assert.match(pending.reason.message,/没有执行.*重试/)
+ assert.doesNotMatch(pending.reason.message,/可能已经生效/)
+ assert.equal(claim.run(ids.pending).changes,0,'撤回后后台不能再领取执行')
+ for(const [outcome,id] of [[claimed,ids.claimed],[gone,ids.gone]]){
+   const err=outcome.reason
+   assert.ok(err instanceof Error)
+   assert.equal(err.code,'SEND_UNKNOWN')
+   assert.equal(err.retryable,false)
+   assert.equal(err.id,id)
+   assert.match(err.message,/可能已经生效.*刷新/)
+   assert.doesNotMatch(err.message,/没有执行/)
+ }
+ assert.equal(late.size,0)
+ assert.deepEqual(lateResult,{status:'fulfilled',value:{v:1}})
+ assert.equal(lateError.reason.message,'迟到的业务错误')
+ assert.deepEqual(ok,{status:'fulfilled',value:false})
+ assert.equal(error.reason.message,'业务错误')
+ assert.deepEqual(prepare('SELECT id FROM queue').all().map(row=>row.id),[ids.claimed])
+}
+
 test('serve survives an exclusive writer and resumes heartbeats and replies',async t=>{
  const home=tempHome('busy')
  t.after(installHome(home))
