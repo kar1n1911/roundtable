@@ -4,7 +4,7 @@ import {permissions} from '../runtime/permissions.mjs'
 import {parseTeam,preview,validName} from './templates.mjs'
 import {forStage,frozenEffort} from '../runtime/effort.mjs'
 import {planner} from '../plan/plans.mjs'
-import {planContext} from '../plan/deliver.mjs'
+import {planContext,unmerged} from '../plan/deliver.mjs'
 import {research,view,researchDraft} from '../research/research.mjs'
 import {resolveContinuation} from '../research/continuation.mjs'
 import {publishResearch,reports} from '../core.mjs'
@@ -54,7 +54,7 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
    const root=(await orca.storage.get('project/'+room))?.path||plans.get(room)?.spec?.repo
    return rights.access(room,root)
  }
- const study=research(orca.storage,serial,options.publish??publishResearch,options.invoke,accessFor)
+ const study=research(orca.storage,serial,options.publish??publishResearch,options.invoke,accessFor,async room=>await accessFor(room)?unmerged(plans.get(room),6000):undefined)
  const load=async()=>(await orca.storage.get(key)??[]).map(normalize)
  const save=peers=>orca.storage.set(key,peers.map(normalize))
  const id=p=>p.room+'/'+p.who

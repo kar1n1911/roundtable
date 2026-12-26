@@ -360,6 +360,22 @@ test('research preserves model guidance and sanitizes other CLI failures',async 
  }
 })
 
+test('research sees delivered work that is not merged yet',async t=>{
+ const calls=[],seats=['one','two'].map(who=>({who,role:'reviewer',runtime:'claude'}))
+ let last={goal:'改 slug',note:'尚未合入',diff:'+new code'}
+ const job=research(memoryStorage(),fn=>fn(),()=>{},capture(calls),()=>null,async()=>last)
+ t.after(()=>job.close())
+ await job.control('a','research','合理吗',seats,'',{budget:32})
+ await flush()
+ assert.deepEqual(calls[0].input.delivery,{目标:'改 slug',说明:'尚未合入',改动:'+new code'})
+ await job.control('a','cancel-research')
+ assert.equal('delivery' in await job.get('a'),false)
+ last=undefined;calls.length=0
+ await job.control('b','research','合理吗',seats,'',{budget:32})
+ await flush()
+ assert.equal('delivery' in calls[0].input,false)
+})
+
 test('recovery: bounded retries, restart, sealed barriers, budget, skip disclosure and cancellation',async t=>{
  workspace(t)
  const storage=memoryStorage()

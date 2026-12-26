@@ -18,7 +18,7 @@ function excerpt(text,limit){
 export function fitHistory(input,limit){
  if(size(input)<=limit)return 0
  const entries=[]
- for(const stage of ['prior','materials','answer','review','verify']){
+ for(const stage of ['prior','materials','delivery','answer','review','verify']){
    const group=input[stage]??{}
    for(const [label,text] of Object.entries(group)){
      entries.push({group,label,text,bytes:size(text)})

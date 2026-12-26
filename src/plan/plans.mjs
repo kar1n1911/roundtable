@@ -292,7 +292,13 @@ export function planner(storage,options={}){
      ?(await import('./gates.mjs')).detect(source.repo)
      :[{name:input.test,cmd:commandFor(input.test),timeout:120000,required:true}]
    const command=gates[0]?.cmd??[]
-   const x={room,version:version+1,status:'planning'}
+   let previous,pending
+   if(old?.branch||old?.previous){
+     const {unmerged,deliveryRecord}=await import('./deliver.mjs')
+     previous=deliveryRecord(old);pending=await unmerged(previous)
+   }
+   const x={room,version:version+1,status:'planning',...(previous?{previous}:{}),
+     ...(pending?{notice:'计划 v'+pending.version+' 的改动还在分支 '+pending.branch+' 上，没有合入。本计划从当前代码开始，不包含那些改动。要在其基础上继续，请先合入该分支，再重新生成计划。'}:{})}
    const finish=(plan,repairs=[])=>{
      x.spec={...source,command,gates,people,plan,repairs}
      x.hash=digest(x.spec);x.status='draft';save(x)
@@ -312,6 +318,7 @@ export function planner(storage,options={}){
        signal.throwIfAborted()
        let lead=order.shift()
        const context={op:'plan',goal,summary:clipBytes(String(summary),16000),files,command,
+         ...(pending?{delivered:{goal:pending.goal,branch:pending.branch,files:pending.files,note:'这些改动尚未合入，本计划的代码里没有，不要假定它们存在。'}}:{}),
          gates:gates.map(({env,...gate})=>gate),roster,people:people.map(p=>p.who)}
        const repairs=[],reported=new Set(),cache=new Map()
        let revision={}
