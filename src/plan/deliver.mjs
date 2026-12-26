@@ -9,21 +9,45 @@ const firstLine=(text,limit)=>{
  return line.length>limit?line.slice(0,limit-1).join('')+'…':line.join('')
 }
 
+function gitIn(repo){
+ const path=searchPath()
+ const env=withEnv(process.env,{PATH:path,GIT_TERMINAL_PROMPT:'0',
+   GIT_DIR:undefined,GIT_WORK_TREE:undefined,GIT_INDEX_FILE:undefined,GIT_COMMON_DIR:undefined,
+   GIT_OBJECT_DIRECTORY:undefined,GIT_ALTERNATE_OBJECT_DIRECTORIES:undefined,GIT_NAMESPACE:undefined,
+   GIT_AUTHOR_NAME:undefined,GIT_AUTHOR_EMAIL:undefined,GIT_COMMITTER_NAME:undefined,GIT_COMMITTER_EMAIL:undefined})
+ return async(...args)=>{
+   const [file,argv]=resolveCommand('git',args,path)
+   const {stdout}=await execute(file,argv,{cwd:repo,env,windowsHide:true,timeout:120000,maxBuffer:32*1024*1024})
+   return stdout.trim()
+ }
+}
+
+const planStates={draft:'待批准',running:'执行中',blocked:'受阻',cancelled:'已停止',done:'已交付'}
+// What a member needs to discuss the room's latest plan. Delivered work sits on its own branch, so a
+// member reading the working directory would otherwise see only the old code.
+export async function planContext(run,limit=12000){
+ if(!run?.spec||!planStates[run.status])return
+ const about={version:run.version,state:planStates[run.status],goal:run.spec.plan.goal,...(run.error?{error:run.error}:{})}
+ const {name,commit}=run.branch??{}
+ if(run.status!=='done'||!commit)return about
+ try{
+   const git=gitIn(run.spec.repo),base=run.spec.base
+   const files=(await git('diff','--name-only','-z',base,commit)).split('\0').filter(Boolean)
+   // Also true after a squash merge, which leaves no ancestry.
+   const same=await git('diff','--quiet',commit,'HEAD','--',...files.map(f=>':(top,literal)'+f)).then(()=>true,()=>false)
+   if(same||await git('merge-base','--is-ancestor',commit,'HEAD').then(()=>true,()=>false))return {...about,branch:name,files,note:'改动已合入当前代码。'}
+   const diff=Array.from(await git('diff','--no-color','--no-ext-diff','--no-textconv',base,commit))
+   return {...about,branch:name,files,note:'改动只在分支 '+name+' 上，尚未合入工作目录。工作目录里仍是旧代码，讨论这次交付时以 diff 为准。',
+     diff:diff.length>limit?diff.slice(0,limit).join('')+'\n…[其余改动已省略]':diff.join('')}
+ }catch{return about}
+}
+
 export async function deliverBranch(run){
  const {head,spec,version}=run
  if(run.branch||!head||head===spec.base)return
  let reason='无法从集成仓库获取交付提交'
  try{
-   const path=searchPath()
-   const env=withEnv(process.env,{PATH:path,GIT_TERMINAL_PROMPT:'0',
-     GIT_DIR:undefined,GIT_WORK_TREE:undefined,GIT_INDEX_FILE:undefined,GIT_COMMON_DIR:undefined,
-     GIT_OBJECT_DIRECTORY:undefined,GIT_ALTERNATE_OBJECT_DIRECTORIES:undefined,GIT_NAMESPACE:undefined,
-     GIT_AUTHOR_NAME:undefined,GIT_AUTHOR_EMAIL:undefined,GIT_COMMITTER_NAME:undefined,GIT_COMMITTER_EMAIL:undefined})
-   async function git(...args){
-     const [file,argv]=resolveCommand('git',args,path)
-     const {stdout}=await execute(file,argv,{cwd:spec.repo,env,windowsHide:true,timeout:120000})
-     return stdout.trim()
-   }
+   const git=gitIn(spec.repo)
    await git('fetch','--no-tags','-q','--no-recurse-submodules',join(run.dir,'integration'),'integration')
    reason='集成分支与计划记录的提交不一致'
    if(await git('rev-parse','--verify','FETCH_HEAD')!==head)throw Error(reason)

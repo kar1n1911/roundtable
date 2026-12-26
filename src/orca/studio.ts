@@ -292,6 +292,11 @@ function navigate(n:number){
  if(n===4)void loadHistory(room)
  if(n===5)void guard(membersOpened)()
 }
+// Events are stored in UTC without a zone.
+function localTime(at:string){
+ const d=new Date(at.replace(' ','T')+'Z'),two=(n:number)=>String(n).padStart(2,'0')
+ return Number.isNaN(d.getTime())?at:d.getFullYear()+'-'+two(d.getMonth()+1)+'-'+two(d.getDate())+' '+two(d.getHours())+':'+two(d.getMinutes())
+}
 function heading(){
  const id=pending?.id??room
  if(picker.options[0]?.dataset.temporary&&picker.options[0].value!==id)picker.options[0].remove()
@@ -301,6 +306,9 @@ function heading(){
    picker.add(option,0)
  }
  picker.value=id
+ // A project opened for the first time is not in the list yet, so its option starts as a bare room id.
+ const chosen=picker.selectedOptions[0]
+ if(!pending&&chosen?.text===id&&board?.project?.name)chosen.text=board.project.name
  const label=picker.selectedOptions[0]?.text||id
  const title=pending?'切换中→'+(pending.id?label:'…'):tabs[tab]+' · '+(board?.project?.name||label)
  $('h1').textContent=title;$('h1').title=title
@@ -588,6 +596,25 @@ function checkStart(c:{expect:string,before?:string}){
    :c.expect==='new'&&c.before==='pass'?' · 改动前已经通过，不能证明改动有效'
    :c.expect==='keep'&&c.before==='fail'?' · 改动前就不通过，已跳过，请人工核对':''
 }
+// The result comes first: where the work is, how to take it, and what members flagged for later.
+function deliveryView(x:NonNullable<Room['plan']>,goal:string){
+ const card=el(content,'section','','box'),branch=x.branch
+ const suffix=branch?'已提交到分支 '+branch.name+'（未合并）':''
+ const summary=suffix&&x.summary?.endsWith(suffix)?x.summary.slice(0,-suffix.length).trimEnd():x.summary
+ el(card,'h3','交付结果')
+ if(summary&&summary!==goal)el(card,'div',summary,'copy')
+ if(branch){
+   el(card,'p','已提交到分支 '+branch.name+' · '+branch.commit.slice(0,10)+'（未合并）','good copy')
+   el(card,'p','确认后在项目目录运行 git merge '+branch.name+' 合入。合入前，新计划仍从当前代码开始。','muted copy')
+ }
+ if(x.branchError)el(card,'p','分支交付失败 · '+x.branchError,'warn copy')
+ for(const n of x.gateNotes??[])if(!x.summary?.includes(n))el(card,'div',n,'copy')
+ const notes=(x.messages??[]).filter(m=>m.kind==='消息'&&m.to==='全员')
+ if(notes.length){
+   el(card,'h3','成员提醒')
+   for(const m of notes.slice(-5))el(card,'div',m.task+' · '+m.from+'　'+m.body,'copy')
+ }
+}
 function planView(d:Room,study:boolean){
  const x=d.plan,s=x?.spec,busy=x?.status==='running'||x?.status==='planning'
  const head=box(content,'row spread wrap')
@@ -600,8 +627,11 @@ function planView(d:Room,study:boolean){
  if(x?.error)el(content,'p',x.error,'warn copy')
  if(x?.status==='running'&&x.quota)el(content,'p',(x.quota.source==='reserve'?'额度接近上限，暂不开新任务 · 最迟约 ':'额度耗尽 · 约 ')+quotaTime(x.quota.until)+' 自动继续（'+(quotaWindows[x.quota.window]||'额度')+'）','warn copy')
  if(x?.status==='blocked'&&x.raw)el(content,'p','架构师草案未通过校验，可修订后提交','muted copy')
+ if(x?.status==='done'&&s&&!planForm.editing)deliveryView(x,s.plan.goal)
  const repairs=s?.repairs??x?.repairs
- if(repairs?.length){
+ // A draft that passed on its first try has nothing to report. Its reasoning moves under 高级.
+ const clean=!!s&&repairs?.length===1&&!repairs[0].errors.length
+ if(repairs?.length&&!clean){
    const log=el(content,'section','','box')
    el(log,'h3','自动修复记录')
    for(const r of repairs){
@@ -658,16 +688,12 @@ function planView(d:Room,study:boolean){
  const source=el(plan,'details')
  el(source,'summary','高级')
  el(source,'div',s.repo,'muted copy')
+ if(clean)el(source,'div',repairs![0].reason,'muted copy')
  el(plan,'h3','门禁')
  if(s.gates?.length)for(const g of s.gates)el(plan,'div',[g.required?'必需':'可选',g.name,g.cmd.join(' '),g.timeout/1000+' 秒'].join(' · '),'copy')
  else el(plan,'div',s.command.join(' ')||'未配置门禁','muted copy')
- if(x?.status==='done'||x?.partial){
-   const branch=x.status==='done'?x.branch:undefined
-   const suffix=branch?'已提交到分支 '+branch.name+'（未合并）':''
-   const summary=suffix&&x.summary?.endsWith(suffix)?x.summary.slice(0,-suffix.length).trimEnd():x.summary
-   if(summary)el(plan,'div',summary,'copy')
-   if(branch)el(plan,'p','已提交到分支 '+branch.name+' · '+branch.commit.slice(0,10)+'（未合并）','good copy')
-   if(x.status==='done'&&x.branchError)el(plan,'p','分支交付失败 · '+x.branchError,'warn copy')
+ if(x?.partial&&x.status!=='done'){
+   if(x.summary)el(plan,'div',x.summary,'copy')
    for(const n of x.gateNotes??[])if(!x.summary?.includes(n))el(plan,'div',n,'copy')
  }
  const roster=el(plan,'details') as HTMLDetailsElement
@@ -690,7 +716,7 @@ function planView(d:Room,study:boolean){
    const r=x?.tasks?.find(a=>a.id===t.id)
    const item=box(list,'plan-task')
    el(item,'strong',t.id+' · '+t.title+(r?.parent?' · 拆自 '+r.parent:''),'copy')
-   el(item,'div',(t.owner||'待认领')+' · 依赖 '+(t.deps.join(', ')||'无'),'muted')
+   el(item,'div',(r?.worker?'':(t.owner||'待认领')+' · ')+'依赖 '+(t.deps.join(', ')||'无'),'muted')
    el(item,'div','读入 '+(t.inputs.join(', ')||'无')+' · 读写 '+t.files.join(', '),'muted copy')
    el(item,'div','验收 · '+t.acceptance,'copy')
    if(t.checks?.length){
@@ -1058,7 +1084,7 @@ function paint(){
    for(const e of [...d.events].reverse()){
      const row=box(content,'divider'),h=box(row,'row spread')
      el(h,'strong',e.who+'  ·  '+(phases[e.op]||({say:'发言',task:'任务',question:'题目',close:'关闭'} as Record<string,string>)[e.op]||e.op))
-     el(h,'small',e.at+' UTC')
+     el(h,'small',localTime(e.at))
      const body=el(row,'div',e.body,'copy')
      if(e.detail)fullText(row,body,e.detail)
    }

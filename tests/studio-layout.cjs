@@ -398,10 +398,16 @@ async function check(){
    await page.evaluate(()=>{
      window.plan.branch={name:'roundtable/plan-v8',commit:'1234567890abcdef'}
      window.plan.summary='完成两项任务\n已提交到分支 roundtable/plan-v8（未合并）'
+     window.plan.messages=[{seq:1,task:'T1',from:'成员1',to:'全员',kind:'消息',body:'连字符也会被删掉'},{seq:2,task:'T1',from:'成员1',to:'成员0',kind:'审查',body:'通过'}]
    })
    await page.locator('#refresh').click()
    await page.getByText('已提交到分支 roundtable/plan-v8 · 1234567890（未合并）',{exact:true}).waitFor()
    await page.getByText('完成两项任务',{exact:true}).waitFor()
+   const delivered=page.locator('#content .box').filter({has:page.getByRole('heading',{name:'交付结果'})})
+   await delivered.getByText('git merge roundtable/plan-v8',{exact:false}).waitFor()
+   await delivered.getByText('T1 · 成员1　连字符也会被删掉',{exact:true}).waitFor()
+   assert.equal(await delivered.getByText('通过').count(),0)
+   assert.equal(await page.getByText('待认领',{exact:false}).count(),0)
    assert.equal(await page.getByText('已提交到分支',{exact:false}).count(),1)
    await page.evaluate(()=>{
      delete window.plan.branch
@@ -677,7 +683,7 @@ function raceHost(initial){
    if(name!=='room')return {}
    if(op==='approve')versions[r]=(versions[r]||0)+1
    const v=versions[r]||0
-   return {room:r,online:true,cursor:v,project:{name:r,path:r},projectRead:true,peers:[],
+   return {room:r,online:true,cursor:v,project:{name:r==='new'?'新项目':r,path:r},projectRead:true,peers:[],
      tasks:[{id:3,title:'任务'+r+v,state:'review',owner:'成员',result:'完成'}],
      events:[{seq:1,who:'成员',op:'say',at:'',body:'摘要'+r,detail:'k'}],
      study:window.studies[r],plan:window.testPlan}
@@ -757,6 +763,11 @@ async function checkSwitches(browser){
    await checkRoom('B')
    assert.deepEqual((await state()).approvals,[])
  }
+ // 1a. A project opened for the first time is missing from the list and still shows its name.
+ await start()
+ await run(()=>hostOpen('new'))
+ await page.waitForFunction(()=>document.querySelector('#project').selectedOptions[0]?.text==='新项目')
+ assert.equal((await state()).title,'研究 · 新项目')
  // 1b. A write already dispatched stays with A.
  await start()
  await run(()=>{go(2);hold('room','A');button('通过');hostOpen('B')})
