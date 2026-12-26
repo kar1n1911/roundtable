@@ -198,7 +198,7 @@ function excerpt(text,limit){
  return text.slice(0,head).replace(/[\uD800-\uDBFF]$/,'')+'…[中间内容已省略]…'+text.slice(head-limit).replace(/^[\uDC00-\uDFFF]/,'')
 }
 export function discussionData(p,board){
- const data={room:p.room,project:board.project,after:p.cursor,notes:board.notes,...(board.conflict?{conflict:board.conflict}:{}),events:[],tasks:[]}
+ const data={room:p.room,project:board.project,after:p.cursor,notes:board.notes,...(board.plan?{plan:board.plan}:{}),...(board.conflict?{conflict:board.conflict}:{}),events:[],tasks:[]}
  const tasks=board.tasks.slice(0,20)
  // A seat added later starts from its own arrival, not from the whole history.
  const events=board.events.filter(e=>!p.joined||e.seq>p.joined).slice(-20)

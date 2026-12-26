@@ -28,6 +28,12 @@ function quotaTime(until:string){
  return d.getFullYear()===now.getFullYear()&&d.getMonth()===now.getMonth()&&d.getDate()===now.getDate()?hm:(d.getMonth()+1)+'月'+d.getDate()+'日 '+hm
 }
 
+// Events are stored in UTC without a zone.
+function localTime(at:string){
+ const d=new Date(at.replace(' ','T')+'Z')
+ return Number.isNaN(d.getTime())?at:quotaTime(d.toISOString())
+}
+
 async function refresh(room=read(name)){
  if(read(busy))return
  set(busy,true)
@@ -50,7 +56,7 @@ export function setup(ctx:PanelContext){
  ctx.subscriptions.push(plugin.on('studio.panel',({room})=>follow(room)))
  ctx.subscriptions.push(plugin.on('studio.open',({room})=>follow(room)))
  void plugin.request('studio-list',{}).then(x=>x.current?follow(x.current):refresh()).catch(()=>refresh())
- const timer=setInterval(()=>{if(!read(err))void refresh()},4000)
+ const timer=setInterval(()=>void refresh(),4000)
  ctx.subscriptions.push({dispose:()=>clearInterval(timer)})
 }
 
@@ -84,7 +90,7 @@ export default function Panel(){
  const feed=[...(d?.events??[])].reverse().slice(0,6)
  return <Stack gap="sm">
   <Row justify="between" wrap><Heading>圆桌</Heading><Row gap="xs">
-   <Badge tone={d?.online?'success':'neutral'}>{d?.online?'在线':'离线'}</Badge>
+   <Badge tone={d?.online?'success':'neutral'}>{d?.online?'在线':d||read(err)?'离线':'读取中'}</Badge>
    <Button variant="ghost" disabled={read(busy)} onPress={()=>refresh()}>刷新</Button>
   </Row></Row>
   <Button variant="solid" tone="accent" icon="expand" onPress={openStudio}>打开圆桌主页面</Button>
@@ -114,7 +120,7 @@ export default function Panel(){
    <Text weight="medium">最近动态</Text>
    {!feed.length&&<Text size="xs" muted>还没有讨论。</Text>}
    {feed.map(e=><Box key={'e'+e.seq} background={e.who===USER?'accent':'muted'} radius="md" padding="sm" gap="xs">
-    <Row wrap justify="between"><Text weight="semibold">{e.who===USER?'我':e.who}</Text><Text muted size="xs">{(ops[e.op]||e.op)+(e.task?' #'+e.task:'')+' · '+e.at.slice(11,16)+' UTC'}</Text></Row>
+    <Row wrap justify="between"><Text weight="semibold">{e.who===USER?'我':e.who}</Text><Text muted size="xs">{(ops[e.op]||e.op)+(e.task?' #'+e.task:'')+' · '+localTime(e.at)}</Text></Row>
     {!!e.body&&<Text>{short(e.body,160)}</Text>}
    </Box>)}
   </Stack>}

@@ -12,7 +12,7 @@ import {planner} from '../src/plan/plans.mjs'
 import {normalize,partialDelivery} from '../src/plan/build.mjs'
 import {act} from '../src/core.mjs'
 import {USER} from '../src/identity.mjs'
-import {deliverBranch} from '../src/plan/deliver.mjs'
+import {deliverBranch,planContext} from '../src/plan/deliver.mjs'
 import {detect} from '../src/plan/gates.mjs'
 import {createPlan,tick as schedule} from '../src/plan/scheduler.mjs'
 
@@ -1264,6 +1264,21 @@ describe('branch delivery',()=>{
   assert.equal(await git(repo,'show','-s','--format=%an %ae %cn %ce',id),'Roundtable roundtable@localhost Roundtable roundtable@localhost')
   assert.equal(run.summary,'完成\n已提交到分支 '+name+'（未合并）')
   await deliverBranch(run)
+  const context=await planContext(run)
+  assert.deepEqual([context.branch,context.files,context.state],[name,['T1','T2'],'已交付'])
+  assert.match(context.note,/尚未合入/)
+  assert.match(context.diff,/\+T1[^]*\+T2/)
+  assert.match((await planContext(run,20)).diff,/已省略/)
+  const merged=join(root,'merged')
+  await git(repo,'clone','-q',repo,merged)
+  await git(merged,'fetch','-q','origin',name)
+  await git(merged,'merge','-q','--ff-only','FETCH_HEAD')
+  const after=await planContext({...run,spec:{...spec,repo:merged}})
+  assert.match(after.note,/已合入/)
+  assert.equal(after.diff,undefined)
+  assert.deepEqual(await planContext({...run,status:'blocked',error:'等待决定'}),{version:3,state:'受阻',goal:spec.plan.goal,error:'等待决定'})
+  assert.equal(await planContext({version:1,status:'planning'}),undefined)
+  assert.equal((await planContext({...run,spec:{...spec,repo:join(root,'missing')}})).branch,undefined)
   await git(repo,'config','user.name','Test')
   await git(repo,'config','user.email','test@example.invalid')
   second.spec.plan.goal='计'.repeat(73)

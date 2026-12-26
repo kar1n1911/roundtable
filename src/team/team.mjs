@@ -4,6 +4,7 @@ import {permissions} from '../runtime/permissions.mjs'
 import {parseTeam,preview,validName} from './templates.mjs'
 import {forStage,frozenEffort} from '../runtime/effort.mjs'
 import {planner} from '../plan/plans.mjs'
+import {planContext} from '../plan/deliver.mjs'
 import {research,view,researchDraft} from '../research/research.mjs'
 import {resolveContinuation} from '../research/continuation.mjs'
 import {publishResearch,reports} from '../core.mjs'
@@ -337,8 +338,8 @@ export function manager(orca,read,run=execute,resolveModel=selectModel,options={
        }
      })
      Promise.resolve().then(async()=>{
-       const access=await accessFor(room)
-       const input={...board,access,project:access&&basename(access.root),notes:await memory(p),...(conflict?{conflict}:{}),...(assigned?{assigned}:{})}
+       const access=await accessFor(room),plan=access&&await planContext(plans.get(room))
+       const input={...board,access,project:access&&basename(access.root),...(plan?{plan}:{}),notes:await memory(p),...(conflict?{conflict}:{}),...(assigned?{assigned}:{})}
         try{return await run(p,input,token.signal)}
         catch(e){
           // A malformed reply gets one corrective retry in the same turn. No extra credit is spent.

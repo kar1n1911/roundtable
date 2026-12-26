@@ -729,6 +729,7 @@ function registerTeamTests(){
  test('冲突提示和讨论数据只在存在冲突时包含详情',()=>{
    assert.match(conflictHint({op:'approve',id:2,reason:'状态不对'}),/上轮动作未生效，请先核对任务状态/)
    assert.deepEqual(discussionData({room:'r',cursor:1},{project:'p',notes:[],events:[],tasks:[],conflict:{op:'approve',id:2,reason:'x'}}).conflict,{op:'approve',id:2,reason:'x'})
+   assert.deepEqual(discussionData({room:'r',cursor:1},{plan:{version:1},events:[],tasks:[]}).plan,{version:1})
    assert.equal('conflict' in discussionData({room:'r',cursor:1},{project:'p',notes:[],events:[],tasks:[]}),false)
  })
 
