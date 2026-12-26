@@ -375,7 +375,18 @@ async function check(){
    const draft=await last()
    assert.equal(draft.action,'plan-draft');assert.equal(draft.test,'python');assert.match(draft.json,/不改接口/)
    await page.getByRole('heading',{name:'计划 v2  ·  待批准'}).waitFor()
-   await page.getByRole('button',{name:'提出修改'}).click()
+   // The user's idea survives the proposed goal. Answering refines the draft without executing it.
+   await page.evaluate(()=>{
+     const p=window.plan
+     window.plan={...p,goal:'每次回来都要重新填资料',spec:{...p.spec,question:'也要支持新用户注册吗？'}}
+   })
+   await page.locator('#refresh').click()
+   await page.getByText('最初的想法 · 每次回来都要重新填资料',{exact:true}).waitFor()
+   await page.getByText('建议目标',{exact:true}).waitFor()
+   await page.getByRole('heading',{name:'实现登录',exact:true}).waitFor()
+   await page.getByText('也要支持新用户注册吗？',{exact:true}).waitFor()
+   await page.getByRole('button',{name:'回答或修改'}).click()
+   assert.equal(await page.locator('#plan-change').getAttribute('placeholder'),'也要支持新用户注册吗？')
    assert.equal(await page.getByRole('button',{name:/批准并执行/}).count(),0)
    assert.equal(await page.evaluate(()=>document.activeElement.id),'plan-change')
    const asked=await page.evaluate(()=>window.calls.length)
