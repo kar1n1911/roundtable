@@ -905,7 +905,8 @@ describe('planning without the user arranging it',()=>{
        const {repo,open}=await repository(t,{'gate.test.mjs':gate,'extra.txt':'x\n'})
        let asked=0
        const p=open(memoryStorage(),{readUsage:false,ask:async(_m,_r,data)=>data.op==='implement'&&!data.task.inputs.includes(file)&&++asked<4
-         ?{revision:{reason:'需要参考',change:{inputs:[file]}}}:answer(data)})
+         // A folder in the same request is skipped, not a reason to stop for the user.
+         ?{revision:{reason:'需要参考',change:{inputs:[file,'src/','src']}}}:answer(data)})
        const x=await draft(p,repo,pair())
        await p.control({room,version:1,action:'plan-approve',hash:x.hash},pair())
        const end=await settled(p,room)
@@ -1354,16 +1355,19 @@ describe('plan generation',()=>{
   assert.equal(sched.tasks[0].pinned,null)
   assert.equal(schedule(sched,0)[0].who,'B')
  })
- test('repair a missing affected test input',async t=>{
+ test('mention an affected test only alongside a real error',async t=>{
   const {generate,calls}=await setup(t)
   const affected='verify-value.mjs'
-  const fixed=await generate(({errors})=>({tasks:[task('V','value.mjs',{inputs:errors?[affected]:[]})]}),2)
+  const alone=await generate(()=>({tasks:[task('V','value.mjs')]}),1)
+  assert.deepEqual(alone.spec.repairs.at(-1).errors,[])
+  assert.equal(calls[0].member.timeout,600000)
+  const fixed=await generate(({errors})=>({tasks:[task('V','value.mjs',{inputs:errors?[affected]:['absent.mjs']})]}),2)
   assert.ok(calls[1].data.errors.some(e=>e.code==='possibly-missing'&&e.task==='V'&&e.detail===affected))
   assert.deepEqual(fixed.spec.plan.tasks[0].inputs,[affected])
  })
  test('keep the output scope with an explicit reason',async t=>{
   const {generate}=await setup(t)
-  const kept=await generate(()=>({tasks:[task('V','value.mjs')],reason:'existing test covers it'}),2)
+  const kept=await generate(()=>({tasks:[task('V','value.mjs')],reason:'existing test covers it'}),1)
   assert.deepEqual(kept.spec.plan.tasks[0].files,['value.mjs'])
   assert.equal(kept.spec.repairs.at(-1).reason,'existing test covers it')
  })

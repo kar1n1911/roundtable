@@ -174,10 +174,21 @@ async function assessExtension(tree,t,gates,request,files){
    return files.every(f=>impacted.has(f))?{}:{issue:'申请文件未全部命中影响分析'}
  }catch{return {issue:'无法确认影响范围'}}
 }
+// Without the modules its files import, a member can neither run the approved checks nor follow the code, and it
+// used to stop and wait for the user to add them. They are copied read-only, like task.inputs.
+async function support(tree,task){
+ const {dependencies}=await import('./impact.mjs')
+ const listed=new Set([...task.inputs,...task.files])
+ const scripts=(task.checks??[]).map((c,i)=>['.roundtable-checks/'+i+'.mjs',c.script])
+ return dependencies(tree,[...listed],scripts).filter(name=>{
+   if(listed.has(name)||!pathOK(name))return false
+   try{return lstatSync(file(tree,name)).isFile()}catch{return false}
+ })
+}
 export async function withInputs(tree,task,invoke){
  const workspace=realpathSync(mkdtempSync(join(tmpdir(),'roundtable-inputs-')))
  try{
-   for(const name of new Set([...task.inputs,...task.files])){
+   for(const name of new Set([...task.inputs,...task.files,...await support(tree,task)])){
      check(pathOK(name),'无效输入路径')
      const src=file(tree,name)
      if(!existsSync(src)&&!task.inputs.includes(name))continue
@@ -206,13 +217,13 @@ function nativePriorDiff(diff,priorDiffLimit){
 // What each edit directory held when the member started, keyed by its real path: file name to content hash.
 const baselines=new Map()
 const sha=buf=>createHash('sha256').update(buf).digest('hex')
-// Same least-privilege view as withInputs: only task.inputs and task.files, copied from the task head, no .git and no other project files.
+// Same least-privilege view as withInputs: only task.inputs, task.files and what they import, copied from the task head, no .git and no other project files.
 // The real path matters: agy refuses to write through a symlinked cwd.
 export async function editDir(tree,task){
   const dir=realpathSync(mkdtempSync(join(tmpdir(),'roundtable-edit-')))
   try{
     const base=new Map()
-    for(const name of new Set([...task.inputs,...task.files])){
+    for(const name of new Set([...task.inputs,...task.files,...await support(tree,task)])){
       check(pathOK(name),'无效输入路径')
       const src=file(tree,name)
       if(!existsSync(src)&&!task.inputs.includes(name))continue
@@ -239,7 +250,7 @@ function changes(edit,t){
   const base=baselines.get(edit)
   check(base,'编辑目录无效')
   const dirs=new Set()
-  for(const name of new Set([...t.inputs,...t.files]))for(let d=dirname(name);d!=='.'&&d!=='/'&&!dirs.has(d);d=dirname(d))dirs.add(d)
+  for(const name of new Set([...base.keys(),...t.files]))for(let d=dirname(name);d!=='.'&&d!=='/'&&!dirs.has(d);d=dirname(d))dirs.add(d)
   const seen=new Set(),stray=[],links=[]
   const walk=rel=>{
     for(const e of readdirSync(join(edit,rel),{withFileTypes:true})){
@@ -734,7 +745,7 @@ export async function build(run,save,signal,ask=dispatch,options={}){
      const checks=[...contract(t),...contract(parent)]
      let answer
      for(;;){
-       answer=await interact(t,t.worker,'implement',(checks.length?'checks 是已锁定的验收检查，以仓库根目录为工作目录运行，全部通过才算完成。按其中的接口实现，不得针对脚本特判。确认检查本身有误时返回 blocked 并说明。':'')+(edit?'实现任务（已批准的计划，属于用户明确要求的实际修改）。当前工作目录是只含 task.inputs 与 task.files 的任务起点副本，不含 .git 和其他项目文件。请用原生文件工具直接编辑 task.files 中的文件，可新建其中尚不存在的文件，task.inputs 只读，不得修改、新建其他任何文件或目录，不得创建符号链接，越界改动会被整次作废。禁止运行 git、安装依赖或访问当前目录以外的路径。删除文件请直接删除并列入 deleted。完成后只返回 {"done":true,"summary":"改动摘要","deleted":[]}，不要在回复里放文件内容。若方案不可行返回 {"blocked":"原因"}。有 feedback 时据此修正。':'实现任务。返回 {"files":[{"path":"相对路径","content":"完整文件内容"}]}。仅修改 files 中的文件，保留其余功能。若方案不可行返回 {"blocked":"原因"}。'),{sources,feedback,priorDiff,extensionDenied:t.extensionDenied,...(checks.length?{checks}:{})},tree,edit)
+       answer=await interact(t,t.worker,'implement',(checks.length?'checks 是已锁定的验收检查，以仓库根目录为工作目录运行，全部通过才算完成。按其中的接口实现，不得针对脚本特判。确认检查本身有误时返回 blocked 并说明。':'')+(edit?'实现任务（已批准的计划，属于用户明确要求的实际修改）。当前工作目录是任务起点副本，含 task.inputs、task.files 和它们导入的模块，不含 .git 和其他项目文件。task.files 以外都是只读。请用原生文件工具直接编辑 task.files 中的文件，可新建其中尚不存在的文件，不得修改、新建其他任何文件或目录，不得创建符号链接，越界改动会被整次作废。完整门禁和 checks 会由插件在完整仓库中运行，副本里缺少文件而无法自行运行时照常完成实现并在 summary 说明，不要因此返回 blocked 或申请修订。禁止运行 git、安装依赖或访问当前目录以外的路径。删除文件请直接删除并列入 deleted。完成后只返回 {"done":true,"summary":"改动摘要","deleted":[]}，不要在回复里放文件内容。若方案不可行返回 {"blocked":"原因"}。有 feedback 时据此修正。':'实现任务。返回 {"files":[{"path":"相对路径","content":"完整文件内容"}]}。仅修改 files 中的文件，保留其余功能。若方案不可行返回 {"blocked":"原因"}。'),{sources,feedback,priorDiff,extensionDenied:t.extensionDenied,...(checks.length?{checks}:{})},tree,edit)
        if(answer?.op!=='extend')break
        await expand(answer)
        sources=readSources(edit??tree)

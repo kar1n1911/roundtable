@@ -111,11 +111,17 @@ export function collaboration(run,update,call,normalize,hasFile=async()=>false){
  async function grantInputs(t,from,v){
    const wanted=v?.change?.inputs
    if(from!==t.worker||!Array.isArray(wanted)||Object.keys(v.change).length!==1||v.add||v.constraints||v.goal||(t.inputGrants??0)>=2)return false
-   const added=[...new Set(wanted)].filter(f=>!t.inputs.includes(f)&&!t.files.includes(f))
+   const fits=inputs=>{
+     try{normalize({...plan,tasks:run.tasks.map(x=>x===t?{...specTask(t),inputs}:specTask(x))},people);return true}catch{return false}
+   }
+   // Judge each path by itself. One directory or missing file in the list must not send the whole request to the user.
+   const added=[]
+   for(const path of new Set(wanted)){
+     if(typeof path!=='string'||t.inputs.includes(path)||t.files.includes(path))continue
+     if(fits([...t.inputs,...added,path])&&await hasFile(path))added.push(path)
+   }
    if(!added.length)return false
    const inputs=[...t.inputs,...added]
-   try{normalize({...plan,tasks:run.tasks.map(x=>x===t?{...specTask(t),inputs}:specTask(x))},people)}catch{return false}
-   for(const path of added)if(!await hasFile(path))return false
    t.inputs=inputs
    t.inputGrants=(t.inputGrants??0)+1
    t.state='pending'

@@ -68,16 +68,15 @@ export function command({runtime,model,effort},system,input,workspace,permission
  if(runtime==='agy')return ['agy',[...controls,'--disable-slash-commands','--output-format','text',...opts,'-p',system+'\n完成一次独立的圆桌评议，数据如下：\n'+input],null]
  throw Error('未知运行环境')
 }
-// Room read-only calls keep 150 s, scratch review copies get 600 s, and workspace-writable modes get 1200 s. ROUNDTABLE_CLI_TIMEOUT_MS (positive integer ms, capped at 30 min) overrides all; invalid values are ignored.
-export function cliTimeout(workspace,permission,env=process.env){
+// Room read-only calls keep 150 s, scratch review copies get 600 s, and workspace-writable modes get 1200 s. ROUNDTABLE_CLI_TIMEOUT_MS (positive integer ms, capped at 30 min) overrides all; invalid values are ignored. A caller may ask for more than the default, such as 600 s to draft a plan.
+export function cliTimeout(workspace,permission,env=process.env,least=0){
  const raw=env?.ROUNDTABLE_CLI_TIMEOUT_MS
  if(typeof raw==='string'&&/^[1-9]\d*$/.test(raw.trim())){
   const ms=Number(raw.trim())
   if(Number.isSafeInteger(ms))return Math.min(ms,1800000)
  }
  const mode=effectiveMode(workspace,permission)
- if(mode!=='read')return 1200000
- return workspace&&permission==='scratch'?600000:150000
+ return Math.max(least,mode!=='read'?1200000:workspace&&permission==='scratch'?600000:150000)
 }
 async function runCLI(p,system,input,signal,workspace,permission){
  if(workspace!==undefined&&(!isAbsolute(workspace)||isRoot(workspace)||realpathSync(workspace)!==workspace||!statSync(workspace).isDirectory()))throw Error('原生工作区无效或已移动，请重新选择项目')
@@ -97,7 +96,7 @@ async function runCLI(p,system,input,signal,workspace,permission){
      const [file,argv]=resolveCommand(bin,args,path)
      checkCommandLine(file,argv)
      return await new Promise((resolve,reject)=>{
-       const child=execFile(file,argv,{cwd,env,signal,timeout:cliTimeout(workspace,permission),maxBuffer:1024*1024,windowsHide:true},(err,out,stderr)=>{
+       const child=execFile(file,argv,{cwd,env,signal,timeout:cliTimeout(workspace,permission,process.env,p.timeout),maxBuffer:1024*1024,windowsHide:true},(err,out,stderr)=>{
          try{
            if(log)return resolve(agyResult({out,stderr,err,log}))
            if(err?.killed&&err?.name!=='AbortError')throw Object.assign(Error(bin+' 超时'),{code:'TIMEOUT'})

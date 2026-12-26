@@ -8,7 +8,7 @@ import {delimiter,join,basename} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {fakeCli,removeTree} from './fixtures.mjs'
 import {planner} from '../src/plan/plans.mjs'
-import {build,commandFor,digest,dispatch,normalize,snapshot} from '../src/plan/build.mjs'
+import {adopt,build,commandFor,digest,dispatch,dropEdit,editDir,normalize,snapshot,withInputs} from '../src/plan/build.mjs'
 import {agyTerminal,cliPermissions,effectiveMode} from '../src/runtime/cli-permissions.mjs'
 import {execute,cliTimeout,nativeCLI} from '../src/runtime/runtime.mjs'
 import {forStage} from '../src/runtime/effort.mjs'
@@ -335,6 +335,23 @@ test('原生计划 claude',async t=>{
   assert.equal(r.review[0].who,'codex');assert.equal(r.review[0].mode,'read-only')
   assert.equal(r.review[0].argv[r.review[0].argv.indexOf('--sandbox')+1],'read-only')
   assert.ok(!r.review[0].argv.includes('workspace-write')&&!r.review[0].argv.includes('danger-full-access'))
+})
+
+test('任务副本自带文件和检查所导入的模块，且只读',async t=>{
+  const files={'src/a.mjs':"import './b.mjs'\n",'src/b.mjs':"export * from './deep/c.mjs'\nimport 'node:fs'\n",'src/deep/c.mjs':"import './missing.mjs'\n",
+    'src/checked.mjs':'','src/unrelated.mjs':''}
+  const repo=await repository(workspace(t),repo=>{for(const [name,text] of Object.entries(files)){mkdirSync(join(repo,name,'..'),{recursive:true});writeFileSync(join(repo,name),text)}})
+  const task={files:['src/a.mjs'],inputs:[],checks:[{script:"await import('../src/checked.mjs')"}]}
+  const present=dir=>Object.keys(files).filter(f=>existsSync(join(dir,f)))
+  const expected=Object.keys(files).filter(f=>f!=='src/unrelated.mjs')
+  await withInputs(repo,task,dir=>assert.deepEqual(present(dir),expected))
+  const edit=await editDir(repo,task)
+  t.after(()=>dropEdit(edit))
+  assert.deepEqual(present(edit),expected)
+  writeFileSync(join(edit,'src/a.mjs'),'changed')
+  assert.deepEqual(await adopt(repo,edit,task,{done:true}),['src/a.mjs'])
+  writeFileSync(join(edit,'src/deep/c.mjs'),'changed')
+  await assert.rejects(adopt(repo,edit,task,{done:true}),/越界.*c\.mjs/s)
 })
 
 test('原生计划 agy-review',async t=>{
