@@ -1,5 +1,5 @@
 import {agyTerminal,cliPermissions,effectiveMode} from './cli-permissions.mjs'
-import {agyResult,agySearch,agyTools,retrySandbox,retryTools} from './agy.mjs'
+import {agyResult,agySearch,agyTools,cliTails,modelUnavailable,retrySandbox,retryTools} from './agy.mjs'
 import {withProject} from '../project-read.mjs'
 import {realpathSync,statSync} from 'node:fs'
 import {isAbsolute} from 'node:path'
@@ -19,20 +19,26 @@ const resetTime=`[~<]?(?:\\d{1,2}:\\d{2}|\\d{1,2}\\s*(?:[ap]m\\b|[ap]\\.m\\.(?!\
 const quotaRe=new RegExp(`usage[ _-]?limit|limit\\s+reached|rate[ _-]?limit|\\btry\\s+again\\s+(?:in|at)\\b|^(?=[^\\r\\n]*(?<![a-z])limit(?![a-z]))[^\\r\\n]*\\bresets\\b|\\bresets(?::|\\s+(?:in|at|on))?\\s+(?:${resetTime})|RESOURCE_EXHAUSTED`,'im')
 const quotaContext=/\binsufficient_quota\b|\bquota[ _-]+(?:exceeded|exhausted)\b|\bexceeded[ \t]+your(?:[ \t]+[\w-]+){0,6}[ \t]+quota\b|\b(?:HTTP(?:\/[\d.]+)?|status(?: code)?)[ \t:=]+429\b|\bToo[ \t]+Many[ \t]+Requests\b/i
 
-// Bound each stream independently so a noisy stdout cannot hide stderr, or vice versa.
-function streamTail(text,limit){
- const lines=(text??'').slice(-limit-2).replace(/\r?\n$/,'').split(/\r?\n/).slice(-40)
- const bytes=Buffer.from(lines.join('\n'))
- let start=Math.max(0,bytes.length-limit)
- while((bytes[start]&0xc0)===0x80)start++
- return bytes.toString('utf8',start)
+function missingModel(bin,text){
+ if(bin==='codex'){
+   return /\bmodel_not_found\b/i.test(text)||
+     /\bThe model [`'"][^\r\n`'"]+[`'"] does not exist or you do not have access to it\b/i.test(text)||
+     /\bThe '[^'\r\n]+' model is not supported when using Codex with a ChatGPT account\b/i.test(text)
+ }
+ if(bin==='claude'){
+   return /\bThere['’]s an issue with the selected model\s*\([^\r\n]+?\)[\s\S]{0,80}?may not exist or you may not have access\b/i.test(text)||
+     (/\b404\b/.test(text)&&/\bnot_found_error\b/i.test(text)&&/\bmodel\b/i.test(text))
+ }
+ return false
 }
 
-export function cliFailure(bin,stderr,stdout){
- const diagnostic=[streamTail(stderr,4000),streamTail(stdout,3999)].filter(Boolean).join('\n')
+export function cliFailure(bin,stderr,stdout,model){
+ const tails=cliTails(stderr,stdout)
+ const diagnostic=tails.join('\n')
  if(quotaRe.test(diagnostic)||quotaContext.test(diagnostic)){
    return Object.assign(Error(bin+' 额度耗尽或限流'),{code:'QUOTA',provider:bin,model:null,diagnostic})
  }
+ if(tails.some(text=>missingModel(bin,text)))return modelUnavailable(bin,model)
  return Error(bin+' 调用失败，请检查本机登录、模型和权限')
 }
 
@@ -98,9 +104,9 @@ async function runCLI(p,system,input,signal,workspace,permission){
      return await new Promise((resolve,reject)=>{
        const child=execFile(file,argv,{cwd,env,signal,timeout:cliTimeout(workspace,permission,process.env,p.timeout),maxBuffer:1024*1024,windowsHide:true},(err,out,stderr)=>{
          try{
-           if(log)return resolve(agyResult({out,stderr,err,log}))
+           if(log)return resolve(agyResult({out,stderr,err,log,model:p.model}))
            if(err?.killed&&err?.name!=='AbortError')throw Object.assign(Error(bin+' 超时'),{code:'TIMEOUT'})
-           if(err)throw cliFailure(bin,stderr,out)
+           if(err)throw cliFailure(bin,stderr,out,p.model)
            resolve(out)
          }catch(e){reject(e)}
        })

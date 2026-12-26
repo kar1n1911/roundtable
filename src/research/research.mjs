@@ -3,7 +3,7 @@ import {fitHistory,budgetBytes} from './research-budget.mjs'
 import {inWorkspace} from '../runtime/runtime.mjs'
 import {forStage,frozenEffort} from '../runtime/effort.mjs'
 import {randomUUID,randomInt} from 'node:crypto'
-import {roles} from '../team/profiles.mjs'
+import {modelPattern,roles} from '../team/profiles.mjs'
 import {bestEditor,fitBudget} from '../team/staffing.mjs'
 import {researchCall} from '../runtime/runtime.mjs'
 
@@ -54,6 +54,9 @@ function failure(error,text){
  if(!error)return typeof text==='string'&&text.length>24000?'文稿超过 24000 字符':'空白回复'
  const message=String(error.message??'')
  if(message==='未收到完整终稿')return message
+ // A configured model name can itself contain an HTTP status or "timeout".
+ const unavailable=/^模型 (.+) 不可用，请在成员页更换模型$/.exec(message)
+ if((unavailable&&modelPattern.test(unavailable[1]))||/^(codex|claude|agy) 默认模型不可用，请在成员页指定模型$/.test(message))return message
  if(/429|限流|额度不足/.test(message))return '服务限流或额度不足'
  if(/401|403|登录失效|请在成员页登录/.test(message))return '请核对登录或授权'
  if(/超时|timeout/i.test(message)||error.name==='TimeoutError')return '调用超时或输出过大'

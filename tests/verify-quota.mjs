@@ -483,6 +483,52 @@ test('Codex ignores echoed prompts and code but recognizes a final usage limit o
  })
 })
 
+test('CLI unavailable models use only the configured name or the default hint',()=>{
+ const cases=[
+   ['codex','model_not_found'],
+   ['codex','The model `raw-id` does not exist or you do not have access to it.'],
+   ['codex',"The 'raw-id' model is not supported when using Codex with a ChatGPT account."],
+   ['claude',"There's an issue with the selected model (raw-id). It may not exist or you may not have access to it."],
+   ['claude','API Error: 404 {"type":"not_found_error","message":"model: raw-id"}'],
+   ['agy','models/raw-id is not found for API version v1beta'],
+   ['agy','{"status":"NOT_FOUND","message":"Unknown model raw-id"}']
+ ]
+ for(const [bin,text] of cases){
+   for(const model of ['configured',null,undefined,'']){
+     const message=model?'模型 configured 不可用，请在成员页更换模型':bin+' 默认模型不可用，请在成员页指定模型'
+     for(const [stderr,out] of [[text,''],['',text]]){
+       assert.throws(()=>{
+         if(bin==='agy')return agyResult({out,stderr,err:Error('exit 1'),log:'',model})
+         throw cliFailure(bin,stderr,out,model)
+       },e=>e.message===message&&e.code===undefined&&e.diagnostic===undefined)
+     }
+   }
+   const stderr=text+'\nRESOURCE_EXHAUSTED'
+   assert.throws(()=>{
+     if(bin==='agy')return agyResult({out:'',stderr,err:Error('exit 1'),log:'',model:'configured'})
+     throw cliFailure(bin,stderr,'','configured')
+   },e=>e.code==='QUOTA'&&e.provider===bin&&e.model===null&&e.diagnostic===(bin==='agy'?stderr+'\n':stderr))
+ }
+})
+
+test('CLI unavailable model detection ignores old echoes and unrelated failures',()=>{
+ const noise='line\n'.repeat(40)
+ for(const [bin,text] of [
+   ['codex','model_not_found\n'+noise],['codex','invalid model'],
+   ['claude','404 not_found_error: file'],['claude','Invalid authentication credentials'],
+   ['claude','network error, please try again']
+ ]){
+   assert.equal(cliFailure(bin,text,'','configured').message,bin+' 调用失败，请检查本机登录、模型和权限')
+ }
+ const missing='models/raw-id is not found for API version v1'
+ const fail=stderr=>agyResult({out:'',stderr,err:Error('exit 1'),log:''})
+ for(const text of [missing+'\n'+noise,'status: NOT_FOUND file']){
+   assert.throws(()=>fail(text),{message:'agy 调用失败，请检查本机登录、模型和权限'})
+ }
+ assert.throws(()=>fail(missing+'\nUNAUTHENTICATED'),{message:'agy 登录失效，请检查 agy login'})
+ assert.throws(()=>fail(missing+'\nPrint mode: soft-denying tool confirmation "Bash"'),{code:'AGY_BASH_DENIED'})
+})
+
 test('CLI quota context and combined UTF-8 diagnostic budget',()=>{
  for(const msg of ['insufficient_quota','quota exceeded','quota exhausted','exceeded your current quota','HTTP 429','status 429','429 Too Many Requests','Too Many Requests','RESOURCE_EXHAUSTED','rate limit']){
    assert.equal(cliFailure('codex','error',msg).code,'QUOTA',msg)
