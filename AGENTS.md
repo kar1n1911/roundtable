@@ -1,6 +1,6 @@
 # Roundtable 开发交接
 
-当前基线为 Orca 插件 v1.5.1，macOS 为主要平台，兼容 Linux 与 Windows。本目录是源码根目录。用中文与用户沟通。安装、角色和运行边界见 [README.md](README.md)，首版验收范围见 [RELEASE.md](RELEASE.md)。
+当前基线为 Orca 插件 v1.6.0，macOS 为主要平台，兼容 Linux 与 Windows。本目录是源码根目录。用中文与用户沟通。安装、角色和运行边界见 [README.md](README.md)，首版验收范围见 [RELEASE.md](RELEASE.md)。
 
 ## 先确认正在运行的版本
 
