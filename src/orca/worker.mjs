@@ -18,8 +18,14 @@ import {nodePath,servicePath} from '../paths.mjs'
 import {projects,projectFor} from '../projects.mjs'
 import {USER} from '../identity.mjs'
 import {nodeCandidates,orcaCommand} from '../platform.mjs'
+import {deliveryState} from '../plan/deliver.mjs'
 import {supervisor} from './supervise.mjs'
 import {listStudioRooms,openFallbackStudio,openStudio,summarizePending} from './studio-open.mjs'
+// Whether a delivery is already in the user's code changes outside Roundtable, so it is read, not stored.
+async function withDelivery(plan){
+ const found=await deliveryState(plan)
+ return found?{...plan,branch:{...plan.branch,state:found.state,files:found.files.slice(0,200)}}:plan??null
+}
 let client,auth,stopStatus=()=>{}
 /**
  * Orca installs each plugin under plugins/<key>/<version hash>/, with a key such as
@@ -153,14 +159,15 @@ export default async function activate(orca){
        if(permissionAction&&caps.projectReadVersion!==3)throw Error('请先在成员页停止所有房间并重启后台')
        if(caps.teamImportVersion!==1)throw Error('后台版本不匹配。请先在成员页停止所有房间，再启动后台后导入，无需修改成员名。')
      }
+     if(input.change&&(await client.send({probe:'team-import',room:input.room,op:'read'})).planChangeApi!==1)throw Error('旧后台不支持按要求修改计划，请先重启圆桌后台')
      const result=await client.send(input)
-     return {...result,oldReplyLimit:result.longReplyVersion!==1,projectRead:result.projectReadVersion===3,legacyService:result.teamImportVersion!==1,online:true,project,oauth:auth.request('status'),former:former()}
+     return {...result,plan:await withDelivery(result.plan),oldReplyLimit:result.longReplyVersion!==1,projectRead:result.projectReadVersion===3,legacyService:result.teamImportVersion!==1,online:true,project,oauth:auth.request('status'),former:former()}
    }
    if(input.action)throw Error('请先启动后台服务')
    const board=previewBoard(act({...input,who:USER}))
    // Match the daemon's JSON transport. Orca rejects undefined optional fields.
    const study=view(client.get('research/v1/'+input.room))
-   return JSON.parse(JSON.stringify({...board,project,oauth:auth.request('status'),former:former(),plan:client.get('plan/'+input.room),study,online:false,peers:(client.get('members-v3')??[]).filter(p=>p.room===input.room).map(normalize)}))
+   return JSON.parse(JSON.stringify({...board,project,oauth:auth.request('status'),former:former(),plan:await withDelivery(client.get('plan/'+input.room)),study,online:false,peers:(client.get('members-v3')??[]).filter(p=>p.room===input.room).map(normalize)}))
  })
  let stopped=false,statusBusy=false
  const refreshNotices=noticeRefresher(orca,currentClient,listStudioRooms,()=>stopped)

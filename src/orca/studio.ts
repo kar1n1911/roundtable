@@ -25,11 +25,11 @@ aside>*{flex-shrink:0}
 #state{white-space:nowrap;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}#state i{font-style:normal}#state i.on{color:var(--accent)}#state i.off{color:var(--muted)}
 #service{justify-content:flex-end;margin-left:auto;flex:0 1 auto;flex-wrap:nowrap;min-width:0}#service button{flex:none;white-space:nowrap}
 header{border-bottom:1px solid var(--line);padding:15px 26px}h1,h2,h3,p{margin:0}h1{font-size:19px;letter-spacing:-.4px;flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}h2{font-size:20px;line-height:1.45;font-weight:600}h3{font-size:14px}.scroll{overflow:auto;min-height:0;scrollbar-gutter:stable}#content,footer{max-width:1000px;width:100%;margin:auto;padding:24px 30px}section{margin:0 0 22px}.box{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:16px 19px}.copy{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.85}.report .equation{display:block;overflow-x:auto;padding:.45em 0;text-align:center}.report math{color:inherit;font-size:1.08em}.report{font-size:15px;padding:12px 0}.stages{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:20px 0}.stage{border-top:3px solid var(--line);padding-top:8px;font-size:13px}.stage.good{border-color:var(--accent)}.stage small{display:block}.divider{padding:15px 0;border-bottom:1px solid var(--line)}.divider:last-child{border-bottom:0}details summary{cursor:pointer}details[open] summary{margin-bottom:10px}.tabs{border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px}
-.wf-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:9px 0}.wf-grid label{display:block;color:var(--muted);font-size:12px;min-width:0}.wf-grid .wide{grid-column:1/-1;min-width:0}.wf-grid input,.wf-grid select{display:block;color:var(--ink);width:100%;padding:6px 9px;border-radius:7px;border:1px solid var(--line);background:var(--card);margin-top:3px}.wf-grid input:focus{outline:1px solid var(--accent)}.wf-inline{margin-top:3px}.wf-grid .wf-inline input{flex:1;min-width:0;width:auto;margin-top:0}.wf-inline button{flex:none}#wf-editor[open]+#wf-description.muted{display:none}@media(max-width:560px){.wf-grid{grid-template-columns:1fr}.wf-inline{flex-wrap:wrap}.wf-grid .wf-inline input{flex-basis:180px}}#flow{max-width:min(42vw,240px)}#wf-editor,#wf-description{margin-top:5px;font-size:13px}#origin{background:var(--tint);padding:6px 9px;border-radius:7px;margin-bottom:8px}#origin strong{color:var(--accent)}#setup{margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--line)}#actions{margin-left:auto}#options[aria-expanded=true]{background:var(--tint);color:var(--accent)}#setup summary{cursor:pointer;color:var(--accent)}#setup pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 monospace}#materials,#names{max-height:17vh;overflow:auto}#materials .row{align-items:flex-start;margin:5px 0}#materials .grow{min-width:0}#compose.drag{background:var(--tint);border-color:var(--accent)}#drop{color:var(--accent);padding:3px 6px}footer{max-height:62vh;overflow:auto;padding-top:10px;padding-bottom:16px}textarea{width:100%;resize:vertical;min-height:55px;max-height:23vh;background:none;border:0;padding:4px;display:block;margin-bottom:8px}#compose{padding:10px 13px}#compose:focus-within{border-color:var(--accent)}#notice{background:var(--tint);padding:8px 24px;overflow-wrap:anywhere}#notice:empty, [hidden]{display:none!important}.empty{padding:9vh 0 20px;max-width:580px;margin:auto}.empty p{color:var(--muted);margin:10px 0 25px}.empty button{display:block;margin:10px 0;text-align:left;padding:14px;width:100%;white-space:normal}input{accent-color:var(--accent)}.confirm{padding:10px;background:var(--tint);border-radius:8px;margin-bottom:10px}.plan{font-size:13px}#historyItem{width:100%;max-width:100%}#switch{display:flex;flex-direction:column;gap:6px}#switch .row{gap:6px}#switch button{padding:5px 8px}#access{display:flex;flex-direction:column;gap:5px;border:1px solid var(--line);border-radius:9px;padding:7px}#access.perm-workspace{border-color:var(--accent);background:var(--tint)}#access.perm-full{border-color:var(--warn);background:var(--warn-tint)}#access.perm-workspace #permission-note:not(.warn),#access.perm-full #permission-note:not(.warn){color:var(--ink)}#permission-note{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#permission{width:100%}.edit pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:30vh;overflow:auto;font:12px/1.6 ui-monospace,monospace;background:var(--rail);padding:8px;border-radius:6px;margin:6px 0}.members-link{width:100%}textarea.json{font:12px/1.6 ui-monospace,monospace;min-height:200px;max-height:50vh;border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px}.seat{cursor:pointer;border-radius:8px}.seat:hover{background:var(--tint)}.plan-form textarea,.plan-form input{width:100%;border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px;margin:6px 0}.plan-form textarea.json{font:12px/1.6 ui-monospace,monospace;min-height:200px;max-height:50vh}.plan-task{padding:12px 0;border-bottom:1px solid var(--line)}.plan-task:last-child{border-bottom:0}.plan-task details{margin-top:6px}.plan-task pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:12em;overflow:auto;font:12px/1.6 ui-monospace,monospace;background:var(--rail);padding:8px;border-radius:6px;margin:6px 0 0}.taskForm textarea{border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px;margin:8px 0}.task-confirm{padding:10px;background:var(--tint);border-radius:8px;margin-top:8px}.plan-gate p+p{margin-top:6px}.plan-gate .row{margin-top:12px}.member-row{margin-top:4px}.member-row small{flex:1 1 140px;min-width:0;overflow-wrap:anywhere}.member-row button{flex:none;margin-left:auto}#switch input{width:0;flex:1;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 9px}
+.wf-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:9px 0}.wf-grid label{display:block;color:var(--muted);font-size:12px;min-width:0}.wf-grid .wide{grid-column:1/-1;min-width:0}.wf-grid input,.wf-grid select{display:block;color:var(--ink);width:100%;padding:6px 9px;border-radius:7px;border:1px solid var(--line);background:var(--card);margin-top:3px}.wf-grid input:focus{outline:1px solid var(--accent)}.wf-inline{margin-top:3px}.wf-grid .wf-inline input{flex:1;min-width:0;width:auto;margin-top:0}.wf-inline button{flex:none}#wf-editor[open]+#wf-description.muted{display:none}@media(max-width:560px){.wf-grid{grid-template-columns:1fr}.wf-inline{flex-wrap:wrap}.wf-grid .wf-inline input{flex-basis:180px}}#flow{max-width:min(42vw,240px)}#wf-editor,#wf-description{margin-top:5px;font-size:13px}#origin{background:var(--tint);padding:6px 9px;border-radius:7px;margin-bottom:8px}#origin strong{color:var(--accent)}#setup{margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--line)}#actions{margin-left:auto}#options[aria-expanded=true]{background:var(--tint);color:var(--accent)}#setup summary{cursor:pointer;color:var(--accent)}#setup pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 monospace}#materials,#names{max-height:17vh;overflow:auto}#materials .row{align-items:flex-start;margin:5px 0}#materials .grow{min-width:0}#compose.drag{background:var(--tint);border-color:var(--accent)}#drop{color:var(--accent);padding:3px 6px}footer{max-height:62vh;overflow:auto;padding-top:10px;padding-bottom:16px}textarea{width:100%;resize:vertical;min-height:55px;max-height:23vh;background:none;border:0;padding:4px;display:block;margin-bottom:8px}#compose{padding:10px 13px}#compose:focus-within{border-color:var(--accent)}#notice{background:var(--tint);padding:8px 24px;overflow-wrap:anywhere}#notice:empty, [hidden]{display:none!important}.empty{padding:9vh 0 20px;max-width:580px;margin:auto}.empty p{color:var(--muted);margin:10px 0 25px}.empty button{display:block;margin:10px 0;text-align:left;padding:14px;width:100%;white-space:normal}input{accent-color:var(--accent)}.confirm{padding:10px;background:var(--tint);border-radius:8px;margin-bottom:10px}.plan{font-size:13px}#historyItem{width:100%;max-width:100%}#switch{display:flex;flex-direction:column;gap:6px}#switch .row{gap:6px}#switch button{padding:5px 8px}#access{display:flex;flex-direction:column;gap:5px;border:1px solid var(--line);border-radius:9px;padding:7px}#access.perm-workspace{border-color:var(--accent);background:var(--tint)}#access.perm-full{border-color:var(--warn);background:var(--warn-tint)}#access.perm-workspace #permission-note:not(.warn),#access.perm-full #permission-note:not(.warn){color:var(--ink)}#permission-note{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#permission{width:100%}.edit pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:30vh;overflow:auto;font:12px/1.6 ui-monospace,monospace;background:var(--rail);padding:8px;border-radius:6px;margin:6px 0}.members-link{width:100%}textarea.json{font:12px/1.6 ui-monospace,monospace;min-height:200px;max-height:50vh;border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px}.seat{cursor:pointer;border-radius:8px}.seat:hover{background:var(--tint)}.plan-form textarea,.plan-form input{width:100%;border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px;margin:6px 0}.plan-form textarea.json{font:12px/1.6 ui-monospace,monospace;min-height:200px;max-height:50vh}.plan-task{padding:12px 0;border-bottom:1px solid var(--line)}.plan-task:last-child{border-bottom:0}.plan-task details{margin-top:6px}.plan-task pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:12em;overflow:auto;font:12px/1.6 ui-monospace,monospace;background:var(--rail);padding:8px;border-radius:6px;margin:6px 0 0}.taskForm textarea{border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px;margin:8px 0}.task-confirm{padding:10px;background:var(--tint);border-radius:8px;margin-top:8px}.plan-gate p+p{margin-top:6px}.plan-gate .row{margin-top:12px}.member-row{margin-top:4px}.member-row small{flex:1 1 140px;min-width:0;overflow-wrap:anywhere}.member-row button{flex:none;margin-left:auto}#switch input{width:0;flex:1;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 9px}.plan-form details{margin-top:8px}.plan-form .row{margin-bottom:4px}#content>p+.box{margin-top:12px}.command{margin:8px 0;flex-wrap:wrap}.command code{font:13px/1.6 ui-monospace,monospace;background:var(--rail);padding:5px 9px;border-radius:6px;overflow-wrap:anywhere;user-select:all}.file{font:12px/1.8 ui-monospace,monospace}.more>summary{padding:6px 4px;font-size:13px;color:var(--muted)}.more[open]{flex-basis:100%}#refresh{padding:4px 10px;font-size:16px;line-height:1.3}.plan-gate .row button.line{margin-left:0}
 .callout{background:var(--tint);border-color:transparent}.callout.warn{background:var(--warn-tint);color:inherit}.callout p+p,.callout .row{margin-top:8px}.bar{height:4px;border-radius:2px;background:var(--line);overflow:hidden;margin:10px 0 0}.bar i{display:block;height:100%;background:var(--accent)}.plan-task>div,.plan-task>details{margin-top:3px}.plan-task>.callout{margin:9px 0}.talk .report{font-size:14px;padding:0}.talk.mine{background:var(--rail);border-radius:10px;border-bottom:0;padding:11px 15px;margin:12px 0}article>:first-child{margin-top:0!important}article>:last-child{margin-bottom:0}
 article{overflow-wrap:anywhere;line-height:1.85}article h2,article h3{margin:22px 0 8px}article h3{font-size:16px}article p{margin:0 0 10px}article pre,.matrix{overflow:auto}article pre,article code{font:13px/1.6 ui-monospace,monospace;background:var(--rail);padding:3px 5px;border-radius:4px}article pre{padding:14px}article ul,article ol{padding-left:22px}article li{margin:5px 0}article li::marker{color:var(--accent)}article hr{border:0;border-top:1px solid var(--line);margin:24px 0}article blockquote{margin:10px 0;border-left:3px solid var(--accent);padding-left:12px;color:var(--muted)}article table{width:100%;border-collapse:collapse;font-size:13px}article th,article td{padding:7px 10px;text-align:left;border:1px solid var(--line);min-width:85px}article th{background:var(--rail)}
 @media(max-width:850px){#app{grid-template-columns:180px minmax(0,1fr)}aside{padding:14px 10px}#content,footer,header{padding:13px 15px}.stage{font-size:12px}.stages{gap:5px}.brand{font-size:15px}}
-@media(max-width:620px){#app{display:flex;flex-direction:column}main{flex:1}aside{padding:8px;display:block;border:0;flex:none}nav{display:flex;overflow:auto}nav button{justify-content:center;gap:4px;padding:5px}nav i,.brand,#roster,nav small,#permission-note{display:none}#access{flex-direction:row;align-items:center;flex-wrap:wrap;margin-top:5px}#permission{width:auto;flex:1}.stages{margin:8px 0}#project{max-width:100%}#switch{margin-top:5px}}@media(max-width:620px){footer{max-height:55vh}footer:not(.open){padding-top:6px;padding-bottom:8px}footer:not(.open) #compose{display:flex;align-items:center;gap:8px;padding:6px 8px}footer:not(.open) #setup,footer:not(.open) #tools,footer:not(.open) #attached,footer:not(.open) #hint{display:none}footer:not(.open) textarea{flex:1 1 0;min-width:0;min-height:0;height:34px;max-height:34px;margin:0;resize:none;overflow:hidden}footer:not(.open) #compose>.row{flex:none;flex-wrap:nowrap}footer:not(.open) #actions{flex-wrap:nowrap;white-space:nowrap}}
+@media(max-width:620px){#app{display:flex;flex-direction:column}main{flex:1}aside{padding:8px;flex-flow:row wrap;gap:6px;border:0;flex:none}nav{display:flex;overflow:auto;order:2;flex:1 0 100%}nav button{justify-content:center;gap:4px;padding:5px}nav i,.brand,#roster,nav small,#permission-note{display:none}nav small.warn{display:block;width:6px;height:6px;margin:0;border-radius:50%;background:var(--warn);font-size:0}#access,#access.perm-full,#access.perm-workspace{flex:1 1 0;min-width:0;border:0;padding:0;background:none}#access.perm-full #permission{border-color:var(--warn);color:var(--warn)}#access.perm-workspace #permission{border-color:var(--accent)}.stages{margin:8px 0}#project{width:auto;flex:1 1 0;min-width:0}#switch{order:1;flex:1 0 100%}}@media(max-width:620px){footer{max-height:55vh}footer:not(.open){padding-top:6px;padding-bottom:8px}footer:not(.open) #compose{display:flex;align-items:center;gap:8px;padding:6px 8px}footer:not(.open) #setup,footer:not(.open) #tools,footer:not(.open) #attached,footer:not(.open) #hint{display:none}footer:not(.open) textarea{flex:1 1 0;min-width:0;min-height:0;height:34px;max-height:34px;margin:0;resize:none;overflow:hidden}footer:not(.open) #compose>.row{flex:none;flex-wrap:nowrap}footer:not(.open) #actions{flex-wrap:nowrap;white-space:nowrap}}
 `
 document.head.append(styles)
 // Only static UI markup. All project, model and user text enters through textContent.
@@ -40,7 +40,7 @@ document.body.innerHTML=`<div id="app"><aside>
 <div id="access" hidden><select id="permission" aria-label="项目权限"><option value="read">只读</option><option value="workspace">工作区读写</option><option value="full">完全访问</option></select><small id="permission-note"></small><button id="edit-alert" class="line warn" hidden></button></div>
 <nav></nav><div id="roster" class="grow" style="flex:1 0 auto"></div>
 </aside>
-<main><header class="row spread"><h1></h1><div class="row" id="service"><span id="state" class="muted"></span><button id="start" class="primary" hidden>启动后台</button><button id="refresh" class="line">刷新</button></div></header>
+<main><header class="row spread"><h1></h1><div class="row" id="service"><span id="state" class="muted"></span><button id="start" class="primary" hidden>启动后台</button><button id="refresh" class="line" title="刷新" aria-label="刷新">↻</button></div></header>
 <div id="notice" role="status"></div><div class="scroll"><div id="content"></div></div>
 <footer><div class="confirm" hidden></div><div id="compose" class="box">
 <div id="attached"><div class="row wrap" id="origin" hidden></div><div id="wf-description" hidden></div><div id="materials"></div></div>
@@ -69,6 +69,8 @@ const tabs=['目标','讨论','任务','计划','历史','成员']
 // Pages keep their numbers. The rail lists what the user decides on first.
 const railOrder=[0,3,1,2,4,5]
 const planBadge:Record<string,string>={draft:'待批准',blocked:'需处理',running:'执行中',planning:'起草中'}
+// A delivery waits for the user until its branch is merged or deleted.
+const badge=(x?:Room['plan'])=>x?.status==='done'?x.branch?.state==='open'?'待合入':'':planBadge[x?.status??'']
 const taskOps:Record<string,string>={claim:'领取',release:'退回',submit:'提交',approve:'通过',reject:'需修改',reclaim:'收回',close:'关闭'}
 const access:Record<string,string>={read:'只读。切换为工作区读写后，原生 CLI 可直接修改项目并运行沙箱命令。',workspace:'原生 CLI 可直接修改项目。agy 自动运行沙箱内命令。文本接口仍需应用编辑。',full:'原生 CLI 可直接读写项目外文件。文本接口仍需应用编辑。'}
 const planStates:Record<string,string>={consulting:'咨询中',waiting:'上游受阻',draft:'待批准',planning:'拆分中',running:'执行中',blocked:'受阻',cancelled:'已停止',done:'已交付',pending:'待依赖',claimed:'已领取',working:'实现中',testing:'测试中',review:'审查中',approved:'已通过',integrated:'已集成',replaced:'已拆分'}
@@ -105,7 +107,7 @@ let optionsOpen=false,talkEnd=true
 let taskForm:{id:number,op:'submit'|'reject',text:string}|null=null
 let taskConfirm:{id:number,op:'reclaim'|'close'}|null=null
 // The plan form: the goal for a generated draft, a pasted or revised JSON plan, and the test runner.
-let planForm={goal:'',json:'',test:'',editing:false,rawVersion:null as number|null,jsonEdited:false}
+let planForm={goal:'',change:'',json:'',test:'',editing:false,rawVersion:null as number|null,jsonEdited:false}
 let history:{round:string,question:string,source?:Source,phases:string[]}[]=[]
 const cache=new Map<string,{label:string,who:string,body:string}[]>()
 function el(parent:HTMLElement,tag:string,text='',cls=''){
@@ -364,7 +366,7 @@ function commit(id:string,carry=false){
  drafts.set(room+':'+tab,area.value)
  pending=null;room=id;roomGen++
  taskForm=null;taskConfirm=null;talkEnd=true;resetMembers()
- planForm={goal:'',json:'',test:'',editing:false,rawVersion:null,jsonEdited:false}
+ planForm={goal:'',change:'',json:'',test:'',editing:false,rawVersion:null,jsonEdited:false}
  resetSetup();board=null;history=[];report='';signature='';historyRound='';cache.clear()
  if(tab!==4)tab=0
  area.value=drafts.get(id+':'+tab)||transfer;renderFiles()
@@ -585,17 +587,17 @@ async function startGoal(){
  if(route==='plan')return generateGoal(d,goal)
  return post('research')
 }
-function planCommand(d:Room,action:string,goal=planForm.goal.trim()){
+function planCommand(d:Room,action:string,goal=planForm.goal.trim(),change=''){
  const x=d.plan
  const repo=d.project?.path??x?.spec?.repo??''
  return command(action,'read','',{version:x?.version??0,hash:x?.hash??'',repo,
    ...(planForm.test?{test:planForm.test}:action==='plan-approve'&&!x?.spec?.gates?{test:'node'}:{}),
-   json:action==='plan-draft'?planForm.json:'',goal:action==='plan-generate'?goal:''})
+   json:action==='plan-draft'?planForm.json:'',goal:action==='plan-generate'?goal:'',...(change?{change}:{})})
 }
-async function savePlan(d:Room,action:'plan-generate'|'plan-draft'){
+async function savePlan(d:Room,action:'plan-generate'|'plan-draft',goal?:string,change?:string){
  const gen=roomGen
- if(await planCommand(d,action)&&gen===roomGen){
-   planForm={...planForm,editing:false,json:'',jsonEdited:false}
+ if(await planCommand(d,action,goal,change)&&gen===roomGen){
+   planForm={...planForm,editing:false,change:'',json:'',jsonEdited:false}
    rerender()
  }
 }
@@ -615,16 +617,31 @@ function deliveryView(x:NonNullable<Room['plan']>,goal:string){
  el(card,'h3','交付结果')
  if(summary)el(card,'div',summary,'copy')
  if(branch){
-   el(card,'p','已提交到分支 '+branch.name+' · '+branch.commit.slice(0,10)+'（未合并）','good copy')
-   el(card,'p','确认后在项目目录运行 git merge '+branch.name+' 合入。合入前，新计划仍从当前代码开始。','muted copy')
+   const {state,files}=branch,merge='git merge '+branch.name
+   el(card,'p',state==='merged'?'已合入当前代码 · 分支 '+branch.name:state==='deleted'?'分支 '+branch.name+' 已删除，改动没有合入':'已提交到分支 '+branch.name+' · '+branch.commit.slice(0,10)+'（未合并）',state==='deleted'?'warn copy':'good copy')
+   if(state!=='merged'&&state!=='deleted'){
+     el(card,'p','确认后在项目目录运行下面的命令合入。合入前，新计划仍从当前代码开始。','muted copy')
+     const row=box(card,'row command'),code=el(row,'code',merge,'grow')
+     btn(row,'复制命令',async()=>{
+       try{await navigator.clipboard.writeText(merge);note('已复制 '+merge)}
+       catch{getSelection()?.selectAllChildren(code);note('未能写入剪贴板，命令已选中，请手动复制')}
+     },'line')
+   }
+   if(files?.length){
+     const sum=(key:'added'|'removed')=>files.reduce((n,f)=>n+f[key],0)
+     const list=el(card,'details');list.dataset.key='delivery-files'
+     el(list,'summary','改动 '+files.length+' 个文件 · +'+sum('added')+' −'+sum('removed'),'muted')
+     for(const f of files)el(list,'div',f.path+'　+'+f.added+' −'+f.removed,'copy file')
+   }
  }
  if(x.branchError)el(card,'p','分支交付失败 · '+x.branchError,'warn copy')
  for(const n of x.gateNotes??[])if(!x.summary?.includes(n))el(card,'div',n,'copy')
  const notes=(x.messages??[]).filter(m=>m.kind==='消息'&&m.to==='全员')
  if(notes.length){
-   el(card,'h3','成员提醒')
-   // Notes between members can be long. 执行细节 keeps the full text.
-   for(const m of notes.slice(-5))el(card,'div',m.task+' · '+m.from+'　'+short(m.body,140),'copy')
+   // Mostly agreements between members. The latest shows in the title, 执行细节 keeps the full text.
+   const more=el(card,'details');more.dataset.key='delivery-notes'
+   el(more,'summary','成员留言 '+notes.length+' 条 · '+short(notes.at(-1)!.body.replace(/\s+/g,' '),40),'muted')
+   for(const m of notes.slice(-5))el(more,'div',m.task+' · '+m.from+'　'+short(m.body,140),'copy')
  }
 }
 function planView(d:Room,study:boolean){
@@ -640,16 +657,18 @@ function planView(d:Room,study:boolean){
  if(x?.error)el(content,'p',x.error,'warn copy')
  if(x?.notice&&['planning','draft'].includes(x.status))el(content,'p',x.notice,'warn copy')
  if(x?.status==='running'&&x.quota)el(content,'p',(x.quota.source==='reserve'?'额度接近上限，暂不开新任务 · 最迟约 ':'额度耗尽 · 约 ')+quotaTime(x.quota.until)+' 自动继续（'+(quotaWindows[x.quota.window]||'额度')+'）','warn copy')
- if(x?.status==='blocked'&&x.raw)el(content,'p','架构师草案未通过校验，可修订后提交','muted copy')
+ if(x?.status==='blocked'&&x.raw)el(content,'p','草案没有通过校验。写下希望怎么调整，圆桌会重新起草。','muted copy')
  const buttons=box(head,'row')
- if(!busy&&s&&!planForm.editing)btn(buttons,'修订计划',()=>revise(s),'line')
- if(!busy&&(s||planForm.goal))btn(buttons,'改为研究',async()=>{
+ // A finished plan is followed by a new goal, not by changes to what was already carried out.
+ const change=()=>{planForm.editing=true;rerender();$('#plan-change').focus()}
+ if(!busy&&s&&!planForm.editing&&x!.status!=='draft'&&x!.status!=='done')btn(buttons,'提出修改',change,'line')
+ if(!busy&&x?.status!=='done'&&(s||planForm.goal))btn(buttons,'改为研究',async()=>{
    const goal=s?.plan.goal||planForm.goal
    const gen=roomGen
    if(await command('research','read',goal)&&gen===roomGen)navigate(0)
  },'line').disabled=!d.online
  if(busy){
-   el(content,'p',x?.status==='planning'?'架构师正在拆分任务，完成后生成待批准的草案。':'计划执行中，可随时停止。已完成的任务保留在运行目录。','muted')
+   if(x?.status==='planning')el(content,'p',(x.goal?short(x.goal,160)+'\n':'')+'架构师正在拆分任务，完成后生成待批准的草案。','muted copy')
    btn(buttons,'停止执行',()=>confirmAction('停止当前计划？已发出的请求可能继续运行。',()=>planCommand(d,'plan-stop')),'warn').disabled=!d.online
  }
  const people=(d.peers??[]).filter(p=>!p.paused).length
@@ -659,6 +678,9 @@ function planView(d:Room,study:boolean){
    if(prefill){
      planForm.rawVersion=rawVer
      if(!planForm.jsonEdited)planForm.json=x.raw!
+   }else if(x?.status==='blocked'&&!s&&planForm.rawVersion!==rawVer){
+     planForm.rawVersion=rawVer
+     planForm.goal||=x.goal??''
    }
    const form=el(content,'section','','box plan-form')
    const repo=d.project?.path||s?.repo||'',editing=planForm.editing||x?.status==='blocked'
@@ -666,18 +688,27 @@ function planView(d:Room,study:boolean){
    // An empty room forms its team from the first goal, so only a team that is too small needs fixing.
    if(!d.online||people<2&&(editing||!!d.peers?.length))el(form,'p',!d.online?'生成和执行计划需要后台在线，请先在右上角启动后台。':'执行与复核需要至少两位已启用的成员，请先在「成员」页启用。','warn')
    if(editing){
-     const goal=el(form,'textarea','') as HTMLTextAreaElement
-     goal.id='plan-goal';goal.rows=3;goal.maxLength=4000;goal.value=planForm.goal
-     goal.placeholder='计划目标。留空则使用最近一轮研究的题目，草案会参考已完成研究的综合报告。'
-     goal.oninput=()=>{planForm.goal=goal.value}
+     // Words are enough to change a draft. Without a draft there is only the goal to try again with.
+     const words=!!(s||x?.raw)
+     const text=el(form,'textarea','') as HTMLTextAreaElement
+     text.id=words?'plan-change':'plan-goal';text.rows=3;text.maxLength=4000
+     text.value=words?planForm.change:planForm.goal
+     text.placeholder=words?'想怎么改？例如：先不做第二个任务，锁定时间改成五分钟。没提到的部分保持不变。':'计划目标。留空则使用最近一轮研究的题目，草案会参考已完成研究的综合报告。'
+     text.oninput=()=>{if(words)planForm.change=text.value;else planForm.goal=text.value}
      const actions=box(form,'row wrap')
-     btn(actions,'生成草案',()=>savePlan(d,'plan-generate'),'primary').disabled=!d.online||people<2||!repo
-     if(planForm.editing&&s)btn(actions,'取消修订',()=>{planForm.editing=false;rerender()},'line')
+     btn(actions,'重新起草',()=>{
+       const wish=planForm.change.trim()
+       if(words&&!wish){note('请写下想怎么改');text.focus();return}
+       return words?savePlan(d,'plan-generate','',wish):savePlan(d,'plan-generate')
+     },'primary').disabled=!d.online||people<2||!repo
+     if(planForm.editing&&s)btn(actions,'取消',()=>{planForm.editing=false;rerender()},'line')
    }else btn(form,'输入目标',()=>{navigate(0);area.focus()},'primary').style.margin='10px 0'
    advanced(form,repo)
    const paste=el(form,'details') as HTMLDetailsElement
-   paste.open=!!planForm.json||prefill
-   el(paste,'summary','粘贴或修订计划 JSON')
+   paste.dataset.key='plan-json'
+   paste.open=planForm.jsonEdited
+   el(paste,'summary','直接编辑计划 JSON')
+   if(s&&!planForm.jsonEdited)planForm.json=JSON.stringify(s.plan,null,2)
    const json=el(paste,'textarea','','json') as HTMLTextAreaElement
    json.id='plan-json';json.spellcheck=false;json.value=planForm.json
    json.oninput=()=>{planForm.json=json.value;planForm.jsonEdited=true}
@@ -698,7 +729,8 @@ function planView(d:Room,study:boolean){
      for(const e of r.errors)el(log,'div',[e.code,e.task,e.detail].filter(Boolean).join(' '),'muted copy')
    }
  }
- if(!s||planForm.editing&&!busy){repairLog();return}
+ if(!s){repairLog();return}
+ const revising=planForm.editing&&!busy
  const plan=el(content,'section')
  el(plan,'h3',s.plan.goal,'copy')
  // Long constraints must not push the decision off the first screen.
@@ -709,8 +741,8 @@ function planView(d:Room,study:boolean){
    el(all,'div',limits,'muted copy')
  }else if(limits)el(plan,'p','约束 · '+limits,'muted copy')
  // What the user decides on comes before how the work is arranged.
- if(x?.status==='done')deliveryView(x,s.plan.goal)
- if(x?.status==='draft'){
+ if(x?.status==='done'&&!revising)deliveryView(x,s.plan.goal)
+ if(x?.status==='draft'&&!revising){
    const gate=el(content,'section','','box plan-gate')
    if(x.forecast){
      el(gate,'strong',x.forecast.text,'copy')
@@ -722,6 +754,7 @@ function planView(d:Room,study:boolean){
    el(more,'summary','更多说明','muted');el(more,'p',approvalMore,'copy')
    const actions=box(gate,'row wrap')
    btn(actions,'批准并执行 v'+x.version,()=>planCommand(d,'plan-approve'),'primary').disabled=!d.online
+   btn(actions,'提出修改',change,'line').disabled=!d.online
  }
  for(const proposal of x?.proposals??[]){
    const card=el(content,'section','','box')
@@ -743,13 +776,19 @@ function planView(d:Room,study:boolean){
  const list=el(content,'section'),live=x?.tasks,tasks=live??s.plan.tasks
  const finished=live?.filter(t=>t.state==='integrated').length??0,counted=live?.filter(t=>t.state!=='replaced').length??0
  if(live&&x?.status!=='done'){
-   el(list,'div','已完成 '+finished+' / '+counted+' 个任务','muted')
+   const since=x?.status==='running'&&x.approvedAt?quotaTime(x.approvedAt)+' 开始':''
+   el(list,'div',['已完成 '+finished+' / '+counted+' 个任务',since,x?.status==='running'?x.forecast?.text:''].filter(Boolean).join(' · '),'muted')
    el(box(list,'bar'),'i').style.width=(counted?100*finished/counted:0)+'%'
  }
  const waiting=(t:{id:string})=>x?.status==='blocked'&&x.tasks?.find(a=>a.id===t.id)?.decide===true
+ let into:HTMLElement=list
+ if(x?.status==='done'){
+   into=el(list,'details','','box');into.dataset.key='plan-finished'
+   el(into,'summary','已完成的任务 · '+finished)
+ }
  for(const t of [...tasks.filter(waiting),...tasks.filter(t=>!waiting(t))]){
    const r=live?.find(a=>a.id===t.id),deciding=waiting(t)
-   const item=box(list,'plan-task')
+   const item=box(into,'plan-task')
    el(item,'strong',t.id+' · '+t.title+(r?.parent?' · 拆自 '+r.parent:''),'copy')
    if(r)el(item,'div',[planStates[r.state]||r.state,[r.worker,r.reviewer].filter(Boolean).join(' → '),r.commit?.slice(0,10),x?.status==='running'&&r.quota?'等待额度':''].filter(Boolean).join(' · '),r.state==='blocked'?'warn':'good')
    if(r?.error&&!(deciding&&r.error===r.question))el(item,'div',r.error,'warn copy')
@@ -810,7 +849,7 @@ function planView(d:Room,study:boolean){
  if(x?.patch)el(inner,'p','交付补丁 · '+x.patch,'muted copy')
 }
 function revise(spec:NonNullable<NonNullable<Room['plan']>['spec']>,proposal?:unknown){
- planForm={...planForm,editing:true,json:JSON.stringify(proposal??spec.plan,null,2),test:'',jsonEdited:false}
+ planForm={...planForm,editing:true,json:JSON.stringify(proposal??spec.plan,null,2),test:'',jsonEdited:proposal!==undefined}
  rerender()
 }
 const kit={el,box,btn,confirm:confirmAction,rerender:()=>rerender(),note,command:(action:string,member='',extra:Record<string,unknown>={})=>command(action,'read','',extra,member)}
@@ -945,6 +984,11 @@ function reportBody(parent:HTMLElement,body:string){
    else inline(el(article,line.startsWith('> ')?'blockquote':'p'),line.replace(/^> /,''))
  }
 }
+function reuse(question:string){
+ continuation=undefined
+ if(tab!==0)navigate(0)
+ rerender();area.value=question;area.focus();fit()
+}
 function reports(parent:HTMLElement,id:string,available:string[],next?:(row:HTMLElement)=>void){
  if(!available.length)return
  const chosen=available.includes(report)?report:available.at(-1)!
@@ -952,7 +996,7 @@ function reports(parent:HTMLElement,id:string,available:string[],next?:(row:HTML
  if(source)btn(parent,'来源 · '+originText(source),()=>focusReport(source.round,source.phase),'line')
  const bar=box(parent,'row wrap tabs')
  for(const phase of available)btn(bar,phases[phase],()=>{report=phase;rerender()},phase===chosen?'sel':'')
- if(orca.files)btn(bar,'导出 Markdown',async()=>{
+ const save=async()=>{
    const r=room,current=ticket('export'),parts=['# '+(history.find(h=>h.round===id)?.question??board?.study?.question??'Roundtable')]
    if(source)parts.push('来源 · '+originText(source)+' · '+source.round)
    for(const phase of available){
@@ -961,17 +1005,24 @@ function reports(parent:HTMLElement,id:string,available:string[],next?:(row:HTML
      parts.push('## '+phases[phase],...x.documents.map(d=>'### '+d.label+' · '+d.who+'\n\n'+d.body))
    }
    await orca.files!.saveAs({suggestedName:'Roundtable-'+id.slice(0,8)+'.md',mimeType:'text/markdown',data:parts.join('\n\n')})
- },'line')
+ }
  const key=id+chosen,docs=cache.get(key)
  const tools=box(parent,'row wrap')
  tools.style.marginBottom='16px'
  // A stage that is still running cannot be continued from.
  const idle=!board?.study||['done','cancelled'].includes(board.study.phase)
  if(docs?.length&&idle){
-   el(tools,'small','基于'+phases[chosen]+'继续')
-   for(const kind of Object.keys(intents) as Source['kind'][])btn(tools,intents[kind],()=>startFrom({round:id,phase:chosen,kind}),'line')
+   next?.(tools)
+   btn(tools,'追问',()=>startFrom({round:id,phase:chosen,kind:'ask'}),'line')
  }
- next?.(tools)
+ if(docs?.length){
+   const more=el(tools,'details','','more');more.dataset.key='report-more'
+   el(more,'summary','更多')
+   const row=box(more,'row wrap')
+   if(idle)for(const kind of ['experiment','review','revise'] as const)btn(row,intents[kind],()=>startFrom({round:id,phase:chosen,kind}),'line')
+   if(idle)btn(row,'复用题目',()=>reuse(history.find(h=>h.round===id)?.question??board?.study?.question??''),'line')
+   if(orca.files)btn(row,'导出 Markdown',save,'line')
+ }
  if(!docs){
    el(parent,'p','正在读取已公开的报告…','muted')
    const current=ticket('report'),target=room
@@ -990,18 +1041,18 @@ function reports(parent:HTMLElement,id:string,available:string[],next?:(row:HTML
 }
 function studyView(d:Room){
  const s=d.study
- const waitingPlan=planBadge[d.plan?.status??'']
+ const waitingPlan=badge(d.plan)
  if(waitingPlan){
    const card=box(content,'box callout row spread'+(d.plan!.status==='blocked'?' warn':''))
    card.style.marginBottom='20px'
    el(card,'span','计划 v'+d.plan!.version+' '+waitingPlan+(d.plan!.spec?' · '+short(d.plan!.spec.plan.goal,70):''),'copy')
-   btn(card,'查看计划',()=>navigate(3),d.plan!.status==='draft'||d.plan!.status==='blocked'?'primary':'line')
+   btn(card,d.plan!.status==='done'?'查看交付':'查看计划',()=>navigate(3),['draft','blocked','done'].includes(d.plan!.status)?'primary':'line')
  }
  if(!s){
    const empty=box(content,'empty')
    el(empty,'h2','这次想完成什么？')
    el(empty,'p','输入一句目标。分析问题会发起研究，修改项目会先生成计划，等你批准后再执行。')
-   for(const topic of ['审查项目中证据最薄弱的三个结论，列出文件依据和可复现实验。','比较两个设计方案的限制、实现成本和验收标准。','检查研究计划中的对照组、统计假设和潜在混杂因素。']){
+   for(const topic of d.project?['找出这个项目最容易出错的三处，列出文件依据和修复建议。','说明主要模块如何配合，指出最值得先改进的一处。','给缺少测试的关键功能补上测试。']:['比较两个设计方案的限制、实现成本和验收标准。','检查研究计划中的对照组、统计假设和潜在混杂因素。','审查所附材料中证据最薄弱的三个结论。']){
      btn(empty,topic,()=>{area.value=topic;area.focus()},'line')
    }
    return
@@ -1041,11 +1092,10 @@ function studyView(d:Room){
    return
  }
  const next=(row:HTMLElement)=>{
-   btn(row,'改为生成计划',()=>generateGoal(d,s.question),'line').disabled=!d.online||['planning','running'].includes(d.plan?.status??'')
-   btn(row,'复用题目',()=>{continuation=undefined;rerender();area.value=s.question;area.focus()},'line')
+   btn(row,'据此生成计划',()=>generateGoal(d,s.question),d.project&&!badge(d.plan)?'primary':'line').disabled=!d.online||['planning','running'].includes(d.plan?.status??'')
  }
  if(s.revealed.length)reports(content,s.round,s.revealed,next)
- else next(box(content,'row wrap'))
+ else{const row=box(content,'row wrap');next(row);btn(row,'复用题目',()=>reuse(s.question),'line')}
 }
 function paint(){
  const d=board
@@ -1054,7 +1104,7 @@ function paint(){
  missing=rosterLock?[...rosterLock].filter(name=>!members.some(p=>p.who===name)):[]
  const active=!!d.study&&!['done','cancelled'].includes(d.study.phase)
  const blocked=active||['running','planning'].includes(d.plan?.status??'')
- const sig=JSON.stringify([tab,d.cursor,d.online,d.permission,d.edits?.map(e=>e.id),d.project?.path,d.project?.name,picker.selectedOptions[0]?.text,d.projectRead,d.study,d.plan?.status,d.plan?.version,tab===3?d.plan:null,tab===5?[d.peers,d.former,d.legacyService,d.oldReplyLimit]:null,d.tasks,members.map(p=>[p.who,p.model,p.state,p.credit,p.paused]),all.checked])
+ const sig=JSON.stringify([tab,d.cursor,d.online,d.permission,d.edits?.map(e=>e.id),d.project?.path,d.project?.name,picker.selectedOptions[0]?.text,d.projectRead,d.study,d.plan?.status,d.plan?.version,d.plan?.branch?.state,tab===3?d.plan:null,tab===5?[d.peers,d.former,d.legacyService,d.oldReplyLimit]:null,d.tasks,members.map(p=>[p.who,p.model,p.state,p.credit,p.paused]),all.checked])
  if(sig===signature)return
  signature=sig
  heading()
@@ -1071,11 +1121,11 @@ function paint(){
  alert.textContent=(d.edits?.length??0)+' 项编辑待审批 ↓'
  const nav=$('nav');nav.replaceChildren()
  for(const i of railOrder){
-   const b=btn(nav,'',()=>navigate(i),i===tab?'sel':''),open=d.tasks.filter(t=>t.state!=='done').length,plan=planBadge[d.plan?.status??'']
+   const b=btn(nav,'',()=>navigate(i),i===tab?'sel':''),open=d.tasks.filter(t=>t.state!=='done').length,plan=badge(d.plan)
    el(b,'i',['◎','≡','☑','◫','◷','◉'][i]);el(b,'span',tabs[i])
    if(i===2&&open)el(b,'small',String(open))
    if(i===0&&active)el(b,'small','进行中','good')
-   if(i===3&&plan)el(b,'small',plan,['draft','blocked'].includes(d.plan!.status)?'warn':'good')
+   if(i===3&&plan)el(b,'small',plan,['draft','blocked','done'].includes(d.plan!.status)?'warn':'good')
  }
  const roster=$('#roster');roster.replaceChildren()
  el(roster,'div','团队     '+enabled.length+' / '+members.length+' 已启用','caption')
@@ -1118,7 +1168,7 @@ function paint(){
  $('#allLabel').hidden=enabled.length===members.length
  renderFlow(n);sourceBar()
  const actions=$('#actions');actions.replaceChildren()
- area.placeholder=[continuation?(continuation.kind==='ask'?'输入针对上轮材料的问题…':'补充'+intents[continuation.kind]+'要求（可选）…'):flow.value?'补充本轮研究对象或要求（可选）…':'输入目标，例如分析故障原因或修复登录错误…','向团队发言，圆桌会选择合适的成员回应，也可用 @成员名 指定或写「大家」…','输入任务说明…'][tab]||''
+ area.placeholder=[continuation?(continuation.kind==='ask'?'输入针对上轮材料的问题…':'补充'+intents[continuation.kind]+'要求（可选）…'):flow.value?'补充本轮研究对象或要求（可选）…':'想分析或修改什么？','向团队发言，@ 可指定成员','输入任务说明…'][tab]||''
  if(tab===0){
    btn(actions,'开始',startGoal,'primary').disabled=reading||!d.online||(members.length?n<2:!!flow.value||materials.length>0||!!continuation)||!!missing.length||materials.length<Number(field('min').value)
    advanced($('#setup'),d.project?.path??'')
@@ -1126,7 +1176,7 @@ function paint(){
  else if(tab<=2)btn(actions,tab===1?'发送讨论':'发布任务',()=>post(tab===1?'say':'task'),'primary').disabled=!d.online
  const count=(least:number,most:number)=>mode.value==='quick'?[least+1,most+1]:mode.value==='full'?[3*least+1,3*most+1]:[2*least+1,3*most+1]
  const estimate=[...new Set(chosen()?count(n,n):count(2,Math.min(3,n)))].join('–')
- $('#hint').textContent=blocked?'当前工作进行中，切换页面不会中止调度。':tab===0?!members.length?'开始后先用本机已登录的模型自动组队。':n<2?'独立研究至少需要两位成员。':'预计 '+estimate+' 次模型调用，重试另计。目标和材料会发送给所选模型的供应商。':tab<3?'⌘ / Ctrl + Enter 发送':''
+ $('#hint').textContent=blocked?'当前工作进行中，切换页面不会中止调度。':tab===0?!members.length?'开始后先用本机已登录的模型自动组队。':n<2?'独立研究至少需要两位成员。':'预计 '+estimate+' 次模型调用，重试另计。目标和材料会发送给所选模型的供应商。':tab===1?'圆桌会选择合适的成员回应。写 @成员名 指定，写「大家」请全员回应。⌘ / Ctrl + Enter 发送':tab<3?'⌘ / Ctrl + Enter 发送':''
  const opened=Array.from(content.querySelectorAll('details')).filter(e=>e.open).map(e=>e.dataset.key||e.querySelector('summary')?.textContent)
  // Repaints replace the content. Keep the cursor in whichever note or form field had it.
  const focused=document.activeElement
@@ -1167,17 +1217,17 @@ function paint(){
    if(item){
      const bar=box(content,'row spread')
      btn(bar,'‹ 全部研究',()=>{historyRound='';rerender()})
-     btn(bar,'复用题目',()=>{continuation=undefined;navigate(0);area.value=item.question;area.focus()},'line')
      for(const child of history.filter(x=>x.source?.round===item.round)){
        btn(content,'后续 · '+intents[child.source!.kind]+' · '+child.round.slice(0,8)+' →',()=>focusReport(child.round),'line')
      }
      el(content,'p',item.question,'copy divider');reports(content,item.round,item.phases)
    }else for(const h of history){
      const r=box(content,'divider')
-     el(r,'small',h.round.slice(0,8)+'  ·  '+h.phases.map(k=>phases[k]).join('  /  '))
-     if(h.source)btn(r,'来源 · '+originText(h.source),()=>focusReport(h.source!.round,h.source!.phase),'line')
-     el(r,'p',short(h.question,240),'copy')
-     btn(r,'查看报告 →',()=>{historyRound=h.round;report='';rerender()},'good')
+     el(r,'p',short(h.question.replace(/\s+/g,' '),160),'copy')
+     const row=box(r,'row wrap')
+     btn(row,'查看报告',()=>{historyRound=h.round;report='';rerender()},'line')
+     if(h.source)btn(row,'来源 · '+originText(h.source),()=>focusReport(h.source!.round,h.source!.phase))
+     if(!h.phases.includes('summary'))el(row,'small','没有综合报告，停在'+phases[h.phases.at(-1)??'answer'])
    }
  }
  for(const item of Array.from(content.querySelectorAll('details')))if(opened.includes(item.dataset.key||item.querySelector('summary')?.textContent))item.open=true
