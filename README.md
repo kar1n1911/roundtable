@@ -225,7 +225,7 @@ ChatGPT OAuth 使用 Responses 的 reasoning.effort，Codex 传 model_reasoning_
 - Claude 使用本机 claude 登录。使用 --system-prompt 替换默认提示词，只读使用 plan，可写使用 acceptEdits 和 Edit、Write。前两档使用 --restricted，完全访问启用跨目录文件规则，命令受 Claude 自身权限控制。忽略外部 MCP 配置，无项目时关闭内置工具。登录状态与计费以本机 Claude 为准。
 - agy 在非交互模式下优先使用原生文件工具。只读模式下，如果本次调用无输出且日志明确记录 Bash 或文件读取工具确认被拒，最多额外请求一次。Bash 被拒时避开终端。ReadFile、ListDirectory、Grep 或 Glob 被拒时，仅凭已提供的材料作答并标明未核验工作区。此时请勿将回复当作文件检查证据。可能消耗额外供应商额度。连续失败则暂停，未取得有效回复的调用退回圆桌本轮次数。每次调用使用独立临时日志，调用结束即清理。
 - Gemini 直接运行已登录的 agy，只读使用 plan 和 strict。可写使用 accept-edits 和 proceed-in-sandbox，完全访问另启用 allowNonWorkspaceAccess。沙箱外命令仍可能需要确认。可写模式不会自动重试被拒命令。不会调用旧 Gemini CLI。也可在 Orca 打开专用 Antigravity Chat，复制 Orca Session ID 粘到主页面「成员」页，模型 ID 留空。模型和访问权限在原生会话里设置。插件通过 orca agent show/send/wait/read 关联回执。不要绑定带敏感上下文或高权限的会话。已绑定会话同一时间只应由一个房间使用。
-- 上述 CLI 模式可能受本机账号配置、插件、权限和配额影响。子进程参数中可能出现讨论内容，避免在共享机器传输机密。原生 CLI 可写调用（工作区读写、完全访问）缺省时限为 1200 秒，计划执行中的复核为 600 秒，只读调用为 150 秒。可用环境变量 `ROUNDTABLE_CLI_TIMEOUT_MS` 覆盖，单位毫秒，上限 30 分钟。原生 Antigravity 的行为受其权限控制，提示词无法强制隔离。
+- 上述 CLI 模式可能受本机账号配置、插件、权限和配额影响。子进程参数中可能出现讨论内容，避免在共享机器传输机密。原生 CLI 可写调用（工作区读写、完全访问）缺省时限为 1200 秒，独立研究、计划起草和计划执行中的复核为 600 秒，其他只读调用（如讨论）为 150 秒。研究超时后只自动重试一次，并要求成员收窄阅读范围。可用环境变量 `ROUNDTABLE_CLI_TIMEOUT_MS` 覆盖，单位毫秒，上限 30 分钟。原生 Antigravity 的行为受其权限控制，提示词无法强制隔离。
 
 ## 使用
 
