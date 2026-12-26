@@ -4,7 +4,10 @@ import {promisify} from 'node:util'
 import {resolveCommand,searchPath,withEnv} from '../platform.mjs'
 
 const execute=promisify(execFile)
-const firstLine=(text,limit)=>Array.from(text.split(/[\r\n]/,1)[0]).slice(0,limit).join('')
+const firstLine=(text,limit)=>{
+ const line=Array.from(text.split(/[\r\n]/,1)[0])
+ return line.length>limit?line.slice(0,limit-1).join('')+'…':line.join('')
+}
 
 export async function deliverBranch(run){
  const {head,spec,version}=run
@@ -38,8 +41,9 @@ export async function deliverBranch(run){
      }
    }
    reason='无法为交付结果创建压缩提交'
-   const tasks=run.tasks.filter(t=>t.state==='integrated').map(t=>'- '+t.id+' '+firstLine(t.title,100))
-   const message=[firstLine(spec.plan.goal,72),'',...tasks,'','Roundtable 计划 v'+version].join('\n')
+   const finished=run.tasks.filter(t=>t.state==='integrated')
+   const tasks=finished.map(t=>'- '+t.id+' '+firstLine(t.title,100))
+   const message=[firstLine(finished.length===1?finished[0].title:spec.plan.goal,72),'',...tasks,'','Roundtable 计划 v'+version].join('\n')
    const tree=await git('rev-parse','--verify',head+'^{tree}')
    const commit=await git(...identity,'commit-tree',tree,'-p',spec.base,'-m',message)
    const stem='roundtable/plan-v'+version

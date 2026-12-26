@@ -436,13 +436,13 @@ export async function build(run,save,signal,ask=dispatch,options={}){
  const {spec,dir}=run
  const {repo,base,people,plan,command}=spec
  const gates=spec.gates??[{name:'test',cmd:command,timeout:120000,required:true}]
- async function test(cwd,log,reuse=false,items=[]){
+ async function test(cwd,log,reuse=false,items=[],own=gates){
    const target=log+'.checkout',required=items.filter(usable)
-   if((gates.length||required.length)&&!reuse){
+   if((own.length||required.length)&&!reuse){
      mkdirSync(target)
      await git(cwd,'checkout-index','--all','--prefix='+target+'/')
    }
-   const all=required.length?[...gates,...checkGates(target,required)]:gates
+   const all=required.length?[...own,...checkGates(target,required)]:own
    const {ok,timedOut,gateNotes,summary}=await runGates(all,target,log,signal,options.gateOptions)
    if(gateNotes.length)run.gateNotes=[...new Set([...(run.gateNotes??[]),...gateNotes])]
    if(!ok){
@@ -770,12 +770,14 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    }
    return true
  }
+ const passed=new Map()
  async function testCommit(t,tree){
    t.state='testing';t.log=tree+'.log';update()
    try{
      for(let retry=0;;retry++){
        try{
          t.gateSummary=await test(tree,t.log,retry>0,checksOf(t))
+         passed.set(t.commit,checksOf(t))
          return {}
        }catch(e){
          if(!await retryGate(t,e,retry))return {gate:false,reason:e instanceof TaskError?e.message:e.message.slice(-1500)}
@@ -794,6 +796,7 @@ export async function build(run,save,signal,ask=dispatch,options={}){
      return parts.length>0&&parts.every(y=>done.has(y.id))
    }).flatMap(checksOf)
  }
+ const treeId=rev=>git(integrated,'rev-parse',rev+'^{tree}')
  async function integrate(t){
    signal.throwIfAborted()
    const before=run.head||base
@@ -801,11 +804,17 @@ export async function build(run,save,signal,ask=dispatch,options={}){
    for(let retry=0;;retry++){
      try{
        await git(integrated,'merge','--no-ff','-qm','Integrate '+t.id,t.commit)
-       await test(integrated,log,retry>0,checksAt(new Set([...merged,t.id])))
+       // When nothing else was merged meanwhile, the result is the very tree that just passed.
+       // Repeating its gates proves nothing, so only checks it has not run yet remain.
+       const required=checksAt(new Set([...merged,t.id])),done=passed.get(t.commit)
+       const same=done&&await treeId('HEAD')===await treeId(t.commit)
+       const left=same?required.filter(c=>!done.some(d=>d.task===c.task&&d.index===c.index)):required
+       const fresh=!same||left.some(usable)
+       if(fresh)await test(integrated,log,retry>0,left,same?[]:gates)
        const head=await git(integrated,'rev-parse','HEAD')
        signal.throwIfAborted()
        run.head=head
-       run.log=log
+       run.log=fresh?log:t.log
        merged.add(t.id)
        return {approved:true}
      }catch(e){

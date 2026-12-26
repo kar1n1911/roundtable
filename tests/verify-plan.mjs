@@ -1270,7 +1270,10 @@ describe('branch delivery',()=>{
   await deliverBranch(second)
   assert.equal(second.branch?.name,name+'-2',second.branchError)
   assert.equal(await git(repo,'show','-s','--format=%an %ae',name+'-2'),'Test test@example.invalid')
-  assert.equal(await git(repo,'show','-s','--format=%B',name+'-2'),'计'.repeat(72)+'\n\n- T1 '+'题'.repeat(100)+'\n- T2 实现 T2\n\nRoundtable 计划 v3')
+  assert.equal(await git(repo,'show','-s','--format=%B',name+'-2'),'计'.repeat(71)+'…\n\n- T1 '+'题'.repeat(99)+'…\n- T2 实现 T2\n\nRoundtable 计划 v3')
+  const single={...structuredClone(run),version:4,branch:undefined,tasks:[tasks[0]]}
+  await deliverBranch(single)
+  assert.equal(await git(repo,'show','-s','--format=%s',single.branch.name),'实现 T1')
   assert.equal(await git(repo,'rev-parse',name),id)
   assert.equal(await git(repo,'rev-parse','HEAD'),base)
   assert.equal(await git(repo,'symbolic-ref','HEAD'),'refs/heads/main')
