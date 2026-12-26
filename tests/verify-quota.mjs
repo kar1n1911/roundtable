@@ -526,6 +526,13 @@ test('CLI unavailable model detection ignores old echoes and unrelated failures'
    assert.throws(()=>fail(text),{message:'agy 调用失败，请检查本机登录、模型和权限'})
  }
  assert.throws(()=>fail(missing+'\nUNAUTHENTICATED'),{message:'agy 登录失效，请检查 agy login'})
+ // agy 1.6 logs this on every start, including successful calls.
+ const log=join(mkdtempSync(join(tmpdir(),'rt-agylog-')),'call.log')
+ writeFileSync(log,'W1226 cache.go:303] error getting token source: You are not logged into Antigravity.\n')
+ const started=stderr=>()=>agyResult({out:'',stderr,err:Error('exit 1'),log,model:'configured'})
+ assert.throws(started('error: invalid model selection: model x is not recognized as a known model or custom model in settings'),{message:'模型 configured 不可用，请在成员页更换模型'})
+ assert.throws(started('boom'),{message:'agy 调用失败，请检查本机登录、模型和权限'})
+ assert.throws(started('You are not logged into Antigravity.'),{message:'agy 登录失效，请检查 agy login'})
  assert.throws(()=>fail(missing+'\nPrint mode: soft-denying tool confirmation "Bash"'),{code:'AGY_BASH_DENIED'})
 })
 

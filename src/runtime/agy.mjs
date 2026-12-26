@@ -31,7 +31,8 @@ export function modelUnavailable(bin,model){
 }
 
 function missingAgyModel(text){
- return /\bmodels\/[^\s"']+ is not found for API version\b/i.test(text)||
+ return /\bis not recognized as a known model\b/i.test(text)||
+   /\bmodels\/[^\s"']+ is not found for API version\b/i.test(text)||
    (/\bstatus["']?\s*[:=]\s*["']?NOT_FOUND\b/i.test(text)&&/\bmodels?\b/i.test(text))
 }
 
@@ -55,7 +56,8 @@ export function agyResult({out,stderr,err,log,model}){
  if(/RESOURCE_EXHAUSTED|quota exceeded|too many requests/i.test(diagnostic)){
    throw Object.assign(Error('agy 服务限流或额度不足，请稍后重试'),{code:'QUOTA',provider:'agy',model:null,diagnostic:diagnostic.slice(-4000)})
  }
- if(/UNAUTHENTICATED|login required|not logged in/i.test(diagnostic))throw Error('agy 登录失效，请检查 agy login')
+ // Every start logs "not logged into Antigravity" before the token is loaded, so that phrase only counts on stderr.
+ if(/UNAUTHENTICATED/i.test(diagnostic)||/login required|not logged in/i.test(stderr??''))throw Error('agy 登录失效，请检查 agy login')
  if(cliTails(stderr,out).some(missingAgyModel))throw modelUnavailable('agy',model)
  if(err)throw Error('agy 调用失败，请检查本机登录、模型和权限')
  throw Error('agy 未返回最终回复，请检查工具权限或登录状态后点击继续')
