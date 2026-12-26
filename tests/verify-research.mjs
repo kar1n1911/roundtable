@@ -14,6 +14,7 @@ import {workflowStore} from '../src/research/workflows.mjs'
 import {extractMaterial,materialReader,validateMaterials} from '../src/research/materials.mjs'
 import {resolveCommand,searchPath} from '../src/platform.mjs'
 import {fitHistory} from '../src/research/research-budget.mjs'
+import {cliTimeout} from '../src/runtime/runtime.mjs'
 import {writeDocx} from './fixtures.mjs'
 
 function workspace(t,{keepHome=false,drain}={}){
@@ -374,6 +375,34 @@ test('research sees delivered work that is not merged yet',async t=>{
  await job.control('b','research','合理吗',seats,'',{budget:32})
  await flush()
  assert.equal('delivery' in calls[0].input,false)
+})
+
+test('a seat that runs out of time gets ten minutes, one narrower retry, and the same advice on a manual retry',async t=>{
+ workspace(t)
+ const storage=memoryStorage()
+ const seats=['one','two'].map(who=>({who,role:'reviewer',runtime:'claude'}))
+ const calls=[],clock=Date.now
+ let now=clock()
+ const job=research(storage,fn=>fn(),()=>{},(p,system)=>new Promise((resolve,reject)=>calls.push({p,system,resolve,reject})))
+ const state=async who=>view(await job.get('test')).status.find(x=>x.who===who)
+ const late=async q=>{q.reject(Object.assign(Error('claude 超时'),{code:'TIMEOUT'}));await flush()}
+ try{
+  Date.now=()=>now
+  await job.control('test','research','审计全部结果目录',seats,'',{budget:32});await flush()
+  const [slow]=calls.splice(0),who=slow.p.who
+  assert.equal(cliTimeout(process.cwd(),'read',{},slow.p.timeout),600000)
+  assert.ok(!slow.system.includes('上次未能在时限内交稿'))
+  await late(slow)
+  assert.equal((await state(who)).state,'等待重试')
+  now+=5000;await job.advance(await job.get('test'));await flush()
+  assert.ok(calls[0].system.includes('上次未能在时限内交稿'))
+  await late(calls.shift())
+  assert.equal((await state(who)).state,'需重试')
+  now+=60000;await job.advance(await job.get('test'));await flush()
+  assert.equal(calls.length,0)
+  await job.control('test','retry-research','',seats,who);await flush()
+  assert.ok(calls[0].system.includes('上次未能在时限内交稿'))
+ }finally{Date.now=clock;job.close()}
 })
 
 test('recovery: bounded retries, restart, sealed barriers, budget, skip disclosure and cancellation',async t=>{

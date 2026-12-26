@@ -13,16 +13,19 @@ const stages={
  verify:'集中复核有争议的命题。检查证明、数值或反例，区分已解决和未解决的分歧。不可声称运行过未运行的实验。',
  summary:'作为本轮记录员整合已验证的最强结果。标注答案编号与证据。明确列出未解决的异议和建议实验，不得以投票代替证明。'
 }
+// A study may read a whole project. The 150 s room default only fits a short discussion turn.
+const callLimit=600000
+const overrun='调用超时或输出过大'
 const active=r=>r&&!['done','cancelled'].includes(r.phase)
 const key=room=>'research/v1/'+room
 const targets=r=>r.phase==='summary'?[r.editor]:r.people.map(p=>p.who).filter(w=>!r.skipped?.[w])
-const retryable=new Set(['未收到完整终稿','网络或响应流中断','服务限流或额度不足','调用超时或输出过大','后台中断','空白回复','文稿超过 24000 字符'])
+const retryable=new Set(['未收到完整终稿','网络或响应流中断','服务限流或额度不足',overrun,'后台中断','空白回复','文稿超过 24000 字符'])
 function fail(r,who,reason){
  const m=r.stats?.[who]
  if(!m){r.errors[who]=reason;return}
  m.end=Date.now()
  m.reason=reason
- if(r.recover&&m.retries<2&&retryable.has(reason)){
+ if(r.recover&&m.retries<(reason===overrun?1:2)&&retryable.has(reason)){
    const wait=reason==='服务限流或额度不足'?30000:4000
    m.next=m.end+wait*(m.retries+1)
    m.retries++
@@ -44,10 +47,10 @@ function prompt(r,p){
    input[stage]=Object.fromEntries(Object.entries(group).filter(([who])=>r.phase!=='review'||who!==p.who).map(([who,text])=>[index(r,who),text]))
  }
  const limit=budgetBytes(r.budget)
- const reduced=r.stats?.[p.who]?.reason==='调用超时或输出过大'
+ const reduced=r.stats?.[p.who]?.reason===overrun
  const max=Math.max(32768,reduced?Math.floor(limit/2):limit)
  const clipped=fitHistory(input,max-Math.min(16384,Math.floor(max/5)))
- const hint=clipped?'部分材料为节选，注明证据缺口。':''
+ const hint=(clipped?'部分材料为节选，注明证据缺口。':'')+(reduced?'上次未能在时限内交稿。先读最能回答题目的汇总文件，不要逐个通读，尽早写出正文，未核对的部分如实列出。':'')
  return [system+'\n'+hint+'只完成本人职责，不模拟其他席位。'+(r.phase==='summary'?'综合限1200字。':'请在600字内完成。')+(r.skipped&&Object.keys(r.skipped).length?'本轮缺席：'+Object.keys(r.skipped).map(w=>index(r,w)).join('、'):''),input,clipped,max]
 }
 // Never persist provider text, private drafts, stderr or credentials in diagnostics.
@@ -60,7 +63,7 @@ function failure(error,text){
  if((unavailable&&modelPattern.test(unavailable[1]))||/^(codex|claude|agy) 默认模型不可用，请在成员页指定模型$/.test(message))return message
  if(/429|限流|额度不足/.test(message))return '服务限流或额度不足'
  if(/401|403|登录失效|请在成员页登录/.test(message))return '请核对登录或授权'
- if(/超时|timeout/i.test(message)||error.name==='TimeoutError')return '调用超时或输出过大'
+ if(/超时|timeout/i.test(message)||error.name==='TimeoutError')return overrun
  if(/非交互|Bash/.test(message))return '非交互工具权限受限'
  if(/流未完成|fetch failed|ECONN|网络/.test(message))return '网络或响应流中断'
  if(/思考等级/.test(message))return '模型不支持当前思考等级'
@@ -154,7 +157,7 @@ export function research(storage,serial,publish,invoke=researchDraft,accessFor=(
      Promise.resolve().then(async()=>inWorkspace(p,await accessFor(r.room),system,input,(rules,data,workspace,permission)=>{
        const json=JSON.stringify(data)
        if(Buffer.byteLength(json)>max)throw Error('研究材料超过预算')
-       return invoke(forStage(p,r.phase),rules,json,controller.signal,workspace,permission)
+       return invoke({...forStage(p,r.phase),timeout:callLimit},rules,json,controller.signal,workspace,permission)
      },max)).then(finish,error=>finish(null,error)).catch(()=>console.warn('研究阶段写入失败，等待重新检查'))
    }
  }
