@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { join, posix } from 'node:path'
 
 const ignored = new Set(['node_modules', '.git', '.orca'])
@@ -52,6 +52,28 @@ function resolveImport(file, spec, known) {
     const index = posix.join(base, 'index' + ext)
     if (known.has(index)) return index
   }
+}
+
+// Files the given sources load through relative imports, directly or not. `extra` holds sources that are not in the repository.
+export function dependencies(repo, files, extra = [], max = 300) {
+  const known = { has: name => normalize(name) === name && existsSync(join(repo, name)) }
+  const seen = new Set(files)
+  const found = []
+  const queue = [...files.filter(isSource).map(file => [file, read(repo, file)]), ...extra]
+  for (const [file, text] of queue) {
+    for (const [, , spec] of text.matchAll(imports)) {
+      const next = spec && resolveImport(file, spec, known)
+      if (!next || seen.has(next)) continue
+      seen.add(next)
+      try {
+        if (!lstatSync(join(repo, next)).isFile()) continue
+      } catch { continue }
+      found.push(next)
+      if (found.length === max) return found
+      if (isSource(next)) queue.push([next, read(repo, next)])
+    }
+  }
+  return found
 }
 
 function addPaths(needles, file) {
