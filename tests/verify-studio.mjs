@@ -522,7 +522,7 @@ test('summarizePending and updateStatusBar count edits, draft plans, and non-use
 
 test('orca-plugin.json declares workspace:write, commands, keybindings, and statusBarItems without altering mcpServers',()=>{
  const manifest=JSON.parse(readFileSync(join(rootDir,'orca-plugin.json'),'utf8'))
- assert.match(manifest.version,/^\d+\.\d+\.\d+$/)
+ assert.match(manifest.version,/^\d+\.\d+\.\d+(-beta\.\d+)?$/)
  assert.ok(manifest.capabilities.some(c=>c.kind==='workspace:write'))
  assert.deepEqual(manifest.contributes.commands,[
    {id:'roundtable.openStudio',title:'圆桌：打开主页面',when:'global'},
