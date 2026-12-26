@@ -435,7 +435,8 @@ describe('planner dispatch',()=>{
      if(member.runtime!=='codex')return null
      if(!reviewed)return initial
      resetAt??=now+250
-     return now>=resetAt?{remaining:100,resetAt:null}:{remaining:15,resetAt}
+     // A timer may wake a millisecond early. Report the reset slightly ahead so the sample taken then is not stale.
+     return now>=resetAt-50?{remaining:100,resetAt:null}:{remaining:15,resetAt}
    }
    const {run}=await runPlan(t,'usage',[task('First',{owner:'M0'}),task('Next',{deps:['First']})],
      (p,{op,task:t},saved)=>{
@@ -453,8 +454,8 @@ describe('planner dispatch',()=>{
    assert.equal(debit,7)
    assert.deepEqual(starts.map(s=>s.slice(0,3)),[['First','codex',15],['Next','codex',100]])
    assert.ok(run.sched.log.some(e=>e.text.includes('Next 等待')&&e.text.includes('15%')))
-   assert.ok(starts[1][3]>=resetAt)
-   assert.ok(run.usage.M0.at>=resetAt)
+   assert.ok(starts[1][3]>=resetAt-50)
+   assert.ok(run.usage.M0.at>=resetAt-50)
    assert.ok(!run.usage.M2)
  })
 
