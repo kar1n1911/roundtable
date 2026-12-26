@@ -35,9 +35,9 @@ function temporaryHome(){
  }}
 }
 
-async function rpc(name,args={},fail=false){
+async function rpc(name,args={},fail=false,cwd=here){
  const request={id:1,jsonrpc:'2.0',method:name?'tools/call':'tools/list',params:{name,arguments:args}}
- const child=execFileAsync(process.execPath,['mcp.mjs'],{cwd:here,timeout:60000,windowsHide:true})
+ const child=execFileAsync(process.execPath,[join(here,'mcp.mjs')],{cwd,timeout:60000,windowsHide:true})
  child.child.stdin.end(JSON.stringify(request)+'\n')
  const res=JSON.parse((await child).stdout).result
  if(!name)return res.tools.map(t=>t.name)
@@ -58,7 +58,9 @@ describe('MCP 团队工具',{concurrency:false},()=>{
    fakeCli(dir,'claude',`let data=''
 for await(const chunk of process.stdin)data+=chunk
 const x=JSON.parse(data)
-if(x.question){
+if(x.op==='plan')console.log(JSON.stringify({goal:x.goal,constraints:'',coordinator:'',tasks:[{id:'T1',title:'加一行',owner:'',inputs:[],files:['a.txt'],deps:[],acceptance:'有第二行'}]}))
+else if(x.goal)console.log('<roundtable-final>plan</roundtable-final>')
+else if(x.question){
  // The 'second' study is cancelled mid-flight, so it must outlast slow CI machines.
  await new Promise(resolve=>setTimeout(resolve,JSON.stringify(x.question).includes('second')?20000:300))
  console.log('preamble <roundtable-final>'+(x.review?'complete summary':x.answer?'correct [OK]':'hidden draft')+'</roundtable-final>')
@@ -79,7 +81,7 @@ if(x.question){
  })
 
  test('工具发现、离线团队列表与状态错误',async()=>{
-   assert.deepEqual(await rpc(),['roundtable','list_teams','team_status','ask_team','research','run_team','research_control','wait_result'])
+   assert.deepEqual(await rpc(),['goal','wait_result','ask_team','research','team_status','list_teams','research_control','roundtable'])
    assert.equal((await rpc('list_teams')).online,false)
    await rpc('team_status',{room},true)
  })
@@ -120,14 +122,65 @@ if(x.question){
    await b.send({room,op:'read',action:'pause',member:'two'})
    b.set('project/'+room,{path:dir})
    const project=basename(dir)
-   await rpc('run_team',{project,body:'test',budget:1},true)
-   const fresh=await rpc('run_team',{project,body:'second',all:true,budget:32})
+   await rpc('research',{project,body:'test',budget:1},true)
+   const fresh=await rpc('research',{project,body:'second',all:true,budget:32})
    assert.equal(fresh.members.length,2)
    assert.equal((await rpc('wait_result',{room,seconds:0})).round,fresh.round)
    assert.equal((await rpc('wait_result',{room,round})).archived,true)
    await rpc('research_control',{room,round,operation:'cancel'},true)
    await rpc('research_control',{room,round:fresh.round,operation:'cancel'})
    assert.equal((await rpc('wait_result',{room})).status,'cancelled')
+ })
+
+ test('目标直接生成当前项目的计划，等用户批准，未经同意不替换',async()=>{
+   const {projectRoomId}=await import('../src/projects.mjs')
+   const repo=realpathSync(mkdtempSync(join(home.dir,'repo-'))),sub=join(repo,'src')
+   const git=(...args)=>execFileAsync('git',['-c','user.name=t','-c','user.email=t@localhost',...args],{cwd:repo,windowsHide:true})
+   mkdirSync(sub);writeFileSync(join(repo,'a.txt'),'one\n')
+   await git('init','-q');await git('add','.');await git('commit','-qm','init')
+   const room=projectRoomId(repo)
+   // Reading never registers a project.
+   assert.match(await rpc('wait_result',{},true,sub),/先用 goal/)
+   assert.equal(b.get('project/'+room),null)
+   const json=JSON.stringify({name:'Test',version:1,members:['p1','p2'].map(who=>({who,provider:'claude',role:'analyst'}))})
+   await b.send({room,op:'read',action:'team-import',teamMode:'start',json})
+   const given=await rpc('goal',{goal:'给 a.txt 加一行'},false,sub)
+   assert.deepEqual([given.kind,given.room,given.round],['plan',room,'plan-1'])
+   assert.equal(b.get('project/'+room).path,repo)
+   const draft=await rpc('wait_result',{seconds:30},false,sub)
+   assert.equal(draft.status,'needs_approval')
+   assert.deepEqual(draft.plan.tasks.map(t=>[t.id,t.files]),[['T1',['a.txt']]])
+   assert.match(draft.next,/Only the user can approve/)
+   assert.match(await rpc('goal',{goal:'换一个目标',kind:'plan'},true,sub),/v1 正在等用户批准/)
+   assert.equal(b.get('plan/'+room).version,1)
+   assert.deepEqual((await rpc('team_status',{},false,sub)).plan,{round:'plan-1',status:'needs_approval',goal:'给 a.txt 加一行',done:0,total:1})
+   const second=await rpc('goal',{goal:'换一个目标',kind:'plan',replace:true},false,sub)
+   assert.equal(second.round,'plan-2')
+   assert.equal((await rpc('wait_result',{round:'plan-1',seconds:0},false,sub)).plan.goal,'给 a.txt 加一行')
+   await rpc('wait_result',{round:second.round,seconds:30},false,sub)
+   await rpc('goal',{goal:'x',approve:true},true,sub)
+ })
+
+ test('计划结果只给调用方能用的内容',async()=>{
+   const {planBrief}=await import('../src/team/team-tools.mjs')
+   const task={id:'T1',title:'改',files:['a'],inputs:[],deps:[],acceptance:'ok',checks:[{name:'能用',expect:'new',script:'SECRET'}],feedback:'LOG'}
+   const x={version:3,status:'running',spec:{plan:{goal:'g',tasks:[task]}},tasks:[{...task,state:'working',worker:'one'}]}
+   assert.equal(planBrief(x).status,'pending')
+   assert.doesNotMatch(JSON.stringify(planBrief(x)),/SECRET|LOG/)
+   const stuck=planBrief({...x,status:'blocked',tasks:[{...task,state:'blocked',decide:true,question:'再试？'}]})
+   assert.deepEqual([stuck.status,stuck.plan.tasks[0].question],['needs_decision','再试？'])
+   const done=planBrief({...x,status:'done',branch:{name:'roundtable/plan-v3',commit:'c'},messages:[{kind:'消息',to:'全员',from:'one',body:'留意'},{kind:'审查',to:'one',from:'two',body:'通过'}],tasks:[{...task,state:'integrated'}]})
+   assert.deepEqual([done.status,done.plan.branch,done.plan.reminders],['done','roundtable/plan-v3',['one：留意']])
+ })
+
+ test('看板快照截短长消息，按游标读取原文',async()=>{
+   const {act}=await import('../src/core.mjs')
+   act({room:'board',who:'one',op:'say',body:'长'.repeat(1000)})
+   const cut=await rpc('roundtable',{room:'board',who:'two',op:'read'})
+   assert.equal(cut.events[0].body.length,401)
+   act({room:'board',who:'one',op:'say',body:'后'.repeat(1000)})
+   const full=await rpc('roundtable',{room:'board',who:'two',op:'read',after:cut.cursor})
+   assert.equal(full.events[0].body.length,1000)
  })
 })
 
@@ -219,9 +272,10 @@ const calls=[
 function check({code,err,replies}){
  assert.equal(code,0,err)
  const byId=Object.fromEntries(replies.map(r=>[r.id,r]))
- assert.deepEqual(byId[1].result.serverInfo,{name:'roundtable',version:manifest.version})
+ assert.deepEqual(byId[1].result.serverInfo,{name:'roundtable',title:'Roundtable',version:manifest.version})
+ assert.match(byId[1].result.instructions,/Use goal/)
  const names=byId[2].result.tools.map(t=>t.name)
- for(const name of ['roundtable','list_teams','team_status','run_team','wait_result'])assert.ok(names.includes(name),name)
+ for(const name of ['roundtable','list_teams','team_status','goal','wait_result'])assert.ok(names.includes(name),name)
  assert.deepEqual(JSON.parse(byId[3].result.content[0].text),{online:false,teams:[]})
 }
 

@@ -19,6 +19,7 @@
 - 只读、工作区读写、完全访问按房间同步至 CLI。完全访问手动确认，后台重启恢复只读。批准计划即授权写入该计划的隔离副本，不要求也不改变房间权限。任务复核不能继承完整工作区权限。
 - 后台是否应当运行记录在 `service-wanted`：`bus.start()` 置为真，`bus.stop()` 与停止请求置为假。`src/orca/supervise.mjs` 只在应当运行而心跳停止超过 20 秒时重启。停止后台一律走 `bus.stop()`，直接结束进程会被重新拉起。
 - 分工由圆桌决定，用户点名时照办。研究席位、综合人、预算和讨论回应者由 `src/team/staffing.mjs` 的纯函数选择，不为此额外调用模型。讨论按消息记录在 `turn/v1/<房间>`，每条消息的调用总数有上限，成员发言不引发新一轮。发言时附上最近一次计划的状态，已交付而未合入的改动附节选 diff（`src/plan/deliver.mjs` 的 `planContext`），因为成员在工作目录里只能看到旧代码。研究同样附上这份节选。交付未合入时生成的新计划仍从当前代码开始，页面会提示。自动组队（`team-auto`）只运行登录状态和额度查询命令。计划的预计时长和跨房间额度预留在 `src/plan/plans.mjs`。起草计划的单次调用时限为 10 分钟，「可能遗漏的测试」只作提示，不单独触发重写。执行者的隔离副本自动带上任务文件、只读输入和检查脚本静态导入的模块。合并结果与刚通过门禁的文件树相同时，集成阶段不重跑门禁，只补跑尚未在该树上运行的检查。
+- MCP 的 `goal` 与主页面「开始」走同一条路：定位项目、组队、判断、发起研究或起草计划。代理只能提目标和读结果，不能批准计划、决定任务或合并，新增工具时保持这条边界。`wait_result` 对计划只返回 `planBrief` 中调用方能用的字段，不返回脚本和日志。Codex 的工具调用默认 60 秒超时，默认等待时间须低于它。
 - 续研仅继承同一房间中所选轮次的原题及指定阶段的公开稿件，创建新轮次并保留来源。旧附件和未公开稿件不自动传入。历史稿件和本轮材料共享 32、64 或 96 KiB 的 UTF-8 JSON 输入预算，节选不得改写原稿。
 
 ## 用圆桌开发圆桌（使用方式与成本）
@@ -54,7 +55,7 @@
 - v1.2.0 起兼容 Linux 与 Windows。PATH、可执行文件查找、Orca CLI、浏览器、文件对话框和根目录判断都经 `src/platform.mjs`，不要再直接写 `/opt/homebrew`、用 `:` 拼接 PATH、调用 `/usr/bin/open` 或 osascript。子进程一律用 execFile 并设置 `windowsHide`，不要用 shell 或 cmd.exe 传递模型文本。测试中的模拟 CLI 用 `tests/fixtures.mjs` 的 `fakeCli`，Windows 会生成 npm 风格的 `.cmd` 包装。
 - v1.1.0 让市场版自带 MCP 团队工具，并把写死的英文用户名改为 `src/identity.mjs` 中的「用户」。1.1.0 至 1.5.0 会在首次打开 `rooms.db` 时迁移旧署名（`PRAGMA user_version=1`），之后的版本已删除这段迁移，代码中不要写入任何真实姓名。
 - v1.0.1 修复了长报告滚动导致左栏底部露白、离线文字与启动按钮挤在一起的问题。保持报告区独立滚动。隐藏提示条时，报告区和输入区仍应留在各自的网格行。状态文字、启动和刷新按钮应为独立控件，窄窗口允许换行。
-- 侧栏（`src/orca/panel.tsx`）只观测主页面当前房间，不提供操作。讨论、研究、任务、计划、成员和权限都在主页面，成员页在 `src/orca/studio-members.ts`。主页面切换房间时调用 `studio-focus`，侧栏据此跟随。团队模板存在插件共享存储的 `team-templates`，侧栏首次打开时迁移 1.3 之前的面板私有模板。主页面所有界面文字都用 textContent 写入。
+- 侧栏（`src/orca/panel.tsx`）只观测主页面当前房间，不提供操作。讨论、研究、任务、计划、成员和权限都在主页面，成员页在 `src/orca/studio-members.ts`。主页面切换房间时调用 `studio-focus`，侧栏据此跟随。团队模板存在插件共享存储的 `team-templates`，侧栏首次打开时迁移 1.3 之前的面板私有模板。主页面所有界面文字都用 textContent 写入。页面编号固定，导航按 `railOrder` 排列。计划页先放需要用户决定的内容（批准、待决定的任务、交付结果），其余收进「执行细节」。
 - 主页面布局改动后，用可加载 Playwright 的 Node.js 环境和 Chrome 运行 `node tests/studio-layout.cjs`。覆盖 6 种宽度、在线与离线、提示条显示与隐藏，共 24 种组合，并检查编辑审批、任务操作、权限确认、计划流程和成员管理。CI 的 studio 任务在 Ubuntu 上运行同一测试。机器繁忙时用 `TIMEOUT=<毫秒>` 放宽等待。测试使用模拟宿主，实际安装版还需核对版本与页面。
 - 跨平台改动运行 `node tests/verify-runtime.mjs`，并用 Docker 在 Linux 上跑全部脚本，例如 `docker run --rm -u node -v <干净副本>:/src:ro node:22.13.0-bookworm`，每个脚本使用独立的 HOME。Windows 和 Linux 依赖 GitHub Actions 的 `verify` 工作流，结果以 Actions 页面为准。macOS 不在 CI 中，发版前在本机的干净导出副本里分别用当前 Node 和最低版本运行：`node --test`、`npx -y node@22.13.0 --test`。
 - `node --test` 与 `orca plugin test` 会通过 `tests/verify.test.mjs` 并行运行 `tests/` 目录下全部 `verify-*.mjs` 验证脚本（各自使用独立临时 `HOME`），计划执行门禁同样依赖它。

@@ -89,6 +89,13 @@ export function previewBoard(board){
    }))
  }
 }
+// An agent pays for every character of a snapshot. Work in review keeps its evidence.
+export function briefBoard(board){
+ const cut=(text,n)=>text?.length>n?text.slice(0,n).replace(/[\uD800-\uDBFF]$/,'')+'…':text
+ const open=board.tasks.filter(t=>t.state!=='done'),done=board.tasks.filter(t=>t.state==='done').slice(0,5)
+ return {...board,events:board.events.slice(-12).map(e=>({...e,body:cut(e.body,400)})),
+   tasks:[...open.map(t=>t.state==='review'?t:{...t,title:cut(t.title,400),result:cut(t.result,400)}),...done.map(t=>({...t,title:cut(t.title,200),result:cut(t.result,200)}))]}
+}
 export function messagePage({room,key,page},dir=dataDir()){
  if(typeof key!=='string'||!/^([etr])[1-9]\d{0,15}$/.test(key)||!Number.isSafeInteger(page)||page<0||page>100000)throw Error('无效的消息页')
  const [table,column,id]=key[0]==='e'?['events','body','seq']:['tasks',key[0]==='t'?'title':'result','id']
