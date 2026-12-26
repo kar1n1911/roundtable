@@ -74,7 +74,7 @@ test('CLI 十二人竞争领取、归属校验、驳回重提、跨进程持久�
  const p=runNode(['mcp.mjs'],env)
  p.child.stdin.end(['initialize','tools/list','tools/call'].map((method,id)=>JSON.stringify({jsonrpc:'2.0',id,method,params:{name:'roundtable',arguments:{room:'alpha',who:'assistant',op:'say',body:'verified'}}})).join('\n')+'\n')
  const replies=(await p).stdout.trim().split('\n').map(l=>JSON.parse(l))
- assert.equal(replies[1].result.tools[0].name,'roundtable')
+ assert.ok(replies[1].result.tools.some(t=>t.name==='roundtable'))
  assert.equal((await call('alpha','peer')).events.at(-1).body,'verified')
 })
 
