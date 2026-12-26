@@ -609,9 +609,11 @@ function checkStart(c:{expect:string,before?:string}){
 function deliveryView(x:NonNullable<Room['plan']>,goal:string){
  const card=el(content,'section','','box'),branch=x.branch
  const suffix=branch?'已提交到分支 '+branch.name+'（未合并）':''
- const summary=suffix&&x.summary?.endsWith(suffix)?x.summary.slice(0,-suffix.length).trimEnd():x.summary
+ const text=suffix&&x.summary?.endsWith(suffix)?x.summary.slice(0,-suffix.length).trimEnd():x.summary
+ // The goal is already the heading above.
+ const summary=text?.startsWith(goal)?text.slice(goal.length).trim():text
  el(card,'h3','交付结果')
- if(summary&&summary!==goal)el(card,'div',summary,'copy')
+ if(summary)el(card,'div',summary,'copy')
  if(branch){
    el(card,'p','已提交到分支 '+branch.name+' · '+branch.commit.slice(0,10)+'（未合并）','good copy')
    el(card,'p','确认后在项目目录运行 git merge '+branch.name+' 合入。合入前，新计划仍从当前代码开始。','muted copy')
@@ -621,7 +623,8 @@ function deliveryView(x:NonNullable<Room['plan']>,goal:string){
  const notes=(x.messages??[]).filter(m=>m.kind==='消息'&&m.to==='全员')
  if(notes.length){
    el(card,'h3','成员提醒')
-   for(const m of notes.slice(-5))el(card,'div',m.task+' · '+m.from+'　'+m.body,'copy')
+   // Notes between members can be long. 执行细节 keeps the full text.
+   for(const m of notes.slice(-5))el(card,'div',m.task+' · '+m.from+'　'+short(m.body,140),'copy')
  }
 }
 function planView(d:Room,study:boolean){
@@ -658,10 +661,11 @@ function planView(d:Room,study:boolean){
      if(!planForm.jsonEdited)planForm.json=x.raw!
    }
    const form=el(content,'section','','box plan-form')
-   const repo=d.project?.path||s?.repo||''
-   advanced(form,repo)
-   if(!d.online||people<2)el(form,'p',!d.online?'生成和执行计划需要后台在线，请先在右上角启动后台。':'执行与复核需要至少两位已启用的成员，请先在成员设置中启用。','warn')
-   if(planForm.editing||x?.status==='blocked'){
+   const repo=d.project?.path||s?.repo||'',editing=planForm.editing||x?.status==='blocked'
+   if(!editing)el(form,'p','还没有计划。在「目标」页写下要修改什么，圆桌会起草计划，等你批准后再执行。')
+   // An empty room forms its team from the first goal, so only a team that is too small needs fixing.
+   if(!d.online||people<2&&(editing||!!d.peers?.length))el(form,'p',!d.online?'生成和执行计划需要后台在线，请先在右上角启动后台。':'执行与复核需要至少两位已启用的成员，请先在「成员」页启用。','warn')
+   if(editing){
      const goal=el(form,'textarea','') as HTMLTextAreaElement
      goal.id='plan-goal';goal.rows=3;goal.maxLength=4000;goal.value=planForm.goal
      goal.placeholder='计划目标。留空则使用最近一轮研究的题目，草案会参考已完成研究的综合报告。'
@@ -669,7 +673,8 @@ function planView(d:Room,study:boolean){
      const actions=box(form,'row wrap')
      btn(actions,'生成草案',()=>savePlan(d,'plan-generate'),'primary').disabled=!d.online||people<2||!repo
      if(planForm.editing&&s)btn(actions,'取消修订',()=>{planForm.editing=false;rerender()},'line')
-   }else btn(form,'输入目标',()=>{navigate(0);area.focus()},'primary')
+   }else btn(form,'输入目标',()=>{navigate(0);area.focus()},'primary').style.margin='10px 0'
+   advanced(form,repo)
    const paste=el(form,'details') as HTMLDetailsElement
    paste.open=!!planForm.json||prefill
    el(paste,'summary','粘贴或修订计划 JSON')
@@ -696,7 +701,13 @@ function planView(d:Room,study:boolean){
  if(!s||planForm.editing&&!busy){repairLog();return}
  const plan=el(content,'section')
  el(plan,'h3',s.plan.goal,'copy')
- if(s.plan.constraints)el(plan,'p','约束 · '+s.plan.constraints,'muted copy')
+ // Long constraints must not push the decision off the first screen.
+ const limits=s.plan.constraints||''
+ if(limits.length>160){
+   const all=el(plan,'details');all.dataset.key='constraints'
+   el(all,'summary','约束 · '+short(limits.replace(/\s+/g,' '),100),'muted')
+   el(all,'div',limits,'muted copy')
+ }else if(limits)el(plan,'p','约束 · '+limits,'muted copy')
  // What the user decides on comes before how the work is arranged.
  if(x?.status==='done')deliveryView(x,s.plan.goal)
  if(x?.status==='draft'){
@@ -806,7 +817,11 @@ const kit={el,box,btn,confirm:confirmAction,rerender:()=>rerender(),note,command
 function tasksView(d:Room,blocked:boolean){
  if(!d.tasks.length)el(content,'p','没有任务。可在下方发布，也可从讨论开始。','muted')
  for(const t of d.tasks){
-   const r=box(content,'divider')
+   const done=t.state==='done',r=done?el(content,'details','','divider'):box(content,'divider')
+   if(done){
+     r.dataset.key='board:'+t.id
+     el(r,'summary','#'+t.id+' 完成 · '+short(t.title.replace(/\s+/g,' '),80),'muted')
+   }
    el(r,'small','#'+t.id+'  ·  '+(states[t.state]||t.state)+'  ·  '+(t.owner||'待分配'))
    const title=el(r,'h3',t.title,'copy')
    if(t.titleDetail)fullText(r,title,t.titleDetail)
@@ -1128,7 +1143,9 @@ function paint(){
    for(const e of d.events){
      const mine=e.who===USER,row=box(content,'divider talk'+(mine?' mine':'')),h=box(row,'row spread')
      const kind=e.op==='say'?'':phases[e.op]||({task:'任务',question:'题目',close:'关闭'} as Record<string,string>)[e.op]||taskOps[e.op]||e.op
-     el(h,'strong',e.who+(kind?'  ·  '+kind:''))
+     // Published drafts start with their anonymous label, which would hide a Markdown heading.
+     const label=phases[e.op]?/^([A-Z]) · /.exec(e.body)?.[1]:''
+     el(h,'strong',e.who+(kind?'  ·  '+kind:'')+(label?' '+label:''))
      el(h,'small',localTime(e.at))
      const body=el(row,'div','','copy')
      const show=(text:string)=>{
@@ -1136,7 +1153,7 @@ function paint(){
        if(mine)body.textContent=text
        else{body.className='';reportBody(body,text)}
      }
-     show(e.body)
+     show(label?e.body.slice(4):e.body)
      if(e.detail)fullText(row,body,e.detail,show)
    }
    if(!blocked)for(const p of members)if(p.state==='工作中')el(content,'p',p.who+' 正在回复…','muted')
