@@ -186,8 +186,8 @@ function seatView(content:HTMLElement,d:Room,peer:Peer,active:boolean){
  const head=kit.box(card,'row spread wrap')
  kit.el(head,'strong',who)
  kit.el(head,'span',roleNames[peer.role as keyof typeof roleNames]||peer.role,enabled?'good':'muted')
- kit.el(card,'div',peer.runtime+(peer.port?' :'+peer.port:'')+' · '+(peer.model||(peer.runtime==='orca-chat'?'会话指定':'默认模型')))
- if(peer.runtime!=='orca-chat')kit.el(card,'small','思考 · '+effortLabel(peer.effort)+(peer.lastEffort?' · 最近讨论 '+effortLabel(peer.lastEffort):''))
+ kit.el(card,'div',[peer.runtime+(peer.port?' :'+peer.port:''),peer.model||(peer.runtime==='orca-chat'?'会话指定':'默认模型'),
+   peer.runtime==='orca-chat'?'':'思考 '+effortLabel(peer.effort)+(peer.lastEffort?'，最近讨论 '+effortLabel(peer.lastEffort):'')].filter(Boolean).join(' · '))
  kit.el(card,'div',label(peer)+' · 本轮剩余 '+peer.credit+' 次','muted')
  const actions=kit.box(card,'row wrap')
  if(!active){
@@ -358,7 +358,8 @@ function teamView(content:HTMLElement,d:Room){
 
 export function membersView(content:HTMLElement,d:Room,active:boolean){
  d={...d,peers:d.peers?.map(p=>normalize({...p}))}
- serviceView(content,d)
+ // Offline is the first thing to fix. Online, stopping everything belongs at the end.
+ if(!d.online||d.legacyService||d.oldReplyLimit)serviceView(content,d)
  if(active)kit.el(content,'p','研究或计划进行中，成员配置暂不可改，结束后再调整。','muted')
  const peers=d.peers??[]
  const list=kit.el(content,'section')
@@ -367,4 +368,5 @@ export function membersView(content:HTMLElement,d:Room,active:boolean){
  if(!active&&!peers.length)kit.btn(list,'自动组队',()=>{kit.note('正在检测本机可用的模型…');return kit.command('team-auto')},'primary').disabled=!!d.legacyService
  for(const peer of peers)seatView(list,d,peer,active)
  if(!active){addView(content,d);teamView(content,d)}
+ if(d.online&&!d.legacyService&&!d.oldReplyLimit)serviceView(content,d)
 }

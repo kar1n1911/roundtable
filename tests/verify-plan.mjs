@@ -12,7 +12,7 @@ import {planner} from '../src/plan/plans.mjs'
 import {normalize,partialDelivery} from '../src/plan/build.mjs'
 import {act} from '../src/core.mjs'
 import {USER} from '../src/identity.mjs'
-import {deliverBranch,planContext,unmerged} from '../src/plan/deliver.mjs'
+import {deliverBranch,deliveryState,planContext,unmerged} from '../src/plan/deliver.mjs'
 import {detect} from '../src/plan/gates.mjs'
 import {createPlan,tick as schedule} from '../src/plan/scheduler.mjs'
 
@@ -1275,6 +1275,22 @@ describe('branch delivery',()=>{
   await git(merged,'merge','-q','--ff-only','FETCH_HEAD')
   const after=await planContext({...run,spec:{...spec,repo:merged}})
   assert.match(after.note,/已合入/)
+  // The page reads the same state, also when the user edited the delivery while merging it.
+  const waiting=await deliveryState(run)
+  assert.equal(waiting.state,'open')
+  assert.deepEqual(waiting.files,['T1','T2'].map(path=>({path,added:1,removed:0})))
+  const amended=join(root,'amended')
+  await git(repo,'clone','-q',repo,amended)
+  await git(amended,'fetch','-q','origin',name)
+  await git(amended,'cherry-pick','FETCH_HEAD')
+  writeFileSync(join(amended,'T1'),'edited while merging')
+  await git(amended,'commit','-qa','--amend','--no-edit')
+  assert.equal((await deliveryState({...run,spec:{...spec,repo:amended}})).state,'merged')
+  const dropped=join(root,'dropped')
+  await git(repo,'clone','-q',repo,dropped)
+  await git(dropped,'fetch','-q','origin',name)
+  assert.equal((await deliveryState({...run,spec:{...spec,repo:dropped}})).state,'deleted')
+  assert.equal(await deliveryState({...run,status:'draft'}),undefined)
   assert.equal(after.diff,undefined)
   assert.deepEqual(await planContext({...run,status:'blocked',error:'等待决定'}),{version:3,state:'受阻',goal:spec.plan.goal,error:'等待决定'})
   assert.equal(await planContext({version:1,status:'planning'}),undefined)
@@ -1347,10 +1363,10 @@ describe('plan generation',()=>{
    calls.push({member,rules,data})
    return {goal,...reply(data)}
   }})
-  async function generate(fn,count,status='draft'){
+  async function generate(fn,count,status='draft',input={goal}){
    calls.length=0
    reply=fn
-   await p.control({room,goal,action:'plan-generate',version:p.get(room)?.version??0},people)
+   await p.control({room,...input,action:'plan-generate',version:p.get(room)?.version??0},people)
    const result=await settled(p,room,90000)
    assert.equal(result.status,status,result.error)
    assert.equal(calls.length,count)
@@ -1400,6 +1416,23 @@ describe('plan generation',()=>{
   assert.match(calls[0].rules,/checks/)
   assert.ok(calls[1].data.errors.some(e=>e.code==='invalid-check'&&e.task==='A'))
   assert.equal(plan.spec.plan.tasks[0].checks[0].script,'process.exit(1)')
+ })
+ test('change a draft in words, keeping the goal and what the user did not mention',async t=>{
+  const {generate,calls}=await setup(t)
+  await assert.rejects(generate(()=>({}),1,'draft',{change:'smaller'}),/没有可以修改的计划/)
+  const first=await generate(()=>({tasks:[task('A','new.mjs'),task('B','other.mjs')]}),1)
+  const next=await generate(({current})=>({goal:'reworded',tasks:current.tasks.slice(0,1)}),1,'draft',{goal:'',change:' drop B '})
+  const {data,rules}=calls[0]
+  assert.equal(data.goal,goal)
+  assert.equal(data.change,'drop B')
+  assert.deepEqual(data.current,first.spec.plan)
+  assert.match(rules,/没有提到的任务/)
+  assert.deepEqual(next.spec.plan.tasks.map(t=>t.id),['A'])
+  assert.equal(next.goal,goal)
+  // A draft that failed its checks is changed the same way.
+  const blocked=await generate(()=>({tasks:[task('C','cycle.mjs',{deps:['C']})]}),3,'blocked')
+  await generate(()=>({tasks:[task('C','cycle.mjs')]}),1,'draft',{change:'no cycle'})
+  assert.equal(calls[0].data.current,blocked.raw)
  })
  test('block persistent cycles after three attempts',async t=>{
   const {generate,calls}=await setup(t)

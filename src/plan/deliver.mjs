@@ -22,6 +22,35 @@ function gitIn(repo){
  }
 }
 
+// A squash merge leaves no ancestry, and a delivery amended while merging no longer matches as a patch.
+// Amending, cherry-picking and rebasing all keep the author time, so that is compared last.
+async function branchState(git,{name,commit},base,files){
+ const ok=(...args)=>git(...args).then(()=>true,()=>false)
+ if(await ok('diff','--quiet',commit,'HEAD','--',...files.map(f=>':(top,literal)'+f))||await ok('merge-base','--is-ancestor',commit,'HEAD'))return 'merged'
+ const at=await git('show','-s','--format=%at',commit)
+ if((await git('log','--format=%at',base+'..HEAD')).split('\n').includes(at))return 'merged'
+ return await ok('show-ref','--verify','--quiet','refs/heads/'+name)?'open':'deleted'
+}
+// What the page shows about a delivery: whether it is in the current code, and what it changes.
+const seen=new Map()
+export async function deliveryState(run,ttl=10000){
+ const {branch,status,spec}=run??{}
+ if(status!=='done'||!branch?.commit)return
+ const id=spec.repo+'\0'+branch.commit,old=seen.get(id)
+ if(old&&(old.state==='merged'||Date.now()-old.at<ttl))return old
+ try{
+   const git=gitIn(spec.repo)
+   const files=old?.files??(await git('diff','--numstat','--no-renames','-z',spec.base,branch.commit)).split('\0').filter(Boolean).map(line=>{
+     const [added,removed,...path]=line.split('\t')
+     return {path:path.join('\t'),added:Number(added)||0,removed:Number(removed)||0}
+   })
+   const found={files,state:await branchState(git,branch,spec.base,files.map(f=>f.path)),at:Date.now()}
+   if(seen.size>50)seen.clear()
+   seen.set(id,found)
+   return found
+ }catch{}
+}
+
 const planStates={draft:'待批准',running:'执行中',blocked:'受阻',cancelled:'已停止',done:'已交付'}
 // What a member needs to discuss the room's latest plan. Delivered work sits on its own branch, so a
 // member reading the working directory would otherwise see only the old code.
@@ -36,10 +65,9 @@ export async function planContext(run,limit=12000){
  try{
    const git=gitIn(run.spec.repo),base=run.spec.base
    const files=(await git('diff','--name-only','-z',base,commit)).split('\0').filter(Boolean)
-   // Also true after a squash merge, which leaves no ancestry.
-   const same=await git('diff','--quiet',commit,'HEAD','--',...files.map(f=>':(top,literal)'+f)).then(()=>true,()=>false)
-   if(same||await git('merge-base','--is-ancestor',commit,'HEAD').then(()=>true,()=>false))return {...about,branch:name,files,note:'改动已合入当前代码。'}
-   if(!await git('show-ref','--verify','--quiet','refs/heads/'+name).then(()=>true,()=>false))return {...about,note:'交付分支 '+name+' 已删除，改动没有合入。'}
+   const state=await branchState(git,run.branch,base,files)
+   if(state==='merged')return {...about,branch:name,files,note:'改动已合入当前代码。'}
+   if(state==='deleted')return {...about,note:'交付分支 '+name+' 已删除，改动没有合入。'}
    const diff=Array.from(await git('diff','--no-color','--no-ext-diff','--no-textconv',base,commit))
    return {...about,branch:name,files,note:'改动只在分支 '+name+' 上，尚未合入工作目录。工作目录里仍是旧代码，讨论这次交付时以 diff 为准。',
      diff:diff.length>limit?diff.slice(0,limit).join('')+'\n…[其余改动已省略]':diff.join('')}

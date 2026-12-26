@@ -86,7 +86,7 @@ const changedFiles=(repo,from,to,resolveCommand)=>new Promise((ok,fail)=>{
 const gateFiles=/(^|\/)(?:package\.json|pytest\.ini|pyproject\.toml|\.orca\/gates\.json)$/i
 const strengths={design:'架构',implement:'实现',docs:'文档',review:'复核'}
 const isTest=file=>/(^|\/)(tests?\/|__tests__\/|verify-|test_)|[._](test|spec)\./i.test(file)
-const planRules='仓库 files 清单可能截断。按一条门禁能验证的范围拆分，单模块单验收只出 1 项，最多 6 项。无门禁时写明可操作的验收步骤。能用代码判断的验收标准写成该任务的 checks，每项最多 4 条，无法用代码判断的留在 acceptance 并在 reason 中说明。check 的 name 用一句话向用户说明做到什么算完成。script 是 Node ESM 脚本（4000 字以内），存放在仓库的 .roundtable-checks/ 下并以仓库根目录为工作目录运行，引用仓库模块写 ../src/x.mjs，不满足时抛错或以非零退出，只检查行为和约定的接口，不检查写法，不访问网络。非 Node 项目用 child_process.spawnSync 调用。expect 为 new 时改动前必须失败、改动后必须通过，为 keep 时前后都必须通过（用于重构和防止回退）。脚本用到的接口名须写入 acceptance。把只读文件逐个列入 inputs，共享读写必须串行。不要分配执行人，owner 和 coordinator 留空，由调度器分配。roster 列出各成员的长处和剩余额度百分比，仅用于判断任务大小，额度紧张时减少任务数。收到 errors 时根据 previous 重写完整草案。possibly-missing 仅提示可能漏列的测试，需要改动时列入 files，否则保持原样。返回 {"goal":"目标","constraints":"约束","reason":"","tasks":[{"id":"T1","title":"描述","acceptance":"验收标准","deps":[],"inputs":[],"files":["可写的具体文件路径"],"checks":[{"name":"说明","expect":"new","script":"脚本"}]}]}。'
+const planRules='仓库 files 清单可能截断。按一条门禁能验证的范围拆分，单模块单验收只出 1 项，最多 6 项。无门禁时写明可操作的验收步骤。能用代码判断的验收标准写成该任务的 checks，每项最多 4 条，无法用代码判断的留在 acceptance 并在 reason 中说明。check 的 name 用一句话向用户说明做到什么算完成。script 是 Node ESM 脚本（4000 字以内），存放在仓库的 .roundtable-checks/ 下并以仓库根目录为工作目录运行，引用仓库模块写 ../src/x.mjs，不满足时抛错或以非零退出，只检查行为和约定的接口，不检查写法，不访问网络。非 Node 项目用 child_process.spawnSync 调用。expect 为 new 时改动前必须失败、改动后必须通过，为 keep 时前后都必须通过（用于重构和防止回退）。脚本用到的接口名须写入 acceptance。把只读文件逐个列入 inputs，共享读写必须串行。不要分配执行人，owner 和 coordinator 留空，由调度器分配。roster 列出各成员的长处和剩余额度百分比，仅用于判断任务大小，额度紧张时减少任务数。收到 change 时，current 是用户正在看的草案，change 是用户要求的修改：按 change 改写，没有提到的任务、验收标准和 checks 保持原样，返回完整计划。收到 errors 时根据 previous 重写完整草案。possibly-missing 仅提示可能漏列的测试，需要改动时列入 files，否则保持原样。返回 {"goal":"目标","constraints":"约束","reason":"","tasks":[{"id":"T1","title":"描述","acceptance":"验收标准","deps":[],"inputs":[],"files":["可写的具体文件路径"],"checks":[{"name":"说明","expect":"new","script":"脚本"}]}]}。'
 export function planner(storage,options={}){
  const jobs=new Map(),ask=options.ask??dispatch
  const readUsage=options.readUsage??usageReader()
@@ -311,13 +311,21 @@ export function planner(storage,options={}){
      finish(plan)
    }else{
      const summary=study?.phase==='done'?Object.values(study.public?.summary??{})[0]??'':''
-     const goal=input.goal?.trim()||study?.question
+     const change=input.change?.trim()
+     if(change&&!old?.spec&&!old?.raw)throw Error('没有可以修改的计划，请先提出目标')
+     if(change?.length>4000)throw Error('修改要求需在 4000 字以内')
+     const goal=change?old.goal||old.spec?.plan.goal||study?.question:input.goal?.trim()||study?.question
      if(!goal)throw Error('请填写目标或先完成独立研究')
+     x.goal=goal
+     let current=change&&(old.spec?.plan??old.raw)
+     // Scripts are the bulk of a plan. Their names still say what each check promises.
+     if(current?.tasks&&Buffer.byteLength(JSON.stringify(current))>48000)current={...current,tasks:current.tasks.map(t=>({...t,checks:t.checks?.map(({name,expect})=>({name,expect}))}))}
      launch(x,async signal=>{
        const {order,roster}=await draftOrder(people)
        signal.throwIfAborted()
        let lead=order.shift()
        const context={op:'plan',goal,summary:clipBytes(String(summary),16000),files,command,
+         ...(change?{current,change}:{}),
          ...(pending?{delivered:{goal:pending.goal,branch:pending.branch,files:pending.files,note:'这些改动尚未合入，本计划的代码里没有，不要假定它们存在。'}}:{}),
          gates:gates.map(({env,...gate})=>gate),roster,people:people.map(p=>p.who)}
        const repairs=[],reported=new Set(),cache=new Map()
