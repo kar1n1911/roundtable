@@ -73,7 +73,7 @@ export function planBrief(x){
      ...(t.state==='integrated'?{}:{files:t.files,acceptance:t.acceptance,checks:t.checks?.map(c=>c.name)}),
      question:t.decide===true?t.question:undefined,error:t.state==='blocked'?t.error:undefined})),
    ...(status==='done'?{summary:x.summary,branch:branch?.name,commit:branch?.commit,branchError:x.branchError,patch:branch?undefined:x.patch,notes:x.gateNotes,
-     reminders:x.messages?.filter(m=>m.kind==='消息'&&m.to==='全员').slice(-5).map(m=>m.from+'：'+m.body)}:{}),
+     reminders:x.messages?.filter(m=>m.kind==='消息'&&m.to==='全员').slice(-5).map(m=>m.from+'：'+(m.body.length>300?m.body.slice(0,300)+'…':m.body))}:{}),
    ...(status!=='done'&&x.partial?{partialPatch:x.partial}:{})},
    next:{needs_approval:'Show the goal, tasks and forecast to the user. Only the user can approve, on the plan page in Orca. Wait again after they approve.',
      needs_decision:'The user retries or drops the task on the plan page in Orca.',
