@@ -1,0 +1,25 @@
+[package]
+name = "rt-providers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono.workspace = true
+parking_lot.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+uuid.workspace = true
+rt-protocol.workspace = true
+rt-infra.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

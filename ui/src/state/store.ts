@@ -1,0 +1,162 @@
+/** The single observable source of UI state. Components read it; the controller writes server data. */
+import type {
+  ContinuationSource,
+  ProviderInfo,
+  RoomListEntry,
+  RoomSnapshot,
+  StudyHistoryItem,
+  StudyMaterial,
+  WorkflowTemplate,
+} from '../protocol/types'
+import { DEFAULT_STYLE, type StyleId } from './theme'
+
+export type StudioTab = 'research' | 'plan' | 'discussion' | 'tasks' | 'history' | 'members'
+
+export interface Notice {
+  text: string
+  tone: 'info' | 'error'
+}
+
+/** A plan draft in progress. It takes minutes, so it never blocks other commands. */
+export interface DraftProgress {
+  /** Plan version before drafting; a higher one means the draft has arrived. */
+  previousVersion: number
+  /** The host gave up waiting for the answer while the engine kept working. */
+  answerLost: boolean
+}
+
+export interface ConfirmRequest {
+  message: string
+  confirmLabel?: string
+  tone?: 'normal' | 'danger'
+  onConfirm: () => unknown
+}
+
+export interface StudioState {
+  /** Empty until the first room has been chosen. */
+  room: string
+  rooms: RoomListEntry[]
+  /** What is going on in the rooms that are not open, as a short label. */
+  roomStatuses: ReadonlyMap<string, string>
+  activeTab: StudioTab
+  /** Null while the room is loading. */
+  snapshot: RoomSnapshot | null
+  history: StudyHistoryItem[]
+  workflows: WorkflowTemplate[]
+  providers: ProviderInfo[]
+  materials: StudyMaterial[]
+  continuation: ContinuationSource | null
+  notice: Notice | null
+  /** The question the user has to answer before a risky action runs. */
+  confirmation: ConfirmRequest | null
+  style: StyleId
+  forms: Readonly<Record<string, unknown>>
+  /** Rooms with a short command on its way; a second one in the same room must wait. */
+  submitting: ReadonlySet<string>
+  /** Drafts in progress, by room. */
+  drafting: ReadonlyMap<string, DraftProgress>
+}
+
+type StoreListener = (state: Readonly<StudioState>) => void
+
+function formKey(room: string, key: string): string {
+  return `${room}:${key}`
+}
+
+const INITIAL_STATE: StudioState = {
+  room: '',
+  rooms: [],
+  roomStatuses: new Map(),
+  activeTab: 'research',
+  snapshot: null,
+  history: [],
+  workflows: [],
+  providers: [],
+  materials: [],
+  continuation: null,
+  notice: null,
+  confirmation: null,
+  style: DEFAULT_STYLE,
+  forms: {},
+  submitting: new Set(),
+  drafting: new Map(),
+}
+
+export class StudioStore {
+  private current: StudioState = INITIAL_STATE
+  private readonly listeners = new Set<StoreListener>()
+
+  get state(): Readonly<StudioState> {
+    return this.current
+  }
+
+  update(changes: Partial<StudioState>): void {
+    const keys = Object.keys(changes) as (keyof StudioState)[]
+    if (keys.every((key) => Object.is(this.current[key], changes[key]))) return
+    this.current = { ...this.current, ...changes }
+    for (const listener of this.listeners) listener(this.current)
+  }
+
+  /** An arrow function, so React can call it without its object. */
+  readonly subscribe = (listener: StoreListener): (() => void) => {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  /** Switches rooms and drops everything that belonged to the previous one, forms excepted. */
+  enterRoom(room: string): void {
+    this.update({
+      room,
+      snapshot: null,
+      history: [],
+      workflows: [],
+      materials: [],
+      continuation: null,
+      notice: null,
+      confirmation: null,
+    })
+  }
+
+  setSubmitting(room: string, active: boolean): void {
+    const submitting = new Set(this.current.submitting)
+    if (active) submitting.add(room)
+    else submitting.delete(room)
+    this.update({ submitting })
+  }
+
+  /** Null removes the entry. */
+  setDrafting(room: string, progress: DraftProgress | null): void {
+    const drafting = new Map(this.current.drafting)
+    if (progress) drafting.set(room, progress)
+    else drafting.delete(room)
+    this.update({ drafting })
+  }
+
+  /** Keeps the old object when nothing changed, so polling does not repaint the page. */
+  acceptSnapshot(snapshot: RoomSnapshot): void {
+    if (JSON.stringify(snapshot) === JSON.stringify(this.current.snapshot)) return
+    this.update({ snapshot })
+  }
+
+  setRoomStatus(room: string, status: string): void {
+    if ((this.current.roomStatuses.get(room) ?? '') === status) return
+    this.update({ roomStatuses: new Map(this.current.roomStatuses).set(room, status) })
+  }
+
+  /** Unsent text and settings survive tab and room switches because they are kept per room. */
+  form(room: string, key: string): unknown {
+    return this.current.forms[formKey(room, key)]
+  }
+
+  setForm(room: string, key: string, value: unknown): void {
+    this.update({ forms: { ...this.current.forms, [formKey(room, key)]: value } })
+  }
+
+  /** Clears sent text unless the user has typed something new since. */
+  clearSentText(room: string, key: string, sentText: string): void {
+    const current = this.form(room, key)
+    if (typeof current === 'string' && current.trim() === sentText.trim()) {
+      this.setForm(room, key, undefined)
+    }
+  }
+}

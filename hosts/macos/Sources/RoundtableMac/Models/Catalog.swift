@@ -1,0 +1,58 @@
+import Foundation
+
+/// Wire types about providers, delivered changes and external tools.
+
+struct ProviderInfo: Decodable, Hashable, Identifiable, Sendable {
+    var id: String
+    var label: String
+    var isNativeCli: Bool
+    var defaultRole: String
+    var defaultEffort: EffortMode
+    var company: String
+
+    private enum CodingKeys: String, CodingKey {
+        case id, label, isNativeCli, defaultRole, defaultEffort, company
+    }
+
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        label = try values.decode(String.self, forKey: .label)
+        isNativeCli = try values.decode(Bool.self, forKey: .isNativeCli)
+        defaultRole = try values.decode(String.self, forKey: .defaultRole)
+        defaultEffort = try values.decode(EffortMode.self, forKey: .defaultEffort)
+        // `CompanyId::Other` arrives as `{"Other": "..."}`, the known companies as plain names.
+        let value = try values.decode(JSONValue.self, forKey: .company)
+        let name = value.text ?? value["Other"]?.text ?? ""
+        company = name == "OpenAi" ? "OpenAI" : name
+    }
+}
+
+struct ModelCatalog: Decodable, Hashable, Sendable {
+    var ids: [String]
+    /// Where the list came from, or why it could not be read.
+    var source: String
+    /// Effort tiers per model ID, when the provider reports them.
+    var efforts: [String: [String]]?
+}
+
+struct PlanDiff: Decodable, Hashable, Sendable {
+    struct File: Decodable, Hashable, Sendable {
+        var path: String
+        var added: Int
+        var removed: Int
+    }
+
+    var branch: String
+    /// Unified Git patch.
+    var patch: String
+    var files: [File]
+}
+
+/// An external tool that can load Roundtable's MCP server.
+struct McpTarget: Decodable, Hashable, Identifiable, Sendable {
+    var id: String
+    var label: String
+    var configPath: String
+    var installed: Bool
+}

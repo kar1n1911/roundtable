@@ -1,0 +1,122 @@
+/*
+ * Design tokens of the four styles. The attribute works on any element, not only the root,
+ * so the style picker previews each style with its real tokens.
+ */
+:root,
+[data-style] {
+  --rt-font-sans:
+    'Geist', 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei UI',
+    sans-serif;
+  --rt-font-mono: 'Geist Mono', 'JetBrains Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace;
+  --rt-text-size: 14px;
+  --rt-heading-weight: 600;
+  --rt-bezel: 0px;
+}
+
+:root,
+[data-style='paper'] {
+  color-scheme: light;
+  --rt-canvas: #fbfbfa;
+  --rt-rail: #f2f4f3;
+  --rt-surface: #ffffff;
+  --rt-raised: #f2f4f3;
+  --rt-line: #dce1df;
+  --rt-ink: #1b2422;
+  --rt-muted: #5a6864;
+  --rt-accent: #106b59;
+  --rt-accent-tint: #dcefe8;
+  --rt-cta: #106b59;
+  --rt-cta-ink: #ffffff;
+  --rt-good: #106b59;
+  --rt-good-tint: #dcefe8;
+  --rt-warn: #ac4c27;
+  --rt-warn-tint: #f8e9e1;
+  --rt-danger: #a02c2c;
+  --rt-danger-tint: #f8e4e2;
+  --rt-info: #2b5f83;
+  --rt-info-tint: #e2edf4;
+  --rt-font-heading: 'Newsreader', 'Instrument Serif', 'Songti SC', Georgia, serif;
+  --rt-radius-control: 7px;
+  --rt-radius-card: 10px;
+}
+
+[data-style='minimal'] {
+  color-scheme: light;
+  --rt-canvas: #f7f6f3;
+  --rt-rail: #f7f6f3;
+  --rt-surface: #ffffff;
+  --rt-raised: #f1f0ec;
+  --rt-line: #eaeaea;
+  --rt-ink: #111111;
+  --rt-muted: #66645f;
+  --rt-accent: #111111;
+  --rt-accent-tint: #ebe9e4;
+  --rt-cta: #111111;
+  --rt-cta-ink: #ffffff;
+  --rt-good: #346538;
+  --rt-good-tint: #edf3ec;
+  --rt-warn: #956400;
+  --rt-warn-tint: #fbf3db;
+  --rt-danger: #9f2f2d;
+  --rt-danger-tint: #fdebec;
+  --rt-info: #1f6c9f;
+  --rt-info-tint: #e1f3fe;
+  --rt-font-heading: 'Newsreader', 'Instrument Serif', 'Songti SC', Georgia, serif;
+  --rt-radius-control: 6px;
+  --rt-radius-card: 8px;
+}
+
+[data-style='obsidian'] {
+  color-scheme: dark;
+  --rt-canvas: #0c0e11;
+  --rt-rail: #111418;
+  --rt-surface: #161a20;
+  --rt-raised: #1d222a;
+  --rt-line: rgba(255, 255, 255, 0.07);
+  --rt-ink: #e4e8ed;
+  --rt-muted: #8f99a6;
+  --rt-accent: #5eead4;
+  --rt-accent-tint: rgba(94, 234, 212, 0.12);
+  --rt-cta: #5eead4;
+  --rt-cta-ink: #06231e;
+  --rt-good: #5eead4;
+  --rt-good-tint: rgba(94, 234, 212, 0.12);
+  --rt-warn: #f5b861;
+  --rt-warn-tint: rgba(245, 184, 97, 0.12);
+  --rt-danger: #f58a8a;
+  --rt-danger-tint: rgba(245, 138, 138, 0.12);
+  --rt-info: #8ab8f0;
+  --rt-info-tint: rgba(138, 184, 240, 0.12);
+  --rt-font-heading: var(--rt-font-sans);
+  --rt-text-size: 13px;
+  --rt-radius-control: 5px;
+  --rt-radius-card: 6px;
+}
+
+[data-style='glass'] {
+  color-scheme: dark;
+  --rt-canvas: #060709;
+  --rt-rail: #090b0e;
+  --rt-surface: #0e1116;
+  --rt-raised: #171b22;
+  --rt-line: rgba(255, 255, 255, 0.08);
+  --rt-ink: #eceff3;
+  --rt-muted: #949dab;
+  --rt-accent: #a9c7e8;
+  --rt-accent-tint: rgba(169, 199, 232, 0.12);
+  --rt-cta: #eceff3;
+  --rt-cta-ink: #0b0d10;
+  --rt-good: #8fd6b4;
+  --rt-good-tint: rgba(143, 214, 180, 0.12);
+  --rt-warn: #eebd7c;
+  --rt-warn-tint: rgba(238, 189, 124, 0.12);
+  --rt-danger: #f09a9a;
+  --rt-danger-tint: rgba(240, 154, 154, 0.12);
+  --rt-info: #a9c7e8;
+  --rt-info-tint: rgba(169, 199, 232, 0.12);
+  --rt-font-heading: var(--rt-font-sans);
+  --rt-heading-weight: 550;
+  --rt-radius-control: 999px;
+  --rt-radius-card: 12px;
+  --rt-bezel: 4px;
+}

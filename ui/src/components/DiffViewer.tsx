@@ -1,0 +1,137 @@
+/** Read-only viewer for a delivered plan's Git patch. */
+import { useMemo, useState } from 'react'
+import { useMediaQuery, useRoomForm, useStudio } from '../app/studio'
+import type { ExternalEditorId } from '../bridge/types'
+import type { PlanDiffFile, PlanDiffView } from '../protocol/types'
+import { type DiffFile, parseUnifiedDiff } from './diff-parser'
+import { SplitDiff, UnifiedDiff } from './DiffTables'
+import { Segmented } from './fields'
+import { Icon } from './icons'
+import { Button, Card, Hint, Row } from './ui'
+
+/** Longer files start collapsed, and very long ones are cut to keep the page responsive. */
+const AUTO_OPEN_LINES = 200
+const MAX_RENDERED_LINES = 2000
+
+type DiffLayout = 'split' | 'unified'
+const LAYOUTS: { value: DiffLayout; label: string }[] = [
+  { value: 'split', label: '并排' },
+  { value: 'unified', label: '合并' },
+]
+const EDITORS: { id: ExternalEditorId; label: string }[] = [
+  { id: 'cursor', label: 'Cursor' },
+  { id: 'vscode', label: 'VS Code' },
+  { id: 'orca', label: 'Orca' },
+]
+
+function LineCounts({ file }: { file: Pick<PlanDiffFile, 'added' | 'removed'> }) {
+  return (
+    <span className="shrink-0 font-mono text-xs tabular-nums">
+      <span className="text-good">+{file.added}</span>{' '}
+      <span className="text-danger">−{file.removed}</span>
+    </span>
+  )
+}
+
+/** Only the desktop app can start another program. */
+function EditorButtons({ projectPath, filePath }: { projectPath: string | null; filePath: string }) {
+  const { bridge } = useStudio()
+  if (!bridge.capabilities.canOpenExternalEditor || !projectPath) return null
+  return (
+    <Row className="diff-editors px-3 py-1.5 text-xs text-muted">
+      <Icon name="external" size={13} />
+      {EDITORS.map(({ id, label }) => (
+        <Button
+          key={id}
+          variant="ghost"
+          onPress={() => bridge.openInEditor({ editor: id, projectPath, filePath })}
+        >
+          {label}
+        </Button>
+      ))}
+    </Row>
+  )
+}
+
+function fileElementId(path: string): string {
+  return `diff:${path}`
+}
+
+interface FileDiffProps {
+  file: DiffFile
+  layout: DiffLayout
+  projectPath: string | null
+}
+
+function FileDiff({ file, layout, projectPath }: FileDiffProps) {
+  const [open, setOpen] = useState(file.lines.length <= AUTO_OPEN_LINES)
+  const lines = file.lines.slice(0, MAX_RENDERED_LINES)
+  const hiddenCount = file.lines.length - lines.length
+  return (
+    <details
+      id={fileElementId(file.path)}
+      className="diff-file border-t border-line"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary className="px-3 py-2 font-mono text-[12.5px]">
+        <span className="break-all">{file.path}</span> <LineCounts file={file} />
+      </summary>
+      {open && (
+        <>
+          <EditorButtons projectPath={projectPath} filePath={file.path} />
+          {layout === 'split' ? <SplitDiff lines={lines} /> : <UnifiedDiff lines={lines} />}
+          {hiddenCount > 0 && <Hint>另有 {hiddenCount} 行未显示，请在编辑器中查看。</Hint>}
+        </>
+      )}
+    </details>
+  )
+}
+
+function scrollToFile(path: string): void {
+  const element = document.getElementById(fileElementId(path))
+  if (!(element instanceof HTMLDetailsElement)) return
+  element.open = true
+  element.scrollIntoView({ block: 'start' })
+}
+
+export function DiffViewer({ diff, projectPath }: { diff: PlanDiffView; projectPath: string | null }) {
+  const files = useMemo(() => parseUnifiedDiff(diff.patch), [diff.patch])
+  const fitsTwoColumns = useMediaQuery('(min-width: 820px)')
+  const defaultLayout = fitsTwoColumns ? 'split' : 'unified'
+  const [layout, setLayout] = useRoomForm<DiffLayout>('diff-layout', defaultLayout)
+  const summary: PlanDiffFile[] = diff.files.length ? diff.files : files
+  if (!summary.length) return <Hint>没有可显示的改动。</Hint>
+  const totals = {
+    added: summary.reduce((sum, file) => sum + file.added, 0),
+    removed: summary.reduce((sum, file) => sum + file.removed, 0),
+  }
+  return (
+    <Card className="overflow-hidden p-0!">
+      <Row className="px-3 py-2.5">
+        <strong className="font-medium">改动 {summary.length} 个文件</strong>
+        <LineCounts file={totals} />
+        <code className="chip">{diff.branch}</code>
+        <span className="flex-1" />
+        <Segmented label="改动的显示方式" value={layout} options={LAYOUTS} onChange={setLayout} />
+      </Row>
+      {summary.length > 1 && (
+        <Row className="gap-1 px-3 pb-2.5">
+          {summary.map((file) => (
+            <button
+              key={file.path}
+              type="button"
+              className="chip hover:text-accent"
+              onClick={() => scrollToFile(file.path)}
+            >
+              {file.path}
+            </button>
+          ))}
+        </Row>
+      )}
+      {files.map((file) => (
+        <FileDiff key={file.path} file={file} layout={layout} projectPath={projectPath} />
+      ))}
+    </Card>
+  )
+}

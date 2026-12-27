@@ -1,0 +1,209 @@
+# 圆桌架构
+
+圆桌 2.0 由一个 Rust 引擎、一套 TypeScript 界面和几个薄宿主组成。业务规则只写在引擎里，界面负责显示和收集操作，宿主负责把界面接到本机。
+
+`src/`、`background.mjs` 和 `mcp.mjs` 是 1.x 的 Node.js 插件，仍可单独运行，不属于下面的分层。
+
+## 分层
+
+依赖只能从右往左指，左侧的层不知道右侧的存在。
+
+```
+rt-protocol → rt-infra → rt-providers → rt-team     ┐
+                                        rt-research ├→ rt-server → ui 与 hosts
+                                        rt-plan     ┘
+```
+
+| 层 | 位置 | 职责 |
+|---|---|---|
+| 0 协议 | `crates/rt-protocol` | 实体、角色、思考等级和 RPC 命令。不做任何 I/O |
+| 1 基础设施 | `crates/rt-infra` | SQLite 存储、数据目录、Git、文档提取、子进程 |
+| 2 模型入口 | `crates/rt-providers` | 各家 CLI 和 HTTP 接口的统一适配 |
+| 3 领域 | `crates/rt-team`、`rt-research`、`rt-plan` | 选人与讨论、盲审研究、计划与交付。`rt-research` 会用到 `rt-team` 的选人规则 |
+| 4 服务 | `crates/rt-server` | `AppService`、本地 HTTP 与 SSE（`http_rpc.rs`）、方法表（`rpc.rs`）、MCP（`mcp_stdio.rs` 与 `tools.rs`） |
+| 5 入口 | `ui/`、`hosts/`、`crates/rt-cli` | 界面、桌面版、Orca 插件和命令行 |
+
+计算尽量写成纯函数（选人、调度、状态转换），读写数据库和启动进程放在外层。
+
+## 通信约定
+
+界面只通过 `HostBridge`（`ui/src/bridge/types.ts`）访问外部。
+
+- `POST /api/rpc`，请求体为 `{"method", "params"}`，返回 `{"ok": true, "result"}` 或 `{"ok": false, "error"}`。
+- `GET /api/events` 是 SSE 流，房间变化时发送 `room.updated`，数据含 `room`。界面收到后重新读取快照，不靠事件传递内容。
+- 房间状态通过 `studio.command` 读写，参数为 `StudioCommand`，返回最新的 `RoomSnapshot`。工作流模板和 MCP 配置另有 `workflows.*` 与 `mcp.*` 方法。
+- 读取快照（`discussion` 的 `read`）不加锁，其他命令逐条执行。起草计划时会释放锁，只占用所在房间，其他房间不受影响。
+
+类型对应关系：
+
+| Rust | TypeScript |
+|---|---|
+| `rt-protocol/src/entities.rs` | `ui/src/protocol/types.ts` |
+| `rt-protocol/src/rpc.rs` | `ui/src/protocol/commands.ts` |
+| `rt-server/src/rpc.rs` 的方法表 | `ui/src/protocol/rpc.ts` |
+| `rt-providers/src/trait_def.rs` 的 `ProviderMetadata` | `ui/src/protocol/types.ts` 的 `ProviderInfo` |
+| `rt-server/src/plans.rs`、`studies.rs` 写入的状态 | `ui/src/state/room-views.ts` |
+
+两边需要手动同步。实体字段用 camelCase，命令字段保持 snake_case（如 `task_id`、`spec_hash`）。固定思考等级的格式是 `{"fixed": "high"}`。
+
+`RoomSnapshot.metadata` 没有静态类型，其中的 `study` 和 `plan` 只在 `ui/src/state/room-views.ts` 中解析。引擎改动这两处的字段时，改这一个文件。
+
+## 新增模型入口
+
+每个入口实现 `crates/rt-providers/src/trait_def.rs` 中的 `ProviderAdapter`：
+
+| 方法 | 作用 |
+|---|---|
+| `metadata` | 标识、显示名、默认角色与思考等级、能力画像 |
+| `resolve_company` | 模型属于哪家公司，选人时据此让不同公司互审。有默认实现 |
+| `discover` | 本机能否使用，供自动组队判断 |
+| `list_models` | 可选模型 |
+| `build_invocation` | 把请求转成程序名、参数和标准输入，不经过 shell |
+| `invoke` | 执行调用并返回文本，须响应取消 |
+
+步骤：
+
+1. 在 `crates/rt-providers/src/adapters/` 新建一个文件，定义结构体并实现这个 trait。
+2. 在 `adapters/mod.rs` 声明模块，在 `ProviderRegistry::at` 中 `register`。
+
+逻辑都在新文件里，另外两处各加一行。界面从 `providers.list` 读取列表，不用改。内置的六个入口共用 `adapters/mod.rs` 中的 `Builtin`，按标识分派到各自文件。
+
+盲审调用（`Request.blind`）必须互相隔离，不能沿用已有会话，也不能把作者身份带进提示词。
+
+## 界面
+
+界面使用 React 19 和 Tailwind CSS v4，网页、桌面版和 Orca 插件共用一份产物。
+
+```
+ui/src/
+  protocol/     与 Rust 对应的类型
+  bridge/       各宿主的 HostBridge，index.ts 依次检测 Tauri、Orca、网页
+  state/        store.ts 保存状态，controller.ts 收发数据，room-views.ts 解析元数据，theme.ts 管理风格
+  app/          create-studio.ts 汇总服务，studio.tsx 提供 hooks，App.tsx 是窗口布局
+  components/   标题栏、侧栏、命令面板、表单、图标、Markdown、diff 等控件
+  features/     按业务分组的部件：research、plan、tasks、members、rooms
+  pages/        六个页面，每个文件一页
+  materials/    在浏览器内提取附件文字
+  styles/       themes.css 是四种风格的设计变量，其余文件是控件和正文样式
+```
+
+数据单向流动：组件调用 `controller.execute`，结果写入 `StudioStore`，用到这部分状态的组件随之更新。
+
+同一房间的普通命令逐条提交，不同房间互不等待。起草计划（`generate_draft`、`revise_draft`）要几分钟，记录在 `store.state.drafting`，不占用普通命令的位置；停止计划和取消研究随时可以提交。快照中计划状态为 `planning` 时，界面同样按起草中处理。
+
+### 修改界面
+
+- 用 `useStudio()` 取服务，用 `useStudioState(selector)` 读状态，用 `useSnapshot()` 读当前房间。selector 要返回稳定的值，不要每次新建对象或数组。
+- 未提交的表单内容用 `useRoomForm(key, 初始值)` 保存，按房间区分，切换页面后仍在。
+- 按钮用 `components/ui.tsx` 的 `Button`，`onPress` 抛出的错误会显示在提示条中。
+- 会丢失内容、消耗额度或向外发送材料的操作，先调用 `studio.confirm`。
+- 用户和模型的文字只作为 React 子节点输出，Markdown 用 `components/Markdown.tsx`。不要使用 `dangerouslySetInnerHTML` 或 `innerHTML`。
+- `.ts` 文件不要引用 `.tsx`。根目录的 `tsconfig.json` 会检查 `.ts` 文件，但没有开启 JSX。
+- `hosts/orca` 引用了 `features/labels.ts` 和 `state/room-views.ts`，移动这两个文件时要一并修改。
+
+### 界面风格
+
+四种风格为 `paper`（默认）、`minimal`、`obsidian` 和 `glass`，可在标题栏或命令面板（Cmd/Ctrl + K）切换。选择存在 `HostBridge.storage` 的 `rt-ui-style` 中，由根元素的 `data-style` 生效。
+
+组件只使用 `bg-surface`、`text-muted` 这类映射到变量的类名，不写具体颜色。新增风格时：
+
+1. 在 `styles/themes.css` 中加一组 `[data-style='名称']` 变量。
+2. 在 `state/theme.ts` 的 `VISUAL_STYLES` 中登记名称和说明。标题栏和命令面板会自动列出。
+
+### 新增页面
+
+1. 在 `ui/src/pages/` 新建 `XxxPage.tsx`，内容放在 `PageFrame` 中。
+2. 在 `state/store.ts` 的 `StudioTab` 中加上标识。
+3. 按类型检查的提示，补齐 `features/labels.ts` 的名称、`components/WorkspaceRail.tsx` 的图标和 `app/App.tsx` 的页面表。
+4. 在 `features/labels.ts` 的 `TAB_ORDER` 中加入位置。类型检查不会提示这一处。
+
+### 构建
+
+```
+npm run typecheck:ui
+npm run build:ui
+```
+
+产物是 `dist/ui/index.html`、`app.js` 和 `app.css`，脚本和样式在 `dist/ui/assets/` 中另有一份相同的副本。本地服务提供 `/`、`/app.js`、`/app.css` 和 `/assets/*`，两组地址都可用：页面加载 `/assets/` 下的文件，Orca 插件打包时读取根目录下的文件。
+
+## 宿主
+
+这些入口使用同一个数据目录 `~/.orca-roundtable`，可用 `ROUNDTABLE_DATA_DIR` 改到别处。房间、研究记录、计划和登录信息因此互通。
+
+| 入口 | 启动方式 | 如何到达引擎 |
+|---|---|---|
+| 命令行与网页 | `roundtable serve`、`roundtable web` | 本进程就是后台，网页使用 HTTP 与 SSE |
+| macOS 应用 | `hosts/macos`（SwiftUI） | 连接已有后台，没有时启动包内的 `roundtable serve`，见下文 |
+| Windows 桌面版 | `hosts/desktop`（Tauri v2） | 见下文 |
+| MCP | `roundtable mcp` | 标准输入输出，进程内直接打开 `AppService` |
+| Orca 插件 | `hosts/orca` | Worker 转发到本地后台，没有运行时启动 `roundtable serve` |
+
+后台监听 `127.0.0.1:4317`。Orca 插件、macOS 应用和桌面版可用 `ROUNDTABLE_PORT` 改端口，手动启动后台时用 `--port` 传入相同的值。
+
+后台通过数据目录里的租约保证同时只有一个 HTTP 服务。`roundtable mcp` 不参与租约，它发出的事件也不会传到后台，界面靠每 15 秒一次的轮询看到这些变化。
+
+研究和计划由发起它的进程执行和控制。从 MCP 发起的研究，界面能看到进度，但不能重试、跳过或取消，要用 MCP 的 `research_control`。
+
+计划只能在界面中由用户批准和合入。MCP 工具可以提想法、转达修改和读结果，不能批准或合并。新增工具和宿主都要保持这条边界。
+
+### macOS 应用
+
+原生 Swift 6 应用，支持 macOS 14 及以上，没有第三方依赖，也不使用 WebView。
+
+```
+swift build --package-path hosts/macos
+swift test --package-path hosts/macos
+hosts/macos/.build/debug/RoundtableMac
+scripts/package-macos-app.sh
+```
+
+最后一条同时构建引擎，生成 `dist/macos/Roundtable.app` 和 DMG。
+
+| 目录（`Sources/RoundtableMac/`） | 职责 |
+|---|---|
+| `Models/` | 协议类型和由快照推出的视图数据，不依赖界面 |
+| `Engine/` | 查找、启动和停止引擎，RPC 与事件流 |
+| `State/` | `StudioStore`：当前房间、草稿、命令和提示，所有视图共用一份 |
+| `Theme/`、`Components/` | 四种风格的配色与通用控件，含 Markdown、公式、diff 和依赖图 |
+| `App/`、`Workspaces/` | 窗口、菜单栏、设置，以及六个工作区 |
+
+引擎的连接规则：
+
+- 依次查找 `ROUNDTABLE_ENGINE_BIN`、应用旁边的 `roundtable`、源码目录的 `target/release` 和 `target/debug`。
+- 端口上已有圆桌后台时直接连接，退出应用不会停止它。没有时自己启动一个，退出时停止。端口被其他程序占用时换一个空闲端口。
+- 后台退出后，租约最多保留 6 秒。期间重新打开应用，会等租约到期再启动引擎。
+- 从访达启动的应用只有最小的 `PATH`，所以启动引擎时会补上命令行工具的常见安装目录。
+- 事件流在收到第一个字节后才算接通，最长要等后台的第一次心跳（15 秒）。数据在此之前就要加载，不要等事件流。
+
+关闭窗口后应用留在菜单栏，工作继续。有工作在进行时，退出前会先询问。
+
+修改时注意：
+
+- `crates/` 的协议变化要同步到 `Models/` 和 `ui/src/protocol/`。
+- 新风格加在 `VisualStyle` 和 `Palettes.swift`，测试会检查文字对比度。
+- 液态玻璃集中在 `Theme/LiquidGlass.swift`，macOS 26 起用系统的 `glassEffect`，更早的系统用半透明材质代替。它只用于浮在内容上方的部分：输入区、胶囊选择器（`GlassPills`）、命令面板、弹窗和状态岛（`LiveIsland`）。长文、diff 和数量多的卡片用 `.card(isSolid: true)` 保持实底。「液态玻璃」风格的其余卡片和按钮也是玻璃。
+- 玻璃会盖住同组中不属于它的内容，所以文字要放在玻璃视图里面，不要把玻璃当背景叠在文字下面。
+- 弹窗要加 `.themedPopover()`，工具栏里的弹窗不会继承窗口的主题。
+- 新工作区加在 `Workspace` 枚举和 `MainWindowView`，侧栏、菜单、快捷键和命令面板由枚举生成。
+
+### Windows 桌面版
+
+macOS 使用上面的原生应用，这个宿主保留给 Windows。
+
+
+- 启动时先检查端口。已有后台时，窗口直接打开后台的网页；没有时，自己承担后台，窗口通过 IPC 调用进程内的 `AppService`。
+- 打开的是后台网页时，页面没有 IPC 权限，会自动改用 HTTP，「用编辑器打开」不可用。
+- 关闭窗口只会隐藏到托盘，从托盘菜单退出才会结束进程。
+- `hosts/desktop/Cargo.toml` 是独立的 workspace。默认不含 Tauri，`cargo check` 只检查托盘文字和编辑器启动等部分；窗口代码需要 `--features desktop-shell`。
+
+### Orca 插件
+
+```
+npm run build:ui
+node hosts/orca/build.mjs
+orca plugin check dist/orca --json
+```
+
+`hosts/orca/orca-plugin.json` 中的路径以打包后的 `dist/orca` 为根目录，不能直接加载源码目录。插件需要本机已安装 `roundtable`，可用 `ROUNDTABLE_CLI` 指定位置。
+
+Orca 的单次请求最多等待 120 秒。起草计划可能更久，超时后页面会提示仍在处理，完成时由事件刷新。

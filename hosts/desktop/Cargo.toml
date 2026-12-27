@@ -1,0 +1,37 @@
+# Independent workspace: the desktop shell never changes the engine's root manifest or lock file.
+[workspace]
+
+[package]
+name = "roundtable-desktop"
+version = "2.0.0-alpha.1"
+edition = "2024"
+license = "MIT"
+description = "Roundtable desktop app"
+build = "build.rs"
+
+[features]
+default = ["desktop-shell"]
+custom-protocol = ["desktop-shell", "tauri/custom-protocol"]
+# Window, tray and notifications. Without it the crate is a small status command, so
+# `cargo check` needs neither Tauri nor the bundle assets.
+desktop-shell = ["dep:tauri", "dep:tauri-build", "dep:tauri-plugin-notification"]
+
+[dependencies]
+chrono = "0.4"
+rt-infra = { path = "../../crates/rt-infra" }
+rt-protocol = { path = "../../crates/rt-protocol" }
+rt-server = { path = "../../crates/rt-server" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tauri = { version = "2", features = ["tray-icon", "image-png"], optional = true }
+tauri-plugin-notification = { version = "2", optional = true }
+tokio = { version = "1.49", features = ["rt-multi-thread", "macros", "sync", "time"] }
+
+[build-dependencies]
+tauri-build = { version = "2", optional = true, features = [] }
+
+[dev-dependencies]
+tempfile = "3.27"
+
+[lints.rust]
+unsafe_code = "forbid"

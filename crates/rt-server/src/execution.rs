@@ -1,0 +1,146 @@
+use crate::{
+    AppService,
+    plans::{Branch, Plan},
+    service::request,
+};
+use anyhow::{Context, Result, ensure};
+use rt_infra::git::GitRepo;
+use rt_plan::{runner, scheduler::*, schema};
+use rt_protocol::{effort::WorkloadStage, *};
+use serde_json::json;
+use std::path::{Path, PathBuf};
+use tokio_util::sync::CancellationToken;
+impl AppService {
+    pub(crate) async fn decide(&self, room: &str, id: &str, choice: PlanTaskDecision) -> Result<()> {
+        let mut plan = self.load_plan(room)?;
+        ensure!(plan.status == "blocked", "没有阻塞任务");
+        let task = plan
+            .tasks
+            .iter_mut()
+            .find(|task| task["id"] == id && task["awaitingDecision"] == true)
+            .context("任务不匹配")?;
+        if choice == PlanTaskDecision::Drop {
+            ensure!(
+                !plan.spec.tasks.iter().any(|other| other.deps.iter().any(|dep| dep == id)),
+                "不能丢弃依赖项"
+            );
+            *task = json!({"id":id,"state":"dropped"});
+        } else {
+            plan.tasks.retain(|task| task["id"] != id);
+        }
+        self.start_plan(plan).await
+    }
+    pub(crate) async fn start_plan(&self, mut plan: Plan) -> Result<()> {
+        schema::validate(Path::new(&plan.repo), &mut plan.spec, false)?;
+        ensure!(schema::spec_hash(&plan.spec, &plan.base, &plan.runner)? == plan.spec_hash, "计划已变化");
+        let members = self.state.load_members(&plan.room)?;
+        let git = GitRepo::new(&plan.repo);
+        ensure!(git.snapshot_head().await? == plan.base, "基线已变化");
+        if plan.branch.is_none() {
+            let quotas = self.quota.read().clone();
+            let estimate = forecast(&plan.spec, &members, &quotas)?;
+            for (name, cost) in estimate.cost {
+                if let Some(reading) = quotas.get(&name) {
+                    ensure!(allowed(reading.remaining_percent, cost, false), "额度不足，等待重置");
+                }
+            }
+            let name = format!("roundtable/{}", uuid::Uuid::new_v4());
+            plan.branch = Some(Branch {
+                name,
+                commit: plan.base.clone(),
+                state: "building".into(),
+                target: plan.target.clone(),
+            });
+        }
+        plan.status = "running".into();
+        plan.error.clear();
+        self.save_plan(&plan)?;
+        let cancel = CancellationToken::new();
+        self.plans.lock().insert(plan.room.clone(), cancel.clone());
+        let service = self.clone();
+        tokio::spawn(async move {
+            let result = service.build(&mut plan, &members, &cancel).await;
+            if let Err(error) = result {
+                plan.error = error.to_string();
+                plan.status = if cancel.is_cancelled() { "stopped" } else { "blocked" }.into();
+            } else {
+                plan.status = "done".into();
+            }
+            let _ = service.save_plan(&plan);
+            service.plans.lock().remove(&plan.room);
+            service.notify(&plan.room);
+        });
+        Ok(())
+    }
+    async fn build(
+        &self,
+        plan: &mut Plan,
+        members: &[MemberRecord],
+        cancel: &CancellationToken,
+    ) -> Result<()> {
+        let branch = plan.branch.as_ref().context("没有分支")?;
+        let git = GitRepo::new(&plan.repo);
+        let path = std::env::temp_dir().join(branch.name.replace('/', "-"));
+        if !path.exists() {
+            git.create_worktree(&path, &branch.name, &plan.base).await?;
+        }
+        let checkout = GitRepo::new(&path);
+        ensure!(
+            checkout.snapshot_head().await? == branch.commit
+                && checkout.command(&["branch", "--show-current"]).await? == branch.name
+                && checkout.command(&["status", "--porcelain"]).await?.is_empty(),
+            "工作树已变化"
+        );
+        for index in schema::order(&plan.spec)? {
+            let task = &plan.spec.tasks[index];
+            if plan.tasks.iter().any(|item| item["id"] == task.id) {
+                continue;
+            }
+            ensure!(!cancel.is_cancelled(), "计划已停止");
+            let outcome = self.execute_task(&path, task, &plan.runner, members, cancel).await;
+            match outcome {
+                Ok(commit) => {
+                    plan.branch.as_mut().unwrap().commit = commit;
+                    plan.tasks.push(json!({"id":task.id,"state":"integrated"}));
+                    self.save_plan(plan)?;
+                }
+                Err(error) => {
+                    plan.tasks.push(json!({"id":task.id,"state":"blocked","error":error.to_string(),"awaitingDecision":true}));
+                    return Err(error);
+                }
+            }
+        }
+        git.remove_worktree(&path).await?;
+        plan.branch.as_mut().unwrap().state = "open".into();
+        Ok(())
+    }
+    async fn execute_task(
+        &self,
+        path: &Path,
+        task: &PlanTaskSpec,
+        runner: &str,
+        members: &[MemberRecord],
+        cancel: &CancellationToken,
+    ) -> Result<String> {
+        let quotas = self.quota.read().clone();
+        let worker = worker_for(members, &quotas, task, true).context("执行者额度不足")?;
+        let reviewer =
+            assign(members, &quotas, TaskKind::Review, Some(worker), true).context("复核者额度不足")?;
+        let commit = runner::run_task(path, task, runner, cancel, |root, review, prompt| {
+            let member = if review { reviewer } else { worker };
+            let mut call = request(member, PathBuf::from(root), prompt, WorkloadStage::Implementation);
+            if !review {
+                call.permission = WorkspacePermission::Workspace;
+            }
+            self.invoke(member, call, cancel.clone())
+        })
+        .await?;
+        let mut readings = self.quota.write();
+        for (seat, work) in [(worker, kind(task)), (reviewer, TaskKind::Review)] {
+            if let Some(reading) = readings.get_mut(&seat.who) {
+                reading.remaining_percent -= rt_providers::profile(&seat.runtime).cost[&work];
+            }
+        }
+        Ok(commit)
+    }
+}

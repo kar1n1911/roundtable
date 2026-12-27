@@ -1,0 +1,29 @@
+[package]
+name = "rt-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+uuid.workspace = true
+rt-protocol.workspace = true
+rt-infra.workspace = true
+rt-providers.workspace = true
+rt-team.workspace = true
+rt-research.workspace = true
+rt-plan.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

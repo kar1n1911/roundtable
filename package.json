@@ -1,0 +1,30 @@
+{
+  "name": "@roundtable/workspace",
+  "version": "2.0.0-alpha.1",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "build:ui": "node ui/build.mjs",
+    "typecheck:ui": "tsc -p ui/tsconfig.json --noEmit",
+    "desktop:dev": "tauri dev --config hosts/desktop/tauri.conf.json",
+    "desktop:build": "CI=true tauri build --ci --config hosts/desktop/tauri.conf.json",
+    "test:rust": "cargo test --workspace",
+    "test:legacy": "node --test"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.25.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.8.0"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}

@@ -1,0 +1,47 @@
+/** Runs plan drafts, which take minutes, without tying the user to the room they belong to. */
+import type { Studio } from '../../app/create-studio'
+import type { PlanCommand } from '../../protocol/types'
+import { errorMessage } from '../../state/errors'
+import { roomTitle } from '../labels'
+
+type DraftCommand = Extract<PlanCommand, { action: 'generate_draft' | 'revise_draft' }>
+
+/** Rooms whose draft the user is stopping: its failure is then expected. */
+const stopping = new Set<string>()
+
+/** Names the project when the user has moved on to another one. */
+function addressed({ store }: Studio, room: string, text: string): string {
+  if (room === store.state.room) return text
+  const entry = store.state.rooms.find((candidate) => candidate.room === room)
+  return `${entry ? roomTitle(entry) : room}：${text}`
+}
+
+/** Resolves to true when a draft was produced and to false when the user stopped it. */
+export async function runDraft(studio: Studio, payload: DraftCommand): Promise<boolean> {
+  const { controller, notify, store } = studio
+  const { room } = payload
+  try {
+    await controller.execute({ domain: 'plan', payload })
+  } catch (error) {
+    if (!stopping.has(room)) throw new Error(addressed(studio, room, errorMessage(error)))
+    notify(addressed(studio, room, '已停止起草'))
+    return false
+  } finally {
+    stopping.delete(room)
+  }
+  if (room !== store.state.room) notify(addressed(studio, room, '草案已生成，等待批准'))
+  return true
+}
+
+export async function stopDraft({ controller, store }: Studio, room: string): Promise<void> {
+  // A draft started elsewhere has no `runDraft` here that would clear the mark.
+  if (store.state.drafting.has(room)) stopping.add(room)
+  try {
+    await controller.execute({ domain: 'plan', payload: { action: 'stop', room } })
+  } catch (error) {
+    stopping.delete(room)
+    throw error
+  }
+  // Otherwise `runDraft` is still waiting for its answer and reports the stop itself.
+  if (!store.state.drafting.has(room)) stopping.delete(room)
+}

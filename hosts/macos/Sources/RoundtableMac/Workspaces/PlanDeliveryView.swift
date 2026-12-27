@@ -1,0 +1,51 @@
+import SwiftUI
+
+/// Delivered work: summary, fast-forward merge and the changes.
+struct PlanDeliveryView: View {
+    @Environment(StudioStore.self) private var store
+    @Environment(\.rtTheme) private var theme
+    var plan: PlanView
+    var project: ProjectRef
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Heading("交付结果")
+            if !plan.summary.isEmpty { Text(plan.summary).textSelection(.enabled) }
+            if let branch = plan.branch {
+                Label(status(of: branch), systemImage: "arrow.triangle.branch")
+                    .foregroundStyle(branch.state == "deleted" ? theme.warn.ink : theme.good.ink)
+                    .textSelection(.enabled)
+            }
+            if plan.canMerge {
+                ActionButton("合入当前分支", symbol: "arrow.triangle.merge", kind: .primary, action: requestMerge)
+                    .disabled(!store.isOnline)
+                Hint("仅在可以快进时合入，只改本地，不推送。合入前，新计划仍从当前代码开始。")
+            }
+        }
+        .card(needsAttention: plan.canMerge)
+        if let branch = plan.branch {
+            Loaded(key: "\(store.room)/\(plan.version)/\(branch.commit)", loadingText: "正在读取改动…") {
+                try await store.rpc.planDiff(room: store.room)
+            } content: { diff in
+                NativeDiffViewer(diff: diff, project: project)
+            }
+        }
+    }
+
+    private func status(of branch: PlanView.Branch) -> String {
+        switch branch.state {
+        case "merged": "已合入当前代码 · 分支 \(branch.name)"
+        case "deleted": "分支 \(branch.name) 已删除，改动没有合入"
+        default: "已提交到分支 \(branch.name)（未合并）"
+        }
+    }
+
+    private func requestMerge() {
+        guard let branch = plan.branch else { return }
+        let target = branch.target.replacing("refs/heads/", with: "")
+        store.confirmation = ConfirmRequest(
+            title: "合入 \(target.isEmpty ? "当前分支" : target)？",
+            message: "将 \(branch.name) 快进合入，只改本地，不推送。", actionLabel: "合入"
+        ) { try await store.execute(.plan(.merge(room: store.room, version: plan.version))) }
+    }
+}

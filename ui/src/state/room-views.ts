@@ -1,0 +1,223 @@
+/**
+ * Typed views over `RoomSnapshot.metadata`, the one untyped part of the protocol.
+ * Every field is optional on the wire. The data directory is shared with the 1.x plugin, so
+ * its key names (`hash`, a plan nested under `spec.plan`, `status` rows) are accepted too.
+ */
+import type {
+  ContinuationSource,
+  PlanGraphSpec,
+  PlanTaskSpec,
+  RoomSnapshot,
+  StudyPhase,
+  WorkflowMode,
+} from '../protocol/types'
+import {
+  asNumber,
+  asRecord,
+  asRecords,
+  asText,
+  asTextList,
+  type JsonRecord,
+} from './json-readers'
+
+export interface StudySeatView {
+  who: string
+  state: string
+  reason: string
+  attempts: number
+  needsRetry: boolean
+}
+
+export interface StudyView {
+  round: string
+  question: string
+  phase: StudyPhase
+  active: boolean
+  mode: WorkflowMode
+  submitted: number | null
+  total: number | null
+  calls: number | null
+  elapsedSeconds: number | null
+  staffing: string
+  /** Stages whose documents are public. */
+  published: string[]
+  seats: StudySeatView[]
+  source: ContinuationSource | null
+}
+
+export interface PlanTaskProgress {
+  state: string
+  worker: string
+  reviewer: string
+  error: string
+  feedback: string
+  /** Set when the user has to choose between retrying and dropping the task. */
+  awaitingDecision: boolean
+  decisionQuestion: string
+}
+
+export interface PlanBranchView {
+  name: string
+  commit: string
+  state: string
+  /** Present when the branch can still be fast-forwarded into the checked-out branch. */
+  target: string
+}
+
+export interface PlanView {
+  version: number
+  status: string
+  specHash: string
+  originalIdea: string
+  question: string
+  error: string
+  notice: string
+  summary: string
+  forecast: string
+  spec: PlanGraphSpec | null
+  progress: Map<string, PlanTaskProgress>
+  branch: PlanBranchView | null
+}
+
+const FINISHED_PHASES = new Set<StudyPhase>(['done', 'cancelled'])
+
+function readSource(value: unknown): ContinuationSource | null {
+  const record = asRecord(value)
+  return record?.round ? (record as unknown as ContinuationSource) : null
+}
+
+function readStudySeat(record: JsonRecord): StudySeatView {
+  const state = asText(record.state)
+  return {
+    who: asText(record.who),
+    state,
+    reason: asText(record.reason),
+    attempts: asNumber(record.attempts) ?? 0,
+    needsRetry: state === '需重试' || state === 'failed',
+  }
+}
+
+export function readStudy(snapshot: RoomSnapshot): StudyView | null {
+  const record = asRecord(snapshot.metadata?.study)
+  const phase = (asText(record?.phase) || snapshot.activeStudyPhase) as StudyPhase | null
+  if (!phase) return null
+  const study = record ?? {}
+  const workflow = asRecord(study.workflow)
+  return {
+    round: asText(study.round),
+    question: asText(study.question),
+    phase,
+    active: !FINISHED_PHASES.has(phase),
+    mode: (asText(workflow?.mode ?? study.mode) || 'auto') as WorkflowMode,
+    submitted: asNumber(study.submitted),
+    total: asNumber(study.total),
+    calls: asNumber(study.calls),
+    elapsedSeconds: asNumber(study.elapsed ?? study.elapsedSeconds),
+    staffing: asText(study.staffing),
+    published: asTextList(study.revealed ?? study.published),
+    seats: asRecords(study.seats ?? study.status).map(readStudySeat),
+    source: readSource(study.source),
+  }
+}
+
+function readTaskSpec(record: JsonRecord): PlanTaskSpec {
+  return {
+    id: asText(record.id),
+    title: asText(record.title),
+    acceptance: asText(record.acceptance),
+    owner: asText(record.owner),
+    inputs: asTextList(record.inputs),
+    files: asTextList(record.files),
+    deps: asTextList(record.deps),
+    checks: asRecords(record.checks).map((check) => ({
+      name: asText(check.name),
+      expect: check.expect === 'keep' ? 'keep' : 'new',
+      script: asText(check.script),
+    })),
+  }
+}
+
+function readPlanSpec(value: unknown): PlanGraphSpec | null {
+  const outer = asRecord(value)
+  const spec = asRecord(outer?.plan) ?? outer
+  if (!spec || !Array.isArray(spec.tasks)) return null
+  return {
+    goal: asText(spec.goal),
+    constraints: asText(spec.constraints),
+    coordinator: asText(spec.coordinator),
+    tasks: asRecords(spec.tasks).map(readTaskSpec),
+  }
+}
+
+function readTaskProgress(record: JsonRecord): PlanTaskProgress {
+  return {
+    state: asText(record.state),
+    worker: asText(record.worker),
+    reviewer: asText(record.reviewer),
+    error: asText(record.error),
+    feedback: asText(record.feedback),
+    awaitingDecision: (record.decide ?? record.awaitingDecision) === true,
+    decisionQuestion: asText(record.question),
+  }
+}
+
+function readBranch(value: unknown): PlanBranchView | null {
+  const branch = asRecord(value)
+  if (!branch?.name) return null
+  return {
+    name: asText(branch.name),
+    commit: asText(branch.commit),
+    state: asText(branch.state),
+    target: asText(branch.target),
+  }
+}
+
+export function readPlan(snapshot: RoomSnapshot): PlanView | null {
+  const plan = asRecord(snapshot.metadata?.plan)
+  if (!plan) return null
+  const outerSpec = asRecord(plan.spec)
+  const progress = asRecords(plan.tasks).map(
+    (task) => [asText(task.id), readTaskProgress(task)] as const,
+  )
+  return {
+    version: asNumber(plan.version) ?? 0,
+    status: asText(plan.status),
+    specHash: asText(plan.specHash ?? plan.spec_hash ?? plan.hash),
+    originalIdea: asText(plan.goal),
+    question: asText(plan.question ?? outerSpec?.question),
+    error: asText(plan.error),
+    notice: asText(plan.notice),
+    summary: asText(plan.summary),
+    forecast: asText(asRecord(plan.forecast)?.text ?? plan.forecast),
+    spec: readPlanSpec(plan.spec),
+    progress: new Map(progress),
+    branch: readBranch(plan.branch),
+  }
+}
+
+/** A running study or plan locks the discussion and the task board. */
+export function isRoomBusy(snapshot: RoomSnapshot): boolean {
+  return readStudy(snapshot)?.active === true || readPlan(snapshot)?.status === 'running'
+}
+
+/** While a plan is drafted, discussion goes on but members and new studies have to wait. */
+export function isPlanning(snapshot: RoomSnapshot): boolean {
+  return readPlan(snapshot)?.status === 'planning'
+}
+
+/** Short label for the room list, or an empty string when nothing is going on. */
+export function roomStatus(snapshot: RoomSnapshot): string {
+  if (readStudy(snapshot)?.active) return '盲审中'
+  const plan = readPlan(snapshot)
+  if (plan?.status === 'planning') return '起草中'
+  if (plan?.status === 'running') return '执行中'
+  return planAttention(plan)
+}
+
+/** What the plan needs from the user now, or an empty string. */
+export function planAttention(plan: PlanView | null): string {
+  if (plan?.status === 'draft') return '待批准'
+  if (plan?.status === 'blocked') return '需处理'
+  if (plan?.status === 'done' && plan.branch?.state === 'open') return '待合入'
+  return ''
+}

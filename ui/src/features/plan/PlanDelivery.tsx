@@ -1,0 +1,73 @@
+/** Delivered work: summary, fast-forward merge and the Git patch. */
+import { useAsyncResource, useSnapshot, useStudio } from '../../app/studio'
+import { DiffViewer } from '../../components/DiffViewer'
+import { Button, Card, Hint, Prose, ResourceStatus, Row } from '../../components/ui'
+import type { PlanBranchView, PlanView } from '../../state/room-views'
+
+function branchStatus(branch: PlanBranchView): string {
+  if (branch.state === 'merged') return `已合入当前代码 · 分支 ${branch.name}`
+  if (branch.state === 'deleted') return `分支 ${branch.name} 已删除，改动没有合入`
+  return `已提交到分支 ${branch.name}（未合并）`
+}
+
+function MergeControls({ plan, branch }: { plan: PlanView; branch: PlanBranchView }) {
+  const { controller, confirm } = useStudio()
+  const { room, online } = useSnapshot()
+  const target = branch.target.replace('refs/heads/', '') || '当前分支'
+  const askToMerge = () =>
+    confirm({
+      message: `将 ${branch.name} 快进合入${target}？只改本地，不推送。`,
+      confirmLabel: '合入',
+      onConfirm: () =>
+        controller.execute({
+          domain: 'plan',
+          payload: { action: 'fast_forward_merge', room, version: plan.version },
+        }),
+    })
+  return (
+    <>
+      <Row>
+        <Button variant="primary" icon="merge" disabled={!online} onPress={askToMerge}>
+          合入当前分支
+        </Button>
+      </Row>
+      <Hint>仅在可以快进时合入。合入前，新计划仍从当前代码开始。</Hint>
+    </>
+  )
+}
+
+function DeliveredDiff({ plan }: { plan: PlanView }) {
+  const { bridge } = useStudio()
+  const { room, project } = useSnapshot()
+  const { branch, version } = plan
+  const key = [room, version, branch?.commit, branch?.state].join('/')
+  const { data, failure, retry } = useAsyncResource(key, () => bridge.request('plan.diff', { room }))
+  if (data) return <DiffViewer diff={data} projectPath={project?.path ?? null} />
+  return (
+    <ResourceStatus
+      failure={failure && `未能读取改动 · ${failure}`}
+      loadingText="正在读取改动…"
+      retry={retry}
+    />
+  )
+}
+
+export function PlanDelivery({ plan }: { plan: PlanView }) {
+  const { branch } = plan
+  const isOpen = branch !== null && branch.state !== 'merged' && branch.state !== 'deleted'
+  return (
+    <>
+      <Card attention={isOpen} className="flex flex-col gap-2">
+        <h3 className="text-[17px]">交付结果</h3>
+        {plan.summary && <Prose>{plan.summary}</Prose>}
+        {branch && (
+          <Prose className={branch.state === 'deleted' ? 'text-warn' : 'text-good'}>
+            {branchStatus(branch)}
+          </Prose>
+        )}
+        {isOpen && <MergeControls plan={plan} branch={branch} />}
+      </Card>
+      <DeliveredDiff plan={plan} />
+    </>
+  )
+}

@@ -1,0 +1,164 @@
+/* Rendered Markdown, plan graph and diffs. */
+.markdown {
+  overflow-wrap: anywhere;
+}
+
+.markdown > * + * {
+  margin-top: 0.75em;
+}
+
+.markdown h2 {
+  margin-top: 1.4em;
+  font-size: 1.3em;
+  line-height: 1.35;
+}
+
+.markdown h3 {
+  margin-top: 1.2em;
+  font-size: 1.1em;
+}
+
+.markdown > :first-child {
+  margin-top: 0;
+}
+
+.markdown ul {
+  padding-left: 1.3em;
+  list-style: disc;
+}
+
+.markdown ol {
+  padding-left: 1.6em;
+  list-style: decimal;
+}
+
+.markdown li + li {
+  margin-top: 0.25em;
+}
+
+.markdown blockquote {
+  padding-left: 12px;
+  border-left: 2px solid var(--rt-line);
+  color: var(--rt-muted);
+}
+
+.markdown code,
+.chip {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--rt-raised);
+  font-family: var(--rt-font-mono);
+  font-size: 0.88em;
+  overflow-wrap: anywhere;
+}
+
+.markdown pre,
+.code-block {
+  overflow-x: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--rt-line);
+  border-radius: min(var(--rt-radius-card), 8px);
+  background: var(--rt-raised);
+  font-family: var(--rt-font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre;
+}
+
+.markdown pre code {
+  padding: 0;
+  background: none;
+  font-size: inherit;
+}
+
+.markdown hr {
+  border-color: var(--rt-line);
+}
+
+.table-scroll,
+.equation {
+  display: block;
+  overflow-x: auto;
+}
+
+.markdown th,
+.markdown td {
+  padding: 5px 10px;
+  border: 1px solid var(--rt-line);
+  text-align: left;
+}
+
+.markdown th {
+  background: var(--rt-raised);
+}
+
+/* Long-form reading: a measured column set in the heading face where the style has a serif. */
+.reader {
+  max-width: 44em;
+  margin-inline: auto;
+  font-size: 1.07em;
+  line-height: 1.8;
+}
+
+.graph-edge {
+  fill: none;
+  stroke: color-mix(in srgb, var(--rt-ink) 38%, transparent);
+  stroke-width: 1.5;
+}
+
+.graph-arrow {
+  fill: color-mix(in srgb, var(--rt-ink) 55%, transparent);
+}
+
+.diff {
+  overflow-x: auto;
+  font-family: var(--rt-font-mono);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.diff table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.diff-split table {
+  min-width: 720px;
+  table-layout: fixed;
+}
+
+.diff td {
+  padding: 0 8px;
+  vertical-align: top;
+  white-space: pre;
+}
+
+.diff-split td {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diff .diff-number {
+  width: 46px;
+  color: var(--rt-muted);
+  text-align: right;
+  user-select: none;
+}
+
+.diff-added {
+  background: var(--rt-good-tint);
+}
+
+.diff-removed {
+  background: var(--rt-danger-tint);
+}
+
+.diff-hunk,
+.diff-meta {
+  color: var(--rt-muted);
+  background: var(--rt-raised);
+}
+
+.diff-empty {
+  background: color-mix(in srgb, var(--rt-ink) 3%, transparent);
+}

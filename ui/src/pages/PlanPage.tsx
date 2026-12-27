@@ -1,0 +1,129 @@
+/** 「计划 · 交付」: turn an idea into a draft, revise it in words, approve it, take the delivery. */
+import { useIsDrafting, useSnapshot, useStudio } from '../app/studio'
+import { PageFrame } from '../components/PageFrame'
+import { Badge, Button, Card, Disclosure, Hint, Prose, Row, Warning } from '../components/ui'
+import { PLAN_STATE_LABELS } from '../features/labels'
+import { DraftingBanner, GenerateForm, RevisionForm } from '../features/plan/DraftForms'
+import { PlanDelivery } from '../features/plan/PlanDelivery'
+import { PlanTasks } from '../features/plan/PlanTasks'
+import { type PlanView, readPlan, readStudy } from '../state/room-views'
+
+/** Statuses after which a new goal may replace the plan. A draft is revised instead. */
+const REPLACEABLE_STATUSES = new Set(['done', 'cancelled', 'stopped', 'failed', 'blocked'])
+const ATTENTION_STATUSES = new Set(['draft', 'blocked', 'failed'])
+const APPROVAL_NOTICE =
+  '批准后，成员会把所列源码、改动和测试日志发送给对应模型，并以你的本机权限运行测试，' +
+  '新代码可访问本机和网络。改动只写入隔离副本，完成后提交到新的本地分支，不会自动推送或合并。'
+
+function PlanHeader({ plan }: { plan: PlanView }) {
+  const { controller, confirm } = useStudio()
+  const { room, online } = useSnapshot()
+  const askToStop = () =>
+    confirm({
+      message: '停止当前计划？已发出的请求可能继续运行。',
+      confirmLabel: '停止执行',
+      tone: 'danger',
+      onConfirm: () => controller.execute({ domain: 'plan', payload: { action: 'stop', room } }),
+    })
+  const { spec, originalIdea } = plan
+  return (
+    <header className="flex flex-col gap-2">
+      <Row>
+        <span className="font-mono text-muted">计划 v{plan.version}</span>
+        <Badge tone={ATTENTION_STATUSES.has(plan.status) ? 'warn' : 'good'}>
+          {PLAN_STATE_LABELS[plan.status] ?? plan.status}
+        </Badge>
+        <span className="flex-1" />
+        {plan.status === 'running' && (
+          <Button variant="danger" icon="stop" disabled={!online} onPress={askToStop}>
+            停止执行
+          </Button>
+        )}
+      </Row>
+      {(spec || originalIdea) && (
+        <h2 className="text-[22px] leading-snug break-words whitespace-pre-wrap">
+          {spec?.goal || originalIdea}
+        </h2>
+      )}
+      {spec?.constraints && <Hint>约束 · {spec.constraints}</Hint>}
+      {plan.error && <Warning>{plan.error}</Warning>}
+      {plan.notice && <Hint>{plan.notice}</Hint>}
+      {spec && originalIdea && originalIdea !== spec.goal && (
+        <Disclosure summary="最初的想法">
+          <Prose>{originalIdea}</Prose>
+        </Disclosure>
+      )}
+    </header>
+  )
+}
+
+function ApprovalGate({ plan, repo }: { plan: PlanView; repo: string }) {
+  const { controller } = useStudio()
+  const { room, online } = useSnapshot()
+  const isVerifiable = plan.specHash !== ''
+  // The hash ties the approval to exactly the draft shown on this page.
+  const approve = () =>
+    controller.execute({
+      domain: 'plan',
+      payload: { action: 'approve', room, repo, version: plan.version, spec_hash: plan.specHash },
+    })
+  return (
+    <Card attention className="flex flex-col gap-3">
+      <Row className="justify-between">
+        <h3 className="text-[17px]">等你批准</h3>
+        {plan.forecast && <span className="font-mono text-xs text-muted">{plan.forecast}</span>}
+      </Row>
+      <Hint>{APPROVAL_NOTICE}</Hint>
+      {!isVerifiable && <Warning>草案缺少校验值，暂时不能批准，请重新起草。</Warning>}
+      <Row>
+        <Button variant="primary" icon="check" disabled={!online || !isVerifiable} onPress={approve}>
+          批准并执行 v{plan.version}
+        </Button>
+      </Row>
+    </Card>
+  )
+}
+
+function PlanContent({ plan, repo, isDrafting }: { plan: PlanView; repo: string; isDrafting: boolean }) {
+  const awaitsApproval = plan.status === 'draft' && !isDrafting
+  return (
+    <>
+      <PlanHeader plan={plan} />
+      {awaitsApproval && <ApprovalGate plan={plan} repo={repo} />}
+      {plan.status === 'done' && <PlanDelivery plan={plan} />}
+      {plan.spec && <PlanTasks plan={plan} />}
+      {awaitsApproval && <RevisionForm plan={plan} repo={repo} />}
+      {REPLACEABLE_STATUSES.has(plan.status) && !isDrafting && (
+        <GenerateForm repo={repo} title="开始新计划" />
+      )}
+    </>
+  )
+}
+
+export function PlanPage() {
+  const snapshot = useSnapshot()
+  const isDrafting = useIsDrafting()
+  const plan = readPlan(snapshot)
+  const repo = snapshot.project?.path
+  if (!repo) {
+    return (
+      <PageFrame>
+        <Hint>计划需要一个 Git 项目，请先在左侧打开项目目录。</Hint>
+      </PageFrame>
+    )
+  }
+  if (readStudy(snapshot)?.active && plan?.status !== 'running') {
+    return (
+      <PageFrame>
+        <Hint>独立研究结束后可生成或修订计划。</Hint>
+      </PageFrame>
+    )
+  }
+  return (
+    <PageFrame wide>
+      {isDrafting && <DraftingBanner />}
+      {plan && <PlanContent plan={plan} repo={repo} isDrafting={isDrafting} />}
+      {!plan && !isDrafting && <GenerateForm repo={repo} title="从想法生成计划" />}
+    </PageFrame>
+  )
+}

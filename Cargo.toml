@@ -1,0 +1,50 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/rt-protocol",
+    "crates/rt-infra",
+    "crates/rt-providers",
+    "crates/rt-team",
+    "crates/rt-research",
+    "crates/rt-plan",
+    "crates/rt-server",
+    "crates/rt-cli",
+]
+
+[workspace.package]
+version = "2.0.0-alpha.1"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/kar1n1911/roundtable"
+
+[workspace.dependencies]
+anyhow = "1.0"
+base64 = "0.22"
+bytes = "1.11"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4.6", features = ["derive"] }
+flate2 = "1.1"
+hex = "0.4"
+parking_lot = "0.12"
+regex = "1.12"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+tempfile = "3.27"
+thiserror = "2.0"
+tokio = { version = "1.49", features = ["rt-multi-thread", "macros", "process", "sync", "time", "io-util", "io-std", "net", "fs", "signal"] }
+tokio-util = "0.7"
+uuid = { version = "1.21", features = ["v4", "serde"] }
+
+rt-protocol = { path = "crates/rt-protocol" }
+rt-infra = { path = "crates/rt-infra" }
+rt-providers = { path = "crates/rt-providers" }
+rt-team = { path = "crates/rt-team" }
+rt-research = { path = "crates/rt-research" }
+rt-plan = { path = "crates/rt-plan" }
+rt-server = { path = "crates/rt-server" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"

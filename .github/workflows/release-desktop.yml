@@ -1,0 +1,90 @@
+name: Release Roundtable desktop
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['app-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --locked
+      - run: swift test --package-path hosts/macos
+      - run: bash scripts/package-macos-app.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-macos
+          path: |
+            dist/macos/Roundtable-*.dmg
+            dist/macos/Roundtable-macos.app.tar.gz
+          if-no-files-found: error
+
+  build-windows:
+    runs-on: windows-latest
+    env:
+      TARGET: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ env.TARGET }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ env.TARGET }}
+          workspaces: |
+            . -> target
+            hosts/desktop -> target
+      - run: npm run build:ui
+      - run: cargo test --workspace --locked
+      - run: cargo test --manifest-path hosts/desktop/Cargo.toml --locked
+      - name: Build native bundles
+        shell: bash
+        # Tauri changes directory before it invokes Cargo. Resolve the manifest here.
+        run: |
+          manifest="$(node -p "require('path').resolve('hosts/desktop/Cargo.toml')")"
+          npx tauri build --ci --target "$TARGET" --bundles nsis,msi \
+            --config hosts/desktop/tauri.conf.json --config '{"build":{"beforeBuildCommand":null}}' \
+            -- --manifest-path "$manifest" --locked
+      - name: Collect installers
+        shell: bash
+        run: |
+          set -eu
+          bundle="hosts/desktop/target/$TARGET/release/bundle"
+          mkdir installers
+          cp "$bundle"/nsis/*-setup.exe installers/Roundtable_x64-setup.exe
+          cp "$bundle"/msi/*.msi installers/Roundtable_x64.msi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-windows
+          path: installers/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/app-v')
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: installers
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: installers/*
+          fail_on_unmatched_files: true
+          prerelease: ${{ contains(github.ref_name, '-alpha') || contains(github.ref_name, '-beta') || contains(github.ref_name, '-rc') }}

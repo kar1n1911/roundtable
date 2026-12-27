@@ -1,0 +1,82 @@
+use super::*;
+use rt_infra::Context;
+use serde_json::{Value, json};
+pub fn endpoint(port: Option<u16>, path: &str) -> String {
+    format!("http://127.0.0.1:{}/v1/{path}", port.unwrap_or(1234))
+}
+fn client() -> Result<reqwest::Client> {
+    Ok(reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(180))
+        .build()?)
+}
+pub async fn models(port: Option<u16>) -> Result<Vec<String>> {
+    let data = client()?
+        .get(endpoint(port, "models"))
+        .timeout(Duration::from_secs(3))
+        .send()
+        .await?
+        .error_for_status()?
+        .json::<Value>()
+        .await?;
+    Ok(data["data"]
+        .as_array()
+        .context("模型格式错误")?
+        .iter()
+        .filter_map(|model| model["id"].as_str().map(String::from))
+        .collect())
+}
+pub async fn invoke(request: &Request) -> Result<String> {
+    let model = if request.model.is_empty() {
+        models(request.port).await?.into_iter().next().context("未加载模型")?
+    } else {
+        request.model.clone()
+    };
+    let body = json!({"model":model,"messages":[{"role":"user","content":request.prompt}],"stream":false});
+    let data = client()?
+        .post(endpoint(request.port, "chat/completions"))
+        .json(&body)
+        .send()
+        .await?
+        .error_for_status()?
+        .json::<Value>()
+        .await?;
+    data["choices"][0]["message"]["content"]
+        .as_str()
+        .filter(|text| !text.is_empty())
+        .map(String::from)
+        .context("没有回复")
+}
+
+#[tokio::test]
+async fn loopback_models_and_reply() -> Result<()> {
+    use tokio::{
+        io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+        net::TcpListener,
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let port = Some(listener.local_addr()?.port());
+    let server = tokio::spawn(async move {
+        for (route, body) in [
+            ("GET /v1/models ", json!({"data":[{"id":"demo"}]})),
+            ("POST /v1/chat/completions ", json!({"choices":[{"message":{"content":"回复"}}]})),
+        ] {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buffer = BufReader::new(&mut socket);
+            let mut line = String::new();
+            buffer.read_line(&mut line).await.unwrap();
+            assert!(line.starts_with(route));
+            let payload = body.to_string();
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+                payload.len()
+            );
+            socket.write_all(response.as_bytes()).await.unwrap();
+        }
+    });
+    let request = Request { port, prompt: "你好".into(), ..Default::default() };
+    assert_eq!(invoke(&request).await?, "回复");
+    server.await?;
+    Ok(())
+}

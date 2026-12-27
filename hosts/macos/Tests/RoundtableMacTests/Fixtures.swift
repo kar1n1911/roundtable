@@ -1,0 +1,49 @@
+import Foundation
+
+@testable import RoundtableMac
+
+/// Payloads as `rt-server` writes them.
+enum Fixtures {
+    static let member = """
+        {"room":"main","who":"claude","provider":"claude","runtime":"claude","role":"reviewer","model":"",
+         "effort":{"fixed":"high"},"paused":false,"excluded":false,"health":"ok","state":"","credit":2,"cursor":0}
+        """
+
+    static let study = """
+        {"room":"main","round":"0a1b2c3d-0000","question":"哪里最弱？","phase":"review","mode":"auto",
+         "participants":["a","b","c"],"staffing":"自动选席","published":["answer"],"source":null,
+         "seats":[{"who":"a","state":"review"},{"who":"b","state":"failed"},{"who":"c","state":"review"}]}
+        """
+
+    static func plan(status: String, extra: String = "") -> String {
+        """
+        {"room":"main","version":3,"status":"\(status)","goal":"原想法","specHash":"abc","repo":"/w/app",
+         "runner":"node","base":"b","target":"main","error":"","forecast":"预计 25 分钟",
+         "branch":{"name":"roundtable/plan-v3","commit":"c1","state":"open","target":"main"},
+         "tasks":[{"id":"one","state":"blocked","worker":"codex","reviewer":"claude","awaitingDecision":true}],
+         "spec":{"goal":"建议目标","constraints":"","coordinator":"","tasks":[
+           {"id":"one","title":"改 A","acceptance":"能跑","owner":"","inputs":["README.md"],"files":["a.ts"],
+            "deps":[],"checks":[{"name":"c","expect":"keep","script":"x"}]}]}\(extra)}
+        """
+    }
+
+    static func snapshot(room: String = "main", study: String? = nil, plan: String? = nil) throws -> RoomSnapshot {
+        let metadata = [study.map { "\"study\":\($0)" }, plan.map { "\"plan\":\($0)" }]
+            .compactMap { $0 }.joined(separator: ",")
+        let json = """
+            {"room":"\(room)","online":true,"permission":"workspace","project":{"name":"app","path":"/w/app"},
+             "peers":[\(member)],"events":[{"seq":1,"who":"用户","op":"task","body":"写测试","task":1,"at":"2026-12-27 21:02:38"}],
+             "tasks":[{"id":1,"title":"写测试","state":"open","owner":null,"result":null}],"cursor":1,
+             "activeStudyPhase":null,"metadata":{\(metadata)}}
+            """
+        return try decode(json)
+    }
+
+    static func decode<Value: Decodable>(_ json: String) throws -> Value {
+        try JSONDecoder().decode(Value.self, from: Data(json.utf8))
+    }
+
+    static func task(_ id: String, after deps: [String] = []) -> PlanView.Task {
+        PlanView.Task(id: id, title: id, deps: deps)
+    }
+}

@@ -1,0 +1,94 @@
+/* Entry point for the Tailwind build. Utilities read the tokens of the active style. */
+@import 'tailwindcss' source('..');
+@import './themes.css';
+@import './controls.css' layer(components);
+@import './surfaces.css' layer(components);
+@import './content.css' layer(components);
+
+@theme inline {
+  --color-*: initial;
+  --color-canvas: var(--rt-canvas);
+  --color-rail: var(--rt-rail);
+  --color-surface: var(--rt-surface);
+  --color-raised: var(--rt-raised);
+  --color-line: var(--rt-line);
+  --color-ink: var(--rt-ink);
+  --color-muted: var(--rt-muted);
+  --color-accent: var(--rt-accent);
+  --color-accent-tint: var(--rt-accent-tint);
+  --color-good: var(--rt-good);
+  --color-good-tint: var(--rt-good-tint);
+  --color-warn: var(--rt-warn);
+  --color-warn-tint: var(--rt-warn-tint);
+  --color-danger: var(--rt-danger);
+  --color-danger-tint: var(--rt-danger-tint);
+  --color-info: var(--rt-info);
+  --color-info-tint: var(--rt-info-tint);
+  --font-sans: var(--rt-font-sans);
+  --font-heading: var(--rt-font-heading);
+  --font-mono: var(--rt-font-mono);
+  --radius-control: var(--rt-radius-control);
+  --radius-card: var(--rt-radius-card);
+  --ease-tactile: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@layer base {
+  html,
+  body,
+  #app {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: var(--rt-canvas);
+    color: var(--rt-ink);
+    font-family: var(--rt-font-sans);
+    font-size: var(--rt-text-size);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--rt-font-heading);
+    font-weight: var(--rt-heading-weight);
+    text-wrap: balance;
+  }
+
+  button,
+  summary,
+  label {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  code,
+  pre,
+  kbd {
+    font-family: var(--rt-font-mono);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--rt-accent);
+    outline-offset: 1px;
+  }
+
+  ::selection {
+    background: var(--rt-accent-tint);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

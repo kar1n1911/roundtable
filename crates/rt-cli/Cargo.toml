@@ -1,0 +1,22 @@
+[package]
+name = "rt-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "roundtable"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+rt-protocol.workspace = true
+rt-infra.workspace = true
+rt-providers.workspace = true
+rt-server.workspace = true

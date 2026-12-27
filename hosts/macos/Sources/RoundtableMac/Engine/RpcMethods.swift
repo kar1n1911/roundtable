@@ -1,0 +1,100 @@
+import Foundation
+
+/// One function per method in `crates/rt-server/src/rpc.rs`.
+extension RpcClient {
+    private typealias Params = [String: JSONValue]
+    private struct Items<Item: Decodable>: Decodable { var items: [Item] }
+    private struct Documents: Decodable { var documents: [PublishedDocument] }
+    private struct Providers: Decodable { var providers: [ProviderInfo] }
+    private struct Targets: Decodable { var targets: [McpTarget] }
+    private struct Materials: Decodable { var materials: [StudyMaterial] }
+    private struct Presets: Decodable { var presets: [TeamFile] }
+
+    func command(_ command: StudioCommand) async throws -> RoomSnapshot {
+        let timeout = command.kind == .draft ? Self.draftTimeout : Self.defaultTimeout
+        return try await call("studio.command", command, timeout: timeout)
+    }
+
+    func rooms() async throws -> RoomList {
+        try await call("studio.rooms", Params())
+    }
+
+    func history(room: String) async throws -> [StudyHistoryItem] {
+        let result: Items<StudyHistoryItem> = try await call("studio.history", ["room": room])
+        return result.items
+    }
+
+    func report(room: String, round: String, phase: String) async throws -> [PublishedDocument] {
+        let params = ["room": room, "round": round, "phase": phase]
+        let result: Documents = try await call("studio.report", params)
+        return result.documents
+    }
+
+    func providers() async throws -> [ProviderInfo] {
+        let result: Providers = try await call("providers.list", Params())
+        return result.providers
+    }
+
+    func models(provider: String, port: Int?) async throws -> ModelCatalog {
+        var params: Params = ["provider": .string(provider)]
+        if let port { params["port"] = .integer(port) }
+        return try await call("providers.models", params)
+    }
+
+    func workflows(room: String) async throws -> [WorkflowTemplate] {
+        let result: Items<WorkflowTemplate> = try await call("workflows.list", ["room": room])
+        return result.items
+    }
+
+    func saveWorkflow(_ workflow: WorkflowTemplate, room: String) async throws -> [WorkflowTemplate] {
+        let params: Params = ["room": .string(room), "workflow": try .encoding(workflow)]
+        let result: Items<WorkflowTemplate> = try await call("workflows.save", params)
+        return result.items
+    }
+
+    func deleteWorkflow(id: String, room: String) async throws -> [WorkflowTemplate] {
+        let result: Items<WorkflowTemplate> = try await call("workflows.delete", ["room": room, "id": id])
+        return result.items
+    }
+
+    func planDiff(room: String) async throws -> PlanDiff {
+        try await call("plan.diff", ["room": room])
+    }
+
+    /// `engine` is the binary other tools should start, so that they do not get this app's path.
+    func mcpTargets(engine: URL?) async throws -> [McpTarget] {
+        let result: Targets = try await call("mcp.targets", mcpParams(engine))
+        return result.targets
+    }
+
+    func installMcp(target: String, engine: URL?) async throws -> [McpTarget] {
+        var params = mcpParams(engine)
+        params["target"] = .string(target)
+        let result: Targets = try await call("mcp.install", params)
+        return result.targets
+    }
+
+    private func mcpParams(_ engine: URL?) -> Params {
+        engine.map { ["binaryPath": .string($0.path)] } ?? [:]
+    }
+
+    /// Reads attachments in the engine, or in this app when the engine is too old to do it.
+    func extractMaterials(_ files: [URL]) async throws -> [StudyMaterial] {
+        do {
+            let result: Materials = try await call("materials.extract", ["paths": files.map(\.path)])
+            return result.materials
+        } catch let error as ServerError where error.isUnknownMethod {
+            return try files.map(MaterialReader.read)
+        }
+    }
+
+    /// Lists the team presets, reading the bundled files when the engine is too old to do it.
+    func presets() async throws -> [TeamFile] {
+        do {
+            let result: Presets = try await call("templates.presets", Params())
+            return result.presets
+        } catch let error as ServerError where error.isUnknownMethod {
+            return PresetFiles.load()
+        }
+    }
+}
