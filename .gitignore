@@ -3,5 +3,5 @@
 dist/
 node_modules/
 target/
-src/paths.local.json
+/src/paths.local.json
 hosts/desktop/target/
