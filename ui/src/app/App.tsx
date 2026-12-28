@@ -7,17 +7,20 @@ import { SeatInspector } from '../components/SeatInspector'
 import { TitleBar } from '../components/TitleBar'
 import { WorkspaceRail } from '../components/WorkspaceRail'
 import { Hint, IconButton, Prose } from '../components/ui'
+import { ConvergencePage } from '../pages/ConvergencePage'
 import { DiscussionPage } from '../pages/DiscussionPage'
 import { HistoryPage } from '../pages/HistoryPage'
 import { MembersPage } from '../pages/MembersPage'
 import { PlanPage } from '../pages/PlanPage'
 import { ResearchPage } from '../pages/ResearchPage'
 import { TasksPage } from '../pages/TasksPage'
+import { TAB_ORDER } from '../features/labels'
 import type { StudioTab } from '../state/store'
 import { useMediaQuery, useStudio, useStudioState } from './studio'
 import { t } from '../i18n'
 
 const PAGES: Record<StudioTab, () => ReactNode> = {
+  convergence: ConvergencePage,
   research: ResearchPage,
   plan: PlanPage,
   discussion: DiscussionPage,
@@ -99,7 +102,7 @@ function ActivePage() {
 }
 
 export function App() {
-  const { controller, run } = useStudio()
+  const { bridge, controller, navigate, run } = useStudio()
   // Texts are read while rendering, so a new language has to render the whole window again.
   useStudioState((state) => state.locale)
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -120,6 +123,20 @@ export function App() {
     window.addEventListener('keydown', togglePalette)
     return () => window.removeEventListener('keydown', togglePalette)
   }, [])
+
+  useEffect(() => {
+    // Browsers and Orca keep these keys for their own tabs.
+    if (!bridge.capabilities.inDesktopWindow) return
+    const openPage = (event: KeyboardEvent) => {
+      const isShortcut = (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey
+      const tab = isShortcut && /^[1-9]$/.test(event.key) && TAB_ORDER[Number(event.key) - 1]
+      if (!tab) return
+      event.preventDefault()
+      navigate(tab)
+    }
+    window.addEventListener('keydown', openPage)
+    return () => window.removeEventListener('keydown', openPage)
+  }, [bridge, navigate])
 
   return (
     <div className="relative flex h-full flex-col">

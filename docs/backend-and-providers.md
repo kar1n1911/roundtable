@@ -2,7 +2,7 @@
 
 中文文档: [backend-and-providers.zh.md](backend-and-providers.zh.md)
 
-The Rust engine consists of eight crates in the Cargo workspace under `crates/`. See [Architecture](../ARCHITECTURE.md) for the layers and [Protocol and MCP](protocol-and-mcp.md) for the wire formats.
+The Rust engine consists of nine crates in the Cargo workspace under `crates/`. See [Architecture](../ARCHITECTURE.md) for the layers and [Protocol and MCP](protocol-and-mcp.md) for the wire formats.
 
 - [Crate dependencies](#crate-dependencies)
 - [Storage](#storage)
@@ -13,7 +13,7 @@ The Rust engine consists of eight crates in the Cargo workspace under `crates/`.
 
 ## Crate dependencies
 
-Each crate can depend only on crates listed earlier. All eight forbid `unsafe`.
+Each crate can depend only on crates listed earlier. All nine forbid `unsafe`.
 
 ### rt-protocol
 
@@ -81,6 +81,15 @@ This crate defines entities, roles, reasoning effort and commands. It performs n
 | `delivery.rs` | Delivery diff and local merge |
 | `collaboration.rs` | Requests between implementers. Tests cover these requests, but the runner does not use them yet |
 
+### rt-control
+
+Each resource has `meta` (kind, name, generation and resource version), `spec` and `status`. [The schema](../crates/rt-control/src/crd.rs) groups the charter, peer nodes, proposals, RFC, work items, delivery and timestamped events in a `RunSnapshot`.
+
+- `room.rs` and `seats.rs` resolve explicit nodes first, including role aliases such as `claude-skeptic`. Otherwise the service uses all available room members except paused or excluded seats. With fewer than two it defaults to Claude (`claude-opus-5-6`) and Codex (`gpt-6.3-astra`). Empty model fields use these defaults. Roles on one runtime retain their provider affiliation. Each call uses a fresh session, room permissions and the project directory or current directory.
+- `controllers.rs` leases ready peers for independent proposals and anonymous critiques. A synthesizer resolves disputes and produces a contract. `parse.rs` rejects missing dependencies and cycles in the two or three tasks.
+- `work.rs` schedules independent tasks concurrently. A dependent worker can consult an upstream owner. Review waits for another company if healthy, then falls back to another seat or a fresh self-review if only one survives. A second dispute records `ReviewLimit` and the output proceeds without a passing verification credit. Provider failure releases the lease and degrades the node. Final synthesis preserves section lineage.
+- `store.rs` atomically replaces `control-runs/<room>/<runId>.json` under the data directory before each notification. A file lock limits each room to one active run across processes. Different rooms can run concurrently. `main` also reads legacy `control-runs/<runId>.json` files. An interrupted run without an owner appears as failed.
+
 ### rt-server
 
 | File | Contents |
@@ -92,12 +101,12 @@ This crate defines entities, roles, reasoning effort and commands. It performs n
 | `studies.rs` | Starting research and saving progress |
 | `drafting.rs`, `plans.rs` | Plan drafting, revision, approval and merge |
 | `execution.rs` | Running approved plans |
-| `mcp_stdio.rs`, `tools.rs` | MCP transport and ten tools |
+| `mcp_stdio.rs`, `tools.rs` | MCP transport and 11 tools |
 | `config.rs` | Detecting and writing MCP configuration for external clients |
 
 ### rt-cli
 
-The only file, `main.rs`, parses arguments and calls `rt-server`. The executable is `roundtable`.
+`main.rs` parses commands for `roundtable`. `demo.rs` runs `converge` or its alias `demo`. Web mode starts the full `rt-server` app.
 
 ## Storage
 

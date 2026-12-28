@@ -24,6 +24,7 @@ rt-providers.workspace = true
 rt-team.workspace = true
 rt-research.workspace = true
 rt-plan.workspace = true
+rt-control.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

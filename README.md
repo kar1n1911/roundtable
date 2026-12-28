@@ -4,6 +4,8 @@
 
 Roundtable asks models to answer independently, review each other's work anonymously and summarize the evidence and disagreements. You decide what to conclude, which plans to approve and what to merge.
 
+The first workspace, [Convergence](#convergence), turns one goal into a reviewed document. Select any section to trace the proposals, decisions and revisions behind it.
+
 ![Roundtable research workspace](listing/cover.png)
 
 Roundtable runs locally and uses the model accounts you've already signed into. A research round has four phases.
@@ -19,7 +21,7 @@ Ask a follow-up question or turn the report into an implementation plan. Once yo
 
 In this example, median search latency fell from 120 ms to 84 ms with caching enabled. The second group also ran 100 extra warm-up requests. Attach the CSV and experiment log and select Experiment Design. Each seat checks the data independently and reviews the others' findings. Choose Follow-up Experiment to design a controlled comparison based on the report.
 
-**Current version: 2.0.0-alpha.2.** The engine has been rewritten in Rust. The [1.x plugin](#1x-plugin) still runs on Node.js and lives at the repository root.
+**Current version: 2.0.0-alpha.3.** The engine has been rewritten in Rust. The [1.x plugin](#1x-plugin) still runs on Node.js and lives at the repository root.
 
 **Data sharing and quota.** Adding a member authorizes Roundtable to send the room's discussions, materials and tasks to that model provider whenever it selects the member. Calls consume your account quota. Try a room without sensitive content first.
 
@@ -44,7 +46,7 @@ The left column lists workspaces and projects. The current page occupies the cen
 
 | Shortcut | Action |
 |---|---|
-| `⌘1` to `⌘6` | Switch among the six workspaces |
+| `⌘1` to `⌘7` | Switch among the seven workspaces |
 | `⌘K` | Open the command palette to switch workspaces, projects or styles, or form a team automatically |
 | `⌘O` | Open a project directory |
 | `⌘N` | Create a Git project |
@@ -84,13 +86,14 @@ The server looks for `dist/ui` under the working directory. When starting it els
 | Command | Action |
 |---|---|
 | `roundtable web`, `roundtable serve` | Start the daemon and web UI. Both commands are equivalent. `--port` defaults to 4317, `--open` launches the browser and `--ui-dir` selects the web directory |
+| `roundtable converge` (alias `demo`) | Run a fixed offline example. Add `--goal` for live calls or `--web --open` for the full app on port 4318 using `dist/ui` |
 | `roundtable status` | Show version, data directory, daemon availability and rooms |
 | `roundtable providers` | List providers, default roles and capability profiles |
 | `roundtable templates` | List the 13 team presets |
 | `roundtable reports <room> [round]` | Read published research reports |
 | `roundtable mcp` | Run the MCP server over standard input and output |
 
-All commands except `web`, `serve` and `mcp` print JSON. Every command accepts `--data-dir`. You can also set `ROUNDTABLE_DATA_DIR`. Only one daemon can run per data directory.
+All commands except `converge`, `demo`, `web`, `serve` and `mcp` print JSON. Every command accepts `--data-dir`. You can also set `ROUNDTABLE_DATA_DIR`. Only one daemon can run per data directory.
 
 ### Connecting Claude Code, Codex and Cursor
 
@@ -149,6 +152,18 @@ orca plugin dev load . --json
 Both versions share a data directory. Discussions, tasks and published reports appear in both. Each version stores members, plans and custom workflows separately, so form your team again in 2.0. Never let both versions work on the same room simultaneously. For the full 1.x manual, see the README at tag `v1.7.0-beta.2`.
 
 ## User guide
+
+### Convergence
+
+Open Convergence with `⌘1` on macOS. The remaining shortcuts, `⌘2` through `⌘7`, open Research, Plans & Delivery, Discussion, Task Board, History and Members in order.
+
+Enter a goal and start a run. Seats propose solutions independently and review anonymous proposals. A synthesizer records the competing positions and decisions in a shared RFC. Idle peers claim work as its dependencies finish. They can consult upstream authors. A reviewer from another company checks each result when available. A dispute triggers one revision. The final document links each section to its source tasks and reviewers.
+
+The following command uses account quota. Progress goes to stderr and the summary and Markdown go to stdout. Use `--room` to select a room and `--cwd` to set the working directory.
+
+```sh
+roundtable converge --nodes claude,codex --goal "Compare two cache policies and recommend one with measurable acceptance criteria."
+```
 
 ### Language, font and text size
 

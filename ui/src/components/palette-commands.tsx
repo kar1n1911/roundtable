@@ -14,6 +14,7 @@ import {
   VISUAL_STYLES,
 } from '../state/theme'
 import type { IconName } from './icons'
+import { SHORTCUT_KEY } from './TitleBar'
 
 export interface PaletteCommand {
   id: string
@@ -64,11 +65,13 @@ function appearanceCommands(studio: Studio, state: Readonly<StudioState>): Palet
 }
 
 export function listCommands(studio: Studio, state: Readonly<StudioState>): PaletteCommand[] {
-  const pages = TAB_ORDER.map((tab) => ({
+  const hasPageKeys = studio.bridge.capabilities.inDesktopWindow
+  const pages = TAB_ORDER.map((tab, index) => ({
     id: `tab:${tab}`,
     group: t('页面'),
     label: TAB_LABELS[tab],
-    hint: tab === state.activeTab ? t('当前页面') : tab,
+    hint: tab === state.activeTab ? t('当前页面') : hasPageKeys ? `${SHORTCUT_KEY} ${index + 1}` : tab,
+    keywords: tab,
     icon: tab,
     run: () => studio.navigate(tab),
   }))

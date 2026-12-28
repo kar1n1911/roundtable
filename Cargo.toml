@@ -8,11 +8,12 @@ members = [
     "crates/rt-research",
     "crates/rt-plan",
     "crates/rt-server",
+    "crates/rt-control",
     "crates/rt-cli",
 ]
 
 [workspace.package]
-version = "2.0.0-alpha.2"
+version = "2.0.0-alpha.3"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/kar1n1911/roundtable"
@@ -45,6 +46,7 @@ rt-team = { path = "crates/rt-team" }
 rt-research = { path = "crates/rt-research" }
 rt-plan = { path = "crates/rt-plan" }
 rt-server = { path = "crates/rt-server" }
+rt-control = { path = "crates/rt-control" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

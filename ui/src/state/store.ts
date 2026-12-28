@@ -4,6 +4,8 @@ import type {
   ProviderInfo,
   RoomListEntry,
   RoomSnapshot,
+  RunSnapshot,
+  RunSummary,
   StudyHistoryItem,
   StudyMaterial,
   WorkflowTemplate,
@@ -12,7 +14,14 @@ import type { Locale } from '../i18n'
 import type { RoomStatus } from './room-views'
 import { DEFAULT_PREFERENCES, type Preferences } from './theme'
 
-export type StudioTab = 'research' | 'plan' | 'discussion' | 'tasks' | 'history' | 'members'
+export type StudioTab =
+  | 'convergence'
+  | 'research'
+  | 'plan'
+  | 'discussion'
+  | 'tasks'
+  | 'history'
+  | 'members'
 
 export interface Notice {
   text: string
@@ -25,6 +34,17 @@ export interface DraftProgress {
   previousVersion: number
   /** The host gave up waiting for the answer while the engine kept working. */
   answerLost: boolean
+}
+
+/** Convergence runs of the open room. */
+export interface ConvergenceState {
+  /** The run on screen. Null until the first answer. */
+  run: RunSnapshot | null
+  runs: RunSummary[]
+  /** An older run the user opened. Null follows the latest one. */
+  pickedId: string | null
+  /** Why the last read failed. */
+  failure: string
 }
 
 export interface ConfirmRequest {
@@ -43,6 +63,9 @@ export interface StudioState extends Preferences {
   activeTab: StudioTab
   /** Null while the room is loading. */
   snapshot: RoomSnapshot | null
+  /** Rises when anything in the open room may have changed, also outside of `snapshot`. */
+  roomRevision: number
+  convergence: ConvergenceState
   history: StudyHistoryItem[]
   workflows: WorkflowTemplate[]
   providers: ProviderInfo[]
@@ -66,12 +89,16 @@ function formKey(room: string, key: string): string {
   return `${room}:${key}`
 }
 
+const NO_CONVERGENCE: ConvergenceState = { run: null, runs: [], pickedId: null, failure: '' }
+
 const INITIAL_STATE: StudioState = {
   room: '',
   rooms: [],
   roomStatuses: new Map(),
-  activeTab: 'research',
+  activeTab: 'convergence',
   snapshot: null,
+  roomRevision: 0,
+  convergence: NO_CONVERGENCE,
   history: [],
   workflows: [],
   providers: [],
@@ -112,6 +139,8 @@ export class StudioStore {
     this.update({
       room,
       snapshot: null,
+      roomRevision: this.current.roomRevision + 1,
+      convergence: NO_CONVERGENCE,
       history: [],
       workflows: [],
       materials: [],
@@ -119,6 +148,10 @@ export class StudioStore {
       notice: null,
       confirmation: null,
     })
+  }
+
+  markRoomChanged(): void {
+    this.update({ roomRevision: this.current.roomRevision + 1 })
   }
 
   setSubmitting(room: string, active: boolean): void {

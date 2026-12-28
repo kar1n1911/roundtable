@@ -45,6 +45,7 @@ private struct WorkspaceDetail: View {
         if let snapshot = store.snapshot {
             Group {
                 switch store.workspace {
+                case .convergence: ConvergenceWorkspaceView()
                 case .research: ResearchWorkspaceView(snapshot: snapshot)
                 case .plan: PlanWorkspaceView(snapshot: snapshot)
                 case .discussion: DiscussionWorkspaceView(snapshot: snapshot)

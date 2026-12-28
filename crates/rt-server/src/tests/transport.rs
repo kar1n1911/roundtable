@@ -5,7 +5,7 @@ async fn mcp_boundary() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let app = AppService::open(dir.path())?;
     let tools = mcp_stdio::handle(&app, json!({"id":1,"method":"tools/list"})).await;
-    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 10);
+    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 11);
     for name in ["approve", "plan.approve", "fast_forward_merge", "studio.command"] {
         let message = json!({"id":"agent","method":"tools/call","params":{"name":name}});
         assert_eq!(mcp_stdio::handle(&app, message).await["error"]["code"], -32602);

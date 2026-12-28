@@ -54,6 +54,7 @@ extension StudioStore {
         async let workflows = rpc.workflows(room: room)
         async let providers = rpc.providers()
         try await loadSnapshot()
+        try? await refreshControl(room)
         self.rooms = try await rooms.rooms
         let loadedWorkflows = try await workflows
         if room == self.room { self.workflows = loadedWorkflows }
@@ -110,6 +111,9 @@ extension StudioStore {
         guard room != self.room else { return }
         self.room = room
         snapshotVersion += 1
+        controlRuns = []
+        selectedControlRunId = nil
+        controlSnapshot = nil
         snapshot = nil
         history = []
         workflows = []
@@ -125,6 +129,8 @@ extension StudioStore {
     }
 
     private func refreshInBackground() {
+        let current = room
+        if !current.isEmpty { Task { try? await refreshControl(current) } }
         // A short command returns a newer snapshot itself.
         guard !room.isEmpty, !submitting.contains(room) else { return }
         Task {
@@ -143,6 +149,7 @@ extension StudioStore {
     }
 
     private func loadStatus(of room: String) async {
+        try? await refreshControl(room)
         // Only the state matters here, so skip the whole timeline.
         let command = StudioCommand.discussion(.read(room: room, after: Int(Int32.max)))
         guard let loaded = try? await rpc.command(command) else { return }

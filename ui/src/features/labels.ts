@@ -13,6 +13,7 @@ import type { StudioTab } from '../state/store'
 import { getActiveLocale, localizedLabels, t } from '../i18n'
 
 export const TAB_LABELS = localizedLabels<StudioTab>({
+  convergence: '收敛 · 统一',
   research: '想法 · 盲审',
   plan: '计划 · 交付',
   discussion: '讨论 · 协同',
@@ -23,6 +24,7 @@ export const TAB_LABELS = localizedLabels<StudioTab>({
 
 /** What the user decides on comes first. */
 export const TAB_ORDER: StudioTab[] = [
+  'convergence',
   'research',
   'plan',
   'discussion',

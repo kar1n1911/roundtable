@@ -17,8 +17,30 @@ struct MenuBarPopover: View {
             .frame(height: 38)
             .liquidGlass(in: .capsule, tint: theme.surface.opacity(0.5))
             if let study = store.study, study.isActive { StudySummary(study: study) }
+            Button {
+                AppDelegate.showMainWindow()
+                store.workspace = .convergence
+            } label: {
+                Label(Workspace.convergence.title, systemImage: Workspace.convergence.symbol)
+            }.rtButton(.ghost)
+            ForEach(store.liveControls.keys.sorted(), id: \.self) { room in
+                Button {
+                    AppDelegate.showMainWindow()
+                    store.perform {
+                        try await store.selectRoom(room)
+                        store.workspace = .convergence
+                        try await store.selectControl(nil)
+                    }
+                } label: {
+                    HStack {
+                        WorkingDot()
+                        Text(store.roomTitle(room))
+                        Text(store.liveControls[room] ?? "").lineLimit(1).foregroundStyle(theme.muted)
+                    }
+                }.buttonStyle(.plain)
+            }
             let active = store.rooms.filter { store.statuses[$0.room] != nil }
-            if active.isEmpty {
+            if active.isEmpty && store.liveControls.isEmpty {
                 Hint(tr("没有进行中的工作，也没有等你决定的计划。", "No active work or pending decisions."))
             } else {
                 VStack(spacing: 2) { ForEach(active) { RoomRow(entry: $0, status: store.statuses[$0.room]) } }

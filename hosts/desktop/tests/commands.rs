@@ -29,5 +29,5 @@ fn status_and_mcp_share_the_desktop_executable() {
     let reply = child.wait_with_output().unwrap();
     assert!(reply.status.success());
     let message: Value = serde_json::from_slice(&reply.stdout).unwrap();
-    assert_eq!(message["result"]["tools"].as_array().unwrap().len(), 10);
+    assert_eq!(message["result"]["tools"].as_array().unwrap().len(), 11);
 }

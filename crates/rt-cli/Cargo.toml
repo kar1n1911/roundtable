@@ -20,3 +20,5 @@ rt-protocol.workspace = true
 rt-infra.workspace = true
 rt-providers.workspace = true
 rt-server.workspace = true
+rt-control.workspace = true
+tempfile.workspace = true

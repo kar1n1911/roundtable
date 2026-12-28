@@ -17,7 +17,7 @@ English: [protocol-and-mcp.md](protocol-and-mcp.md)
 
 | 请求 | 返回 |
 |---|---|
-| `GET /api/health` | `{"ok":true,"online":true,"version":"2.0.0-alpha.2"}` |
+| `GET /api/health` | `{"ok":true,"online":true,"version":"2.0.0-alpha.3"}` |
 | `POST /api/rpc` | 见 [RPC 方法](#rpc-方法) |
 | `GET /api/events` | SSE 事件流 |
 | `GET /`、`/app.js`、`/app.css`、`/assets/*` | 网页文件，来自 `--ui-dir`，默认为当前目录的 `dist/ui`。文件不存在时返回 404 |
@@ -69,6 +69,10 @@ curl -s http://127.0.0.1:4317/api/rpc \
 | 方法 | 参数 | 结果 |
 |---|---|---|
 | `studio.command` | [`StudioCommand`](#studiocommand) | [`RoomSnapshot`](#roomsnapshot) |
+| `control.runs` | 可选 `room` | `{runs: RunSummary[]}`，最新在前 |
+| `control.snapshot` | 可选 `room`、`runId` | 按指定编号、当前运行、最近记录、空闲状态的顺序返回 `RunSnapshot` |
+| `control.start` | `goal`，可选 `room`、`title`、`nodes: string[]` | 初始 `RunSnapshot`，同一房间已有运行时拒绝重复启动 |
+| `control.cancel` | 可选 `room` | 停止后的 `RunSnapshot`，阶段为 `Failed`，事件注明取消 |
 | `studio.rooms` | 无 | `current`、`rooms[]`（`room`、`project`） |
 | `studio.history` | `room` | `items[]`（`round`、`question`、`phases`、`source`），新的在前 |
 | `studio.report` | `room`、`round`、`phase` | `documents[]`（`label`、`who`、`body`） |
@@ -82,6 +86,12 @@ curl -s http://127.0.0.1:4317/api/rpc \
 | `templates.presets` | 无 | `presets[]`（`version`、`name`、`members`、`json`） |
 | `mcp.targets` | 无 | `targets[]`（`id`、`label`、`configPath`、`installed`、`binaryPath`），只读取配置 |
 | `mcp.install` | `target`：`claude`、`codex` 或 `cursor`；可选 `binaryPath` | 与 `mcp.targets` 相同，并写入配置 |
+
+### 收敛快照
+
+四个控制面方法的默认房间均为 `main`。启动请求立即返回。订阅 `/api/events` 的 `room.updated` 事件后，按房间重新读取快照。独立 CLI 或 MCP 进程发起的运行需轮询更新，发起进程需保持运行直至交付。
+
+摘要包含 `runId`、`title`、`phase`、`startedAt` 和可为空的 `finishedAt`。快照包含 `runId`、`running`、`charter`、`nodes`、`proposals`、`rfc`、`workItems`、`delivery` 和 `events`。空闲快照的编号为空字符串。完成后读取 `delivery.status.unifiedMarkdown`，用 `lineage[].sourceWorkItems` 对照各任务的 `meta.name`。只有末次复核为 OK 的复核者才计入 `verifiedBy`。
 
 ### 示例
 
@@ -239,6 +249,7 @@ curl -s http://127.0.0.1:4317/api/rpc \
 
 | 改动 | Rust | 网页 | macOS |
 |---|---|---|---|
+| 收敛 | `crates/rt-control/src/crd.rs` | `ui/src/protocol/control.ts` | `Models/ControlModels.swift` |
 | 实体 | `crates/rt-protocol/src/entities.rs` | `ui/src/protocol/types.ts` | `Models/Entities.swift`、`Research.swift`、`Catalog.swift` |
 | 命令 | `crates/rt-protocol/src/rpc.rs` | `ui/src/protocol/commands.ts` | `Models/StudioCommand.swift` |
 | RPC 方法 | `crates/rt-server/src/rpc.rs` | `ui/src/protocol/rpc.ts` | `Engine/RpcMethods.swift` |
@@ -258,6 +269,7 @@ macOS 一列的路径相对于 `hosts/macos/Sources/RoundtableMac/`。
 
 | 工具 | 必填 | 常用可选参数 | 行为 |
 |---|---|---|---|
+| `converge` | `action`，启动时还需 `goal` | `room`、`nodes`、`run_id` | `start`、`status`、`runs`、`cancel` 分别对应启动、快照、列表和取消 |
 | `goal` | `goal` | `project`、`kind`、`replace` | 起草计划或发起研究。没有成员时自动组队 |
 | `wait_result` | | `round`、`seconds` | 等待结果，默认 45 秒，最长 600 秒 |
 | `plan_revise` | `round`、`change` | | 按用户的意见修改待批准的草案 |
@@ -269,9 +281,9 @@ macOS 一列的路径相对于 `hosts/macos/Sources/RoundtableMac/`。
 | `research_control` | `round`、`operation` | `member` | `operation` 为 `retry`、`skip` 或 `cancel` |
 | `roundtable` | `room`、`who`、`op` | `body`、`id`、`after` | 直接读写任务看板 |
 
-`tools/list` 为所有工具返回同一组可选参数，工具会忽略与自己无关的参数。
+`converge` 有独立的参数定义，默认房间为 `main`。查询历史记录时传 `action: "status"` 和 `run_id`，RPC 中对应字段为 `runId`。其余工具共用下列参数。
 
-这 10 个工具的 `inputSchema` 都是对象，`additionalProperties: false`，必填项见上表。
+这 11 个工具的 `inputSchema` 都是对象，`additionalProperties: false`，必填项见上表。
 
 - 字符串包括 `room`、`project`、`goal`、`kind`、`round`、`change`、`body`、`who`、`op`、`operation` 和 `member`。`permission` 是字符串，取 `read`、`workspace` 或 `full`。
 - `seconds`、`budget`、`id`、`after` 为整数，`participants` 为字符串数组，`recover` 和 `replace` 为布尔值。

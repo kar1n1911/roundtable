@@ -1,3 +1,4 @@
+mod control;
 mod recovery;
 mod transport;
 use crate::*;

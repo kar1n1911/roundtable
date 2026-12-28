@@ -11,6 +11,12 @@ Roundtable has two UIs. macOS uses a native Swift app. The web app, Windows desk
 
 Implement each UI feature in both clients. For protocol changes, follow the [protocol sync checklist](protocol-and-mcp.md#protocol-sync-checklist).
 
+## Convergence
+
+Convergence opens first. On macOS, `⌘1` selects it and `⌘2` through `⌘7` select the other workspaces. Both clients follow `room.updated` and load saved runs through the control RPCs. The picker lets you inspect earlier results while a new run continues.
+
+React draws SVG edges in [FlowGraph.tsx](../ui/src/features/convergence/FlowGraph.tsx). SwiftUI draws the graph in [ConvergenceFlowCanvas.swift](../hosts/macos/Sources/RoundtableMac/Components/ConvergenceFlowCanvas.swift). Solid lines show dependencies and dashed lines show consultations. Select a proposal, RFC or task to inspect its evidence, including each revision and review. The disagreement table pairs competing positions with decisions. Section lineage links the unified Markdown back to tasks and verifiers. Draft Plan copies the goal and summary into the project’s plan form. The user starts drafting separately.
+
 ## macOS app
 
 The Swift package in `hosts/macos` uses Swift 6 language mode and targets macOS 14 or later. It has no third-party dependencies and uses native views without a WebView. Swift 6.4 can build the package in this mode.
@@ -34,7 +40,7 @@ Paths are relative to `hosts/macos/Sources/RoundtableMac/`.
 | `State/` | One `StudioStore` shared by all views, plus system notifications |
 | `Theme/` | Palettes for four styles, cards and Liquid Glass |
 | `Components/` | Shared controls for Markdown, formulas, diffs, dependency graphs, the command palette and pill selectors |
-| `Workspaces/` | Pages for the six workspaces |
+| `Workspaces/` | Pages for the seven workspaces |
 | `App/` | App entry point, main window, sidebar, seat bar, toolbar, menu bar popover and settings |
 
 ### Engine startup and connection
@@ -152,7 +158,7 @@ Orca’s `panel.tsx` starts with `system`. The panel and worker use `sidebarLoca
 | `app/` | Service setup, React hooks and window layout |
 | `components/` | Shared controls |
 | `features/` | Components grouped by feature |
-| `pages/` | Six pages |
+| `pages/` | Seven pages |
 | `materials/` | Browser-side text extraction from attachments |
 | `styles/` | Design tokens and styles |
 

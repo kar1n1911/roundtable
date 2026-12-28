@@ -42,6 +42,22 @@ impl AppService {
         Ok((self.current(), None))
     }
     pub(crate) async fn tool(&self, name: &str, args: &Value) -> Result<Value> {
+        if name == "converge" {
+            let method = match field(args, "action")? {
+                "start" => "control.start",
+                "status" => "control.snapshot",
+                "runs" => "control.runs",
+                "cancel" => "control.cancel",
+                _ => bail!("未知收敛操作"),
+            };
+            let mut params = args.clone();
+            if params["room"].is_null() {
+                params["room"] = json!("main");
+            }
+            params["runId"] = args["run_id"].clone();
+            let room = self.tool_room(&params).await?;
+            return self.control_rpc(&room, method, &params).await;
+        }
         let room = self.tool_room(args).await?;
         if name == "roundtable" {
             return self.board_tool(&room, args).await;

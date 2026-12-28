@@ -1,5 +1,6 @@
 /** Line icons on a 16-unit grid, all drawn with the same 1.5px stroke. */
 const ICON_PATHS = {
+  convergence: 'M1.5 3h2c2.8 0 2.8 5 5.5 5M1.5 13h2c2.8 0 2.8-5 5.5-5M1.5 8H9M11.75 10.25a2.25 2.25 0 1 0 0-4.5 2.25 2.25 0 0 0 0 4.5Z',
   research: 'M2 3h5v10H2zM9 3h5v10H9zM4 6h1M4 8.5h1M11 6h1M11 8.5h1',
   plan: 'M2 2.5h4v4H2zM10 2.5h4v4h-4zM10 9.5h4v4h-4zM6 4.5h4M8 4.5v7h2',
   discussion: 'M2 3h12v8H7l-3 2.5V11H2zM5 6h6M5 8.2h4',

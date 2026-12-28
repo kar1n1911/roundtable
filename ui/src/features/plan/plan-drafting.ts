@@ -2,8 +2,14 @@
 import type { Studio } from '../../app/create-studio'
 import type { PlanCommand } from '../../protocol/types'
 import { errorMessage } from '../../state/errors'
+import type { PlanView } from '../../state/room-views'
 import { roomTitle } from '../labels'
 import { t } from '../../i18n'
+
+/** Statuses after which a new goal may replace the plan. A draft is revised instead. */
+const REPLACEABLE_STATUSES = new Set(['done', 'cancelled', 'stopped', 'failed', 'blocked'])
+
+export const isReplaceable = (plan: PlanView): boolean => REPLACEABLE_STATUSES.has(plan.status)
 
 type DraftCommand = Extract<PlanCommand, { action: 'generate_draft' | 'revise_draft' }>
 

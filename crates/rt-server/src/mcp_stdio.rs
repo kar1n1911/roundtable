@@ -6,7 +6,8 @@ use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     task::JoinSet,
 };
-pub const NAMES: [&str; 10] = [
+pub const NAMES: [&str; 11] = [
+    "converge",
     "goal",
     "wait_result",
     "plan_revise",
@@ -19,6 +20,17 @@ pub const NAMES: [&str; 10] = [
     "roundtable",
 ];
 fn schema(name: &str) -> Value {
+    if name == "converge" {
+        return json!({"name":name,"description":"启动多模型收敛，查看统一交付与过程，列出历史或取消",
+            "inputSchema":{"type":"object","required":["action"],"additionalProperties":false,
+                "properties":{
+                    "action":{"type":"string","enum":["start","status","runs","cancel"]},
+                    "room":{"type":"string","default":"main"},
+                    "goal":{"type":"string","description":"启动时必填"},
+                    "run_id":{"type":"string"},
+                    "nodes":{"type":"array","items":{"type":"string"}}
+                }}});
+    }
     let (description, required) = match name {
         "goal" => ("提出想法，起草待批准计划或启动独立研究", vec!["goal"]),
         "wait_result" => ("等待讨论、研究或计划结果", vec![]),

@@ -1,5 +1,6 @@
 /** The services behind the UI, bundled into one object. */
 import type { HostBridge } from '../bridge/types'
+import { ConvergenceController } from '../features/convergence/convergence-controller'
 import type { StudioController } from '../state/controller'
 import { errorMessage } from '../state/errors'
 import type { ConfirmRequest, StudioStore, StudioTab } from '../state/store'
@@ -10,6 +11,7 @@ export interface Studio {
   bridge: HostBridge
   store: StudioStore
   controller: StudioController
+  convergence: ConvergenceController
   /** Runs an event handler and shows its error, if any, in the notice bar. */
   run(action: () => unknown): Promise<void>
   confirm(request: ConfirmRequest): void
@@ -36,6 +38,7 @@ export function createStudio(
     bridge,
     store,
     controller,
+    convergence: new ConvergenceController(bridge, store),
     run,
     notify,
     confirm: (confirmation) => store.update({ confirmation }),

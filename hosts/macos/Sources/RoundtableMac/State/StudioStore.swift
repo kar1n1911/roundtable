@@ -1,14 +1,15 @@
 import Observation
 import SwiftUI
 
-/// The six views of the main window.
+/// The seven views of the main window.
 enum Workspace: String, CaseIterable, Identifiable {
-    case research, plan, discussion, tasks, history, members
+    case convergence, research, plan, discussion, tasks, history, members
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .convergence: tr("收敛 · 统一", "Convergence")
         case .research: tr("想法 · 盲审", "Research")
         case .plan: tr("计划 · 交付", "Plans & Delivery")
         case .discussion: tr("讨论 · 协同", "Discussion")
@@ -20,6 +21,7 @@ enum Workspace: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
+        case .convergence: "arrow.triangle.merge"
         case .research: "lightbulb"
         case .plan: "point.3.connected.trianglepath.dotted"
         case .discussion: "bubble.left.and.bubble.right"
@@ -74,7 +76,13 @@ final class StudioStore {
     /// When this app first saw a round. The engine does not report the elapsed time.
     var firstSeen: [String: Date] = [:]
 
-    var workspace = Workspace.research
+    var workspace = Workspace.convergence
+    var controlRuns: [RunSummary] = []
+    var controlSnapshot: RunSnapshot?
+    var selectedControlRunId: String?
+    var liveControls: [String: String] = [:]
+    var controlPending: Set<String> = []
+    @ObservationIgnored var controlVersions: [String: Int] = [:]
     /// The round open in the history, and the stage to show first.
     var openedRound: String?
     var openedPhase: String?

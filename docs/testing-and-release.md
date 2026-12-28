@@ -24,6 +24,8 @@ Run `npm ci` on first setup.
 
 ## Tests
 
+Verify all nine crates with the locked workspace tests. Check that the 11 MCP tools include `converge`. Open each of the seven workspaces, then select a saved convergence run and follow a section back to its reviewed task.
+
 | Command | Coverage |
 |---|---|
 | `cargo test --workspace` | Engine tests with mock members and temporary directories. No live model calls |
@@ -169,7 +171,7 @@ Version 2.0 has several independent version fields. Update them together for eac
 | `hosts/orca/orca-plugin.json` | `version` |
 | `scripts/package-macos-app.sh` | `VERSION` |
 
-The app version is `2.0.0-alpha.2` and the numeric WiX version is `2.0.0.2`. The health test in `crates/rt-server/src/tests/transport.rs` reads `env!("CARGO_PKG_VERSION")` automatically. Refresh all three lockfiles, then repeat the tests with the release workflow’s `--locked` flag.
+The app version is `2.0.0-alpha.3` and the numeric WiX version is `2.0.0.3`. The health test in `crates/rt-server/src/tests/transport.rs` reads `env!("CARGO_PKG_VERSION")` automatically. Refresh all three lockfiles, then repeat the tests with the release workflow’s `--locked` flag.
 
 ```sh
 npm install --package-lock-only

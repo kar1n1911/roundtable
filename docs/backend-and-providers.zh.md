@@ -2,7 +2,7 @@
 
 English: [backend-and-providers.md](backend-and-providers.md)
 
-引擎是一个 Cargo workspace，位于 `crates/`，共 8 个 crate。整体分层见 [ARCHITECTURE.md](../ARCHITECTURE.zh.md)，接口格式见[协议与 MCP 参考](protocol-and-mcp.zh.md)。
+引擎是一个 Cargo workspace，位于 `crates/`，共 9 个 crate。整体分层见 [ARCHITECTURE.md](../ARCHITECTURE.zh.md)，接口格式见[协议与 MCP 参考](protocol-and-mcp.zh.md)。
 
 - [各 crate 的职责](#各-crate-的职责)
 - [存储](#存储)
@@ -81,6 +81,15 @@ English: [backend-and-providers.md](backend-and-providers.md)
 | `delivery.rs` | 交付的 diff 和本地合入 |
 | `collaboration.rs` | 执行者之间的协作请求。有测试，还没有接入执行流程 |
 
+### rt-control
+
+每个资源包含 `meta`（类型、名称、代次和资源版本）、`spec` 与 `status`。[资源定义](../crates/rt-control/src/crd.rs) 将章程、节点、提案、RFC、任务、交付物和带时间戳的事件汇入 `RunSnapshot`。
+
+- `room.rs` 和 `seats.rs` 优先解析显式节点，包括 `claude-skeptic` 等角色别名。否则服务使用房间中未暂停、未排除且有适配器的成员。不足两席时默认使用 Claude（`claude-opus-5-6`）和 Codex（`gpt-6.3-astra`）。模型字段为空时也使用这些默认值。同一入口的不同角色保留真实公司归属。每次调用使用独立会话、房间权限及项目目录，没有项目时使用当前目录。
+- `controllers.rs` 给就绪节点分配租约，执行独立提案和匿名互评。综合席位裁决分歧并生成契约。`parse.rs` 检查两到三个任务的依赖，拒绝缺失引用和环路。
+- `work.rs` 并行调度独立任务。下游执行者可咨询上游作者。有健康的其他公司节点时等待其复核，否则改用同公司其他席位，仅剩一席时另开会话自审。第二次仍有异议时记录 `ReviewLimit`，成果继续进入汇总，但不计为通过复核。调用失败会释放租约并降级节点。最终文档按章节保留来源。
+- `store.rs` 在每次通知前原子替换数据目录中的 `control-runs/<room>/<runId>.json`。文件锁保证跨进程每个房间只运行一轮，不同房间可并行。`main` 还读取旧版 `control-runs/<runId>.json`。进程中断且没有持锁者时，运行显示为失败。
+
 ### rt-server
 
 | 文件 | 内容 |
@@ -92,12 +101,12 @@ English: [backend-and-providers.md](backend-and-providers.md)
 | `studies.rs` | 发起研究并保存进度 |
 | `drafting.rs`、`plans.rs` | 起草、修改、审批和合入计划 |
 | `execution.rs` | 执行已批准的计划 |
-| `mcp_stdio.rs`、`tools.rs` | MCP 的收发与 10 个工具 |
+| `mcp_stdio.rs`、`tools.rs` | MCP 的收发与 11 个工具 |
 | `config.rs` | 检测并写入外部客户端的 MCP 配置 |
 
 ### rt-cli
 
-只有 `main.rs`：解析参数并调用 `rt-server`，生成的程序名为 `roundtable`。
+`main.rs` 解析 `roundtable` 命令，`demo.rs` 执行 `converge` 或别名 `demo`。网页模式启动完整的 `rt-server` 应用。
 
 ## 存储
 

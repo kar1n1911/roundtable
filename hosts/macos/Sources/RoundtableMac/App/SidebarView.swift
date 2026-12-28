@@ -107,6 +107,8 @@ private struct WorkspaceBadge: View {
 
     var body: some View {
         switch workspace {
+        case .convergence:
+            if store.controlRunning { StatusBadge(status: .running) }
         case .research:
             if store.study?.isActive == true { StatusBadge(status: .studying) }
         case .plan:

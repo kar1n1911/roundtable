@@ -17,7 +17,7 @@ The daemon listens only on `127.0.0.1`. The default port is 4317.
 
 | Request | Response |
 |---|---|
-| `GET /api/health` | `{"ok":true,"online":true,"version":"2.0.0-alpha.2"}` |
+| `GET /api/health` | `{"ok":true,"online":true,"version":"2.0.0-alpha.3"}` |
 | `POST /api/rpc` | See [RPC methods](#rpc-methods) |
 | `GET /api/events` | Server-sent events (SSE) |
 | `GET /`, `/app.js`, `/app.css`, `/assets/*` | Static files from `--ui-dir`, defaulting to `dist/ui` under the working directory. Missing files return 404 |
@@ -69,6 +69,10 @@ The API has 14 methods. Where optional, `room` defaults to `main`.
 | Method | Parameters | Result |
 |---|---|---|
 | `studio.command` | [`StudioCommand`](#studiocommand) | [`RoomSnapshot`](#roomsnapshot) |
+| `control.runs` | Optional `room` | `{runs: RunSummary[]}`, newest first |
+| `control.snapshot` | Optional `room`, `runId` | Requested, active, latest saved or idle `RunSnapshot` |
+| `control.start` | `goal`, optional `room`, `title`, `nodes: string[]` | Initial `RunSnapshot`. Rejects a second active run in the room |
+| `control.cancel` | Optional `room` | Stopped `RunSnapshot` with phase `Failed` and a cancellation event |
 | `studio.rooms` | None | `current`, `rooms[]` (`room`, `project`) |
 | `studio.history` | `room` | `items[]` (`round`, `question`, `phases`, `source`), newest first |
 | `studio.report` | `room`, `round`, `phase` | `documents[]` (`label`, `who`, `body`) |
@@ -82,6 +86,12 @@ The API has 14 methods. Where optional, `room` defaults to `main`.
 | `templates.presets` | None | `presets[]` (`version`, `name`, `members`, `json`) |
 | `mcp.targets` | None | `targets[]` (`id`, `label`, `configPath`, `installed`, `binaryPath`). Reads configuration only |
 | `mcp.install` | `target` (`claude`, `codex` or `cursor`), optional `binaryPath` | Writes configuration and returns the same fields as `mcp.targets` |
+
+### Convergence snapshots
+
+All four control methods default to room `main`. Start returns immediately. Subscribe to `room.updated` on `/api/events` and fetch the snapshot again for that room. For a run owned by a separate CLI or MCP process, poll for changes. The owner must stay alive until delivery.
+
+A summary contains `runId`, `title`, `phase`, `startedAt` and nullable `finishedAt`. A snapshot contains `runId`, `running`, `charter`, `nodes`, `proposals`, `rfc`, `workItems`, `delivery` and `events`. An idle snapshot has an empty ID. For completed runs, read `delivery.status.unifiedMarkdown` and follow each `lineage[].sourceWorkItems` entry to a work item’s `meta.name`. Only an OK final review contributes to `verifiedBy`.
 
 ### Examples
 
@@ -239,6 +249,7 @@ The project maintains all three implementations by hand. Update the correspondin
 
 | Change | Rust | Web | macOS |
 |---|---|---|---|
+| Convergence | `crates/rt-control/src/crd.rs` | `ui/src/protocol/control.ts` | `Models/ControlModels.swift` |
 | Entities | `crates/rt-protocol/src/entities.rs` | `ui/src/protocol/types.ts` | `Models/Entities.swift`, `Research.swift`, `Catalog.swift` |
 | Commands | `crates/rt-protocol/src/rpc.rs` | `ui/src/protocol/commands.ts` | `Models/StudioCommand.swift` |
 | RPC methods | `crates/rt-server/src/rpc.rs` | `ui/src/protocol/rpc.ts` | `Engine/RpcMethods.swift` |
@@ -258,6 +269,7 @@ macOS paths are relative to `hosts/macos/Sources/RoundtableMac/`.
 
 | Tool | Required | Common options | Behavior |
 |---|---|---|---|
+| `converge` | `action`, plus `goal` for `start` | `room`, `nodes`, `run_id` | `start`, `status`, `runs` and `cancel` map to the four control RPCs |
 | `goal` | `goal` | `project`, `kind`, `replace` | Draft a plan or start research. Form a team automatically if the room has no members |
 | `wait_result` |  | `round`, `seconds` | Wait for a result. Defaults to 45 seconds, maximum 600 |
 | `plan_revise` | `round`, `change` |  | Revise a draft awaiting approval using the user's feedback |
@@ -269,7 +281,7 @@ macOS paths are relative to `hosts/macos/Sources/RoundtableMac/`.
 | `research_control` | `round`, `operation` | `member` | Set `operation` to `retry`, `skip` or `cancel` |
 | `roundtable` | `room`, `who`, `op` | `body`, `id`, `after` | Read and write the task board directly |
 
-`tools/list` returns the same property set for all ten tools. Each tool ignores unrelated properties. Each `inputSchema` is an object with `additionalProperties: false` and the required fields listed above.
+The 11 tools include a dedicated schema for `converge`. It defaults to `main`. Use `status` with `run_id` for a saved run. RPC uses `runId` instead. The ten other tools share the properties below. Each `inputSchema` is an object with `additionalProperties: false` and the required fields listed above.
 
 - Strings include `room`, `project`, `goal`, `kind`, `round`, `change`, `body`, `who`, `op`, `operation` and `member`. The string `permission` accepts `read`, `workspace` or `full`.
 - `seconds`, `budget`, `id` and `after` are integers. `participants` is an array of strings. `recover` and `replace` are booleans.

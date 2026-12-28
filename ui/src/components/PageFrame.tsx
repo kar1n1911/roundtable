@@ -9,7 +9,8 @@ interface PageFrameProps {
   footer?: ReactNode
   /** Changes when content was added at the end; the page then stays at the bottom. */
   followKey?: string | number
-  wide?: boolean
+  /** `full` leaves the width to the window, for pages with columns of their own. */
+  wide?: boolean | 'full'
 }
 
 export function PageFrame({ children, footer, followKey, wide }: PageFrameProps) {
@@ -21,7 +22,7 @@ export function PageFrame({ children, footer, followKey, wide }: PageFrameProps)
       element.scrollTop = element.scrollHeight
     }
   }, [followKey])
-  const width = wide ? 'max-w-[1180px]' : 'max-w-[860px]'
+  const width = wide === 'full' ? 'max-w-[1640px]' : wide ? 'max-w-[1180px]' : 'max-w-[860px]'
   return (
     <>
       <div
@@ -32,7 +33,7 @@ export function PageFrame({ children, footer, followKey, wide }: PageFrameProps)
           isAtEnd.current = scrollHeight - scrollTop - clientHeight < FOLLOW_DISTANCE_PX
         }}
       >
-        <div className={`mx-auto flex flex-col gap-4 ${width}`}>{children}</div>
+        <div className={`@container/page mx-auto flex flex-col gap-4 ${width}`}>{children}</div>
       </div>
       {footer && (
         <footer className="max-h-[60%] shrink-0 overflow-y-auto px-5 pb-4">

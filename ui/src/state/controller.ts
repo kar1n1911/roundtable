@@ -55,6 +55,7 @@ export class StudioController {
   /** Also the retry path when the backend was not running at startup. */
   async refresh(): Promise<void> {
     if (!this.store.state.room) return this.loadInitialRoom()
+    this.store.markRoomChanged()
     await Promise.all([this.loadSnapshot(), this.loadRooms(), this.loadWorkflows()])
     void this.loadRoomStatuses(this.store.state.rooms)
     if (this.store.state.activeTab === 'history') await this.loadHistory()
@@ -243,6 +244,7 @@ export class StudioController {
   }
 
   private refreshInBackground(): void {
+    this.store.markRoomChanged()
     // A short command returns a newer snapshot itself.
     if (this.store.state.submitting.has(this.store.state.room)) return
     const work = this.store.state.room ? this.loadSnapshot() : this.loadInitialRoom()

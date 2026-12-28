@@ -9,6 +9,9 @@ impl AppService {
     pub async fn rpc(&self, method: &str, params: Value) -> Result<Value> {
         let room = params["room"].as_str().unwrap_or("main");
         match method {
+            "control.runs" | "control.snapshot" | "control.start" | "control.cancel" => {
+                self.control_rpc(room, method, &params).await
+            }
             "studio.command" => Ok(json!(self.command(serde_json::from_value(params)?).await?)),
             "materials.extract" => {
                 let paths = serde_json::from_value(params["paths"].clone())?;

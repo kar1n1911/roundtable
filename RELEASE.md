@@ -6,7 +6,7 @@ Use this checklist for app and engine releases tagged `app-v*`. See [Testing and
 
 Get user authorization before publishing. Complete the checks before tagging and document any skipped items in the release notes.
 
-The current test target is `2.0.0-alpha.2`. Its planned app tag is `app-v2.0.0-alpha.2`.
+The current test target is `2.0.0-alpha.3`. Its planned app tag is `app-v2.0.0-alpha.3`.
 
 ## 1. Code
 
@@ -22,6 +22,8 @@ The current test target is `2.0.0-alpha.2`. Its planned app tag is `app-v2.0.0-a
 - [ ] Trigger `release-desktop` manually and verify that both platforms build successfully.
 
 ## 2. Engine and CLI
+
+Verify all nine crates with the locked workspace tests. Check that the 11 MCP tools include `converge`. Open each of the seven workspaces, then select a saved convergence run and follow a section back to its reviewed task.
 
 Use a temporary data directory.
 
@@ -41,7 +43,7 @@ Test the packaged `Roundtable.app`. Running the executable in the source tree sk
 - [ ] Check that the engine starts automatically and the app works even when another program occupies port 4317.
 - [ ] Close the window, confirm the app stays in the menu bar and reopen it from the Dock.
 - [ ] Quit the app and confirm that the engine it started exits too. Check that the app asks first when work is in progress.
-- [ ] Check colors in all six workspaces, popovers and system controls under each of the four styles.
+- [ ] Check colors in all seven workspaces, popovers and system controls under each of the four styles.
 - [ ] Test the menu bar popover, ⌘K command palette, material drag and drop, full access confirmation and system notifications.
 - [ ] Document signing status, supported processors and macOS versions in the release notes.
 
@@ -50,12 +52,12 @@ Test the packaged `Roundtable.app`. Running the executable in the source tree sk
 - [ ] Install `Roundtable_x64-setup.exe` without administrator privileges. Install and uninstall the `.msi` package.
 - [ ] Upgrade over the previous version and verify that existing data survives.
 - [ ] Close the window and check that the app stays in the tray, the tray menu shows accurate status and Quit ends the process.
-- [ ] Inspect all six pages in all four styles.
+- [ ] Inspect all seven pages in all four styles.
 - [ ] Connect an external client using `roundtable-desktop mcp`.
 
 ## 5. MCP and permissions
 
-- [ ] Confirm `tools/list` returns ten tools. None may approve plans, decide blocked tasks or merge branches.
+- [ ] Confirm `tools/list` returns 11 tools. None may approve plans, decide blocked tasks or merge branches.
 - [ ] Pass a `permission` value that differs from the room setting. Expect an error and unchanged permissions.
 - [ ] Check that the `roundtable` tool cannot impersonate 用户 (the user) or existing members, reclaim tasks or close them.
 - [ ] In a temporary home directory, run one-click setup for Claude Code, Codex and Cursor. Confirm existing settings survive and repeated runs create no duplicates.

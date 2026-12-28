@@ -71,6 +71,7 @@ extension WorkflowMode {
 
 /// Everything typed or attached in one room that has not been sent yet.
 struct RoomDraft: Hashable, Sendable {
+    var controlGoal = ""
     var question = ""
     var materials: [StudyMaterial] = []
     var continuation: ContinuationSource?

@@ -7,7 +7,7 @@ import { IconButton } from './ui'
 import { t } from '../i18n'
 
 export const isMac = /Mac/.test(navigator.platform)
-const SHORTCUT_KEY = isMac ? '⌘' : 'Ctrl'
+export const SHORTCUT_KEY = isMac ? '⌘' : 'Ctrl'
 
 interface TitleBarProps {
   railOpen: boolean

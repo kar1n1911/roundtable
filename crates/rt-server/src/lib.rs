@@ -1,3 +1,4 @@
+mod control;
 mod drafting;
 mod config;
 mod discussion;

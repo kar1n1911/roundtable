@@ -20,7 +20,8 @@ English: [ARCHITECTURE.md](ARCHITECTURE.md)
 ```
 rt-protocol → rt-infra → rt-providers → rt-team     ┐
                                         rt-research ├→ rt-server → ui 与 hosts
-                                        rt-plan     ┘
+                                        rt-plan     ┤
+                                        rt-control  ┘
 ```
 
 | 层 | 位置 | 职责 |
@@ -28,11 +29,13 @@ rt-protocol → rt-infra → rt-providers → rt-team     ┐
 | 0 协议 | `crates/rt-protocol` | 实体、角色、思考等级和 RPC 命令。不做任何 I/O |
 | 1 基础设施 | `crates/rt-infra` | SQLite 存储、数据目录、Git、文档提取、子进程 |
 | 2 模型入口 | `crates/rt-providers` | 各家 CLI 和 HTTP 接口的统一适配 |
-| 3 领域 | `crates/rt-team`、`rt-research`、`rt-plan` | 选人与讨论、盲审研究、计划与交付。`rt-research` 会用到 `rt-team` 的选人规则 |
+| 3 领域 | `crates/rt-team`、`rt-research`、`rt-plan`、`crates/rt-control` | 选人与讨论、盲审研究、计划与交付。`rt-research` 会用到 `rt-team` 的选人规则 |
 | 4 服务 | `crates/rt-server` | `AppService`、本地 HTTP 与 SSE（`http_rpc.rs`）、方法表（`rpc.rs`）、MCP（`mcp_stdio.rs` 与 `tools.rs`） |
 | 5 入口 | `ui/`、`hosts/`、`crates/rt-cli` | 界面、macOS 应用、Windows 桌面版、Orca 插件和命令行 |
 
 计算尽量写成纯函数（选人、调度、状态转换），读写数据库和启动进程放在外层。
+
+工作区共有 9 个 Rust crate。领域层的 [rt-control](crates/rt-control/src/controllers.rs) 比较资源的目标规格 `spec` 和实际状态 `status`，据此选择下一步。章程驱动独立提案、RFC 裁决、任务依赖图和统一交付。每次变更都会更新资源版本、保存房间运行快照并通知订阅者。`AppService` 向两套界面和 MCP 提供同一份运行记录，命令行也能直接运行调和器。
 
 ## 通信约定
 
@@ -76,7 +79,7 @@ ui/src/
   app/          create-studio.ts 汇总服务，studio.tsx 提供 hooks，App.tsx 是窗口布局
   components/   标题栏、侧栏、命令面板、表单、图标、Markdown、diff 等控件
   features/     按业务分组的部件：research、plan、tasks、members、rooms
-  pages/        六个页面，每个文件一页
+  pages/        七个页面，每个文件一页
   materials/    在浏览器内提取附件文字
   styles/       themes.css 是四种风格的设计变量，其余文件是控件和正文样式
 ```
@@ -171,7 +174,7 @@ scripts/package-macos-app.sh
 | `Engine/` | 查找、启动和停止引擎，RPC 与事件流 |
 | `State/` | `StudioStore`：当前房间、草稿、命令和提示，所有视图共用一份 |
 | `Theme/`、`Components/` | 四种风格的配色与通用控件，含 Markdown、公式、diff 和依赖图 |
-| `App/`、`Workspaces/` | 窗口、菜单栏、设置，以及六个工作区 |
+| `App/`、`Workspaces/` | 窗口、菜单栏、设置，以及七个工作区 |
 
 引擎的连接规则：
 

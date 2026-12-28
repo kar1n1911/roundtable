@@ -5,13 +5,12 @@ import { Badge, Button, Card, Disclosure, Hint, Prose, Row, Warning } from '../c
 import { PLAN_STATE_LABELS } from '../features/labels'
 import { DraftingBanner, GenerateForm, RevisionForm } from '../features/plan/DraftForms'
 import { PlanDelivery } from '../features/plan/PlanDelivery'
+import { isReplaceable } from '../features/plan/plan-drafting'
 import { PlanTasks } from '../features/plan/PlanTasks'
 import { engineText } from '../state/errors'
 import { type PlanView, readPlan, readStudy } from '../state/room-views'
 import { t } from '../i18n'
 
-/** Statuses after which a new goal may replace the plan. A draft is revised instead. */
-const REPLACEABLE_STATUSES = new Set(['done', 'cancelled', 'stopped', 'failed', 'blocked'])
 const ATTENTION_STATUSES = new Set(['draft', 'blocked', 'failed'])
 
 function PlanHeader({ plan }: { plan: PlanView }) {
@@ -94,7 +93,7 @@ function PlanContent({ plan, repo, isDrafting }: { plan: PlanView; repo: string;
       {plan.status === 'done' && <PlanDelivery plan={plan} />}
       {plan.spec && <PlanTasks plan={plan} />}
       {awaitsApproval && <RevisionForm plan={plan} repo={repo} />}
-      {REPLACEABLE_STATUSES.has(plan.status) && !isDrafting && (
+      {isReplaceable(plan) && !isDrafting && (
         <GenerateForm repo={repo} title={t('开始新计划')} />
       )}
     </>

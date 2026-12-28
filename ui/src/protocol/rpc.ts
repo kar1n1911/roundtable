@@ -1,5 +1,6 @@
 /** The complete `POST /api/rpc` method table: parameters and result per method. */
 import type { StudioCommand } from './commands'
+import type { RunSnapshot, RunSummary } from './control'
 import type {
   McpTargetInfo,
   ModelCatalog,
@@ -34,6 +35,14 @@ export interface RpcMethodMap {
     params: { room: string; id: string }
     result: { items: WorkflowTemplate[] }
   }
+  'control.runs': { params: { room: string }; result: { runs: RunSummary[] } }
+  /** Without a run ID, the engine answers with the active run or else the latest one. */
+  'control.snapshot': { params: { room: string; runId?: string | null }; result: RunSnapshot }
+  'control.start': {
+    params: { room: string; goal: string; title?: string; nodes?: string[] }
+    result: RunSnapshot
+  }
+  'control.cancel': { params: { room: string }; result: RunSnapshot }
   'plan.diff': { params: { room: string }; result: PlanDiffView }
   'mcp.targets': { params: Record<string, never>; result: { targets: McpTargetInfo[] } }
   'mcp.install': { params: { target: string }; result: { targets: McpTargetInfo[] } }

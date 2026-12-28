@@ -20,7 +20,8 @@ The diagram shows build order. Dependencies run from right to left. Each layer h
 ```
 rt-protocol → rt-infra → rt-providers → rt-team     ┐
                                         rt-research ├→ rt-server → ui and hosts
-                                        rt-plan     ┘
+                                        rt-plan     ┤
+                                        rt-control  ┘
 ```
 
 | Layer | Location | Responsibility |
@@ -28,11 +29,13 @@ rt-protocol → rt-infra → rt-providers → rt-team     ┐
 | 0 Protocol | `crates/rt-protocol` | Entities, roles, reasoning effort and RPC commands. No I/O |
 | 1 Infrastructure | `crates/rt-infra` | SQLite storage, data directories, Git, document extraction and child processes |
 | 2 Providers | `crates/rt-providers` | Common adapters for provider CLIs and HTTP APIs |
-| 3 Domain | `crates/rt-team`, `rt-research`, `rt-plan` | Staffing and discussion, blind research, planning and delivery. `rt-research` uses the staffing rules in `rt-team` |
+| 3 Domain | `crates/rt-team`, `rt-research`, `rt-plan`, `crates/rt-control` | Staffing and discussion, blind research, planning and delivery. `rt-research` uses the staffing rules in `rt-team` |
 | 4 Service | `crates/rt-server` | `AppService`, local HTTP and SSE (`http_rpc.rs`), method table (`rpc.rs`) and MCP (`mcp_stdio.rs` and `tools.rs`) |
 | 5 Entry points | `ui/`, `hosts/`, `crates/rt-cli` | UIs, macOS app, Windows desktop app, Orca plugin and CLI |
 
 Prefer pure functions for staffing, scheduling and state transitions. Keep database access and process launches in the outer layers.
+
+The workspace contains nine Rust crates. The domain crate [rt-control](crates/rt-control/src/controllers.rs) reconciles each resource’s desired `spec` with its observed `status`. A charter drives independent proposals, RFC decisions, a work dependency graph and one delivery. Each change updates resource versions, saves a room snapshot and signals subscribers. `AppService` exposes the same run to both UIs and MCP. The CLI can also run the reconciler directly.
 
 ## Communication
 
@@ -78,7 +81,7 @@ ui/src/
                 App.tsx defines the window layout
   components/   Title bar, sidebar, command palette, forms, icons, Markdown and diffs
   features/     Components grouped by research, plan, tasks, members and rooms
-  pages/        Six pages, one per file
+  pages/        Seven pages, one per file
   materials/    Browser-side text extraction from attachments
   styles/       themes.css defines variables for four styles.
                 Other files style controls and body text
@@ -174,7 +177,7 @@ The last command also builds the engine and produces `dist/macos/Roundtable.app`
 | `Engine/` | Engine lookup, startup and shutdown, RPC and event streaming |
 | `State/` | One `StudioStore` shared by all views for the current room, drafts, commands and notices |
 | `Theme/`, `Components/` | Four palettes and shared controls, including Markdown, formulas, diffs and dependency graphs |
-| `App/`, `Workspaces/` | Windows, menu bar, settings and six workspaces |
+| `App/`, `Workspaces/` | Windows, menu bar, settings and seven workspaces |
 
 #### Engine connection
 

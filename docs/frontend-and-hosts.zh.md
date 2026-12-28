@@ -11,6 +11,12 @@ English: [frontend-and-hosts.md](frontend-and-hosts.md)
 
 两套界面需要各自实现同一项功能。协议改动的同步位置见[同步清单](protocol-and-mcp.zh.md#修改协议时的同步清单)。
 
+## 收敛 · 统一
+
+收敛排在首位。macOS 用 `⌘1` 打开，`⌘2` 到 `⌘7` 切换其他工作区。两套界面都监听 `room.updated`，通过控制面 RPC 加载运行记录。新一轮运行时仍可用选择器查阅旧成果。
+
+React 在 [FlowGraph.tsx](../ui/src/features/convergence/FlowGraph.tsx) 中用 SVG 绘制连线，SwiftUI 在 [ConvergenceFlowCanvas.swift](../hosts/macos/Sources/RoundtableMac/Components/ConvergenceFlowCanvas.swift) 中使用 Canvas。实线表示依赖，虚线表示咨询。选择提案、RFC 或任务即可查看证据，包括每版成果与复核意见。分歧表并排列出立场和裁决。统一 Markdown 可按章节追溯来源任务和复核者。「转为实施计划」把目标与摘要填入项目计划表单，用户另行启动起草。
+
 ## macOS 应用
 
 位于 `hosts/macos`，是一个 Swift Package，使用 Swift 6 语言模式，支持 macOS 14 及以上，没有第三方依赖，也不使用 WebView。
@@ -36,7 +42,7 @@ hosts/macos/.build/debug/RoundtableMac
 | `State/` | `StudioStore`，所有视图共用一份，以及系统通知 |
 | `Theme/` | 四种风格的配色、卡片和液态玻璃 |
 | `Components/` | 通用控件：Markdown、公式、diff、依赖图、命令面板、胶囊选择器 |
-| `Workspaces/` | 六个工作区的页面 |
+| `Workspaces/` | 七个工作区的页面 |
 | `App/` | 应用入口、主窗口、侧栏、席位栏、工具栏、菜单栏弹窗和设置 |
 
 ### 引擎的启动与连接
@@ -157,7 +163,7 @@ Orca 的 `panel.tsx` 初始值为 `system`。面板和 Worker 都使用 `sidebar
 | `app/` | 服务的组装、React hooks 和窗口布局 |
 | `components/` | 通用控件 |
 | `features/` | 按业务分组的部件 |
-| `pages/` | 六个页面 |
+| `pages/` | 七个页面 |
 | `materials/` | 在浏览器内提取附件文字 |
 | `styles/` | 设计变量和样式 |
 

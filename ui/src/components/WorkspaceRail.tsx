@@ -1,5 +1,6 @@
-/** Left rail: projects, permission of the open one, and the six views. */
+/** Left rail: projects, permission of the open one, and the views. */
 import { useSnapshot, useStudio, useStudioState } from '../app/studio'
+import { isRunActive } from '../features/convergence/run-view'
 import { OpenRoomPanel } from '../features/rooms/OpenRoomPanel'
 import { PermissionSwitch } from '../features/rooms/PermissionSwitch'
 import { RoomList } from '../features/rooms/RoomList'
@@ -12,6 +13,7 @@ import { Badge } from './ui'
 import { t } from '../i18n'
 
 const TAB_ICONS: Record<StudioTab, IconName> = {
+  convergence: 'convergence',
   research: 'research',
   plan: 'plan',
   discussion: 'discussion',
@@ -23,7 +25,9 @@ const PLAN_STATUSES = new Set<RoomStatus>(['planning', 'running'])
 
 function TabBadge({ tab, snapshot }: { tab: StudioTab; snapshot: RoomSnapshot }) {
   const isDrafting = useStudioState((state) => state.drafting.has(state.room))
+  const isConverging = useStudioState((state) => isRunActive(state.convergence))
   const status = roomStatus(snapshot)
+  if (tab === 'convergence') return isConverging ? <Badge tone="good">{t('收敛中')}</Badge> : null
   if (tab === 'research') return status === 'studying' ? <Badge tone="good">{t('进行中')}</Badge> : null
   if (tab === 'tasks') {
     const unfinished = snapshot.tasks.filter((task) => task.state !== 'done').length

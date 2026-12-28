@@ -2923,7 +2923,7 @@ dependencies = [
 
 [[package]]
 name = "roundtable-desktop"
-version = "2.0.0-alpha.2"
+version = "2.0.0-alpha.3"
 dependencies = [
  "chrono",
  "rt-infra",
@@ -2939,8 +2939,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "rt-control"
+version = "2.0.0-alpha.3"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "httparse",
+ "regex",
+ "rt-protocol",
+ "rt-providers",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "uuid",
+]
+
+[[package]]
 name = "rt-infra"
-version = "2.0.0-alpha.2"
+version = "2.0.0-alpha.3"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2960,7 +2978,7 @@ dependencies = [
 
 [[package]]
 name = "rt-plan"
-version = "2.0.0-alpha.2"
+version = "2.0.0-alpha.3"
 dependencies = [
  "chrono",
  "hex",
@@ -2979,7 +2997,7 @@ dependencies = [
 
 [[package]]
 name = "rt-protocol"
-version = "2.0.0-alpha.2"
+version = "2.0.0-alpha.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -2988,7 +3006,7 @@ dependencies = [
 
 [[package]]
 name = "rt-providers"
-version = "2.0.0-alpha.2"
+version = "2.0.0-alpha.3"
 dependencies = [
  "chrono",
  "parking_lot",
@@ -3006,7 +3024,7 @@ dependencies = [
 
 [[package]]
 name = "rt-research"
-version = "2.0.0-alpha.2"
+version = "2.0.0-alpha.3"
 dependencies = [
  "chrono",
  "rt-infra",
@@ -3023,12 +3041,13 @@ dependencies = [
 
 [[package]]
 name = "rt-server"
-version = "2.0.0-alpha.2"
+version = "2.0.0-alpha.3"
 dependencies = [
  "anyhow",
  "bytes",
  "chrono",
  "parking_lot",
+ "rt-control",
  "rt-infra",
  "rt-plan",
  "rt-protocol",
@@ -3045,7 +3064,7 @@ dependencies = [
 
 [[package]]
 name = "rt-team"
-version = "2.0.0-alpha.2"
+version = "2.0.0-alpha.3"
 dependencies = [
  "chrono",
  "regex",

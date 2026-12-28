@@ -18,9 +18,12 @@ pub enum ServerEvent {
     RoomUpdated { room: String },
 }
 #[derive(Clone)]
-pub struct AppService(Arc<Inner>);
+pub struct AppService(pub(crate) Arc<Inner>);
 type Controls = HashMap<String, (String, mpsc::Sender<rt_research::runner::Control>)>;
 pub struct Inner {
+    pub(crate) controls: Mutex<HashMap<String, Arc<rt_control::ControlPlane>>>,
+    pub(crate) executor: Arc<dyn rt_control::PeerExecutor>,
+    pub(crate) data_dir: PathBuf,
     pub(crate) state: StateRepo,
     pub(crate) board: RoomsRepo,
     pub(crate) providers: ProviderRegistry,
@@ -43,6 +46,15 @@ impl AppService {
         Self::with_registry(dir, ProviderRegistry::at(dir.into()))
     }
     pub fn with_registry(dir: &Path, providers: ProviderRegistry) -> Result<Self> {
+        let executor = Arc::new(rt_control::ProviderExecutor(providers.clone()));
+        Self::with_executor(dir, providers, executor)
+    }
+
+    pub fn with_executor(
+        dir: &Path,
+        providers: ProviderRegistry,
+        executor: Arc<dyn rt_control::PeerExecutor>,
+    ) -> Result<Self> {
         let state = StateRepo::open(dir)?;
         let board = RoomsRepo::open(dir)?;
         let scratch = dir.join("scratch");
@@ -50,6 +62,9 @@ impl AppService {
         Ok(Self(Arc::new(Inner {
             state,
             board,
+            controls: Default::default(),
+            executor,
+            data_dir: dir.into(),
             providers,
             studies: Default::default(),
             plans: Default::default(),

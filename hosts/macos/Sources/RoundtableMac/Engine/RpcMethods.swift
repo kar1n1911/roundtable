@@ -98,3 +98,29 @@ extension RpcClient {
         }
     }
 }
+
+extension RpcClient {
+    private struct Runs: Decodable { let runs: [RunSummary] }
+
+    func controlRuns(room: String) async throws -> [RunSummary] {
+        let response: Runs = try await call("control.runs", ["room": room])
+        return response.runs
+    }
+
+    func controlSnapshot(room: String, runId: String? = nil) async throws -> RunSnapshot {
+        var params: Params = ["room": .string(room)]
+        if let runId { params["runId"] = .string(runId) }
+        return try await call("control.snapshot", params)
+    }
+
+    func controlStart(room: String, goal: String, title: String? = nil, nodes: [String]? = nil) async throws -> RunSnapshot {
+        var params: Params = ["room": .string(room), "goal": .string(goal)]
+        if let title { params["title"] = .string(title) }
+        if let nodes { params["nodes"] = .array(nodes.map(JSONValue.string)) }
+        return try await call("control.start", params)
+    }
+
+    func controlCancel(room: String) async throws -> RunSnapshot {
+        try await call("control.cancel", ["room": room])
+    }
+}
