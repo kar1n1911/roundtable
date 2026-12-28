@@ -1,224 +1,229 @@
-# 引擎与模型入口开发指南
+# Engine and provider development
 
-引擎是一个 Cargo workspace，位于 `crates/`，共 8 个 crate。整体分层见 [ARCHITECTURE.md](../ARCHITECTURE.md)，接口格式见[协议与 MCP 参考](protocol-and-mcp.md)。
+中文文档: [backend-and-providers.zh.md](backend-and-providers.zh.md)
 
-- [各 crate 的职责](#各-crate-的职责)
-- [存储](#存储)
-- [并发与锁](#并发与锁)
-- [计划的执行过程](#计划的执行过程)
-- [新增模型入口](#新增模型入口)
-- [环境变量](#环境变量)
+The Rust engine consists of eight crates in the Cargo workspace under `crates/`. See [Architecture](../ARCHITECTURE.md) for the layers and [Protocol and MCP](protocol-and-mcp.md) for the wire formats.
 
-## 各 crate 的职责
+- [Crate dependencies](#crate-dependencies)
+- [Storage](#storage)
+- [Concurrency and locking](#concurrency-and-locking)
+- [Plan execution](#plan-execution)
+- [Adding a provider](#adding-a-provider)
+- [Environment variables](#environment-variables)
 
-依赖方向只能从上到下引用更靠前的 crate。全部 crate 禁用 `unsafe`。
+## Crate dependencies
+
+Each crate can depend only on crates listed earlier. All eight forbid `unsafe`.
 
 ### rt-protocol
 
-实体、角色、思考等级和命令。不做 I/O，只依赖 `serde` 和 `serde_json`。
+This crate defines entities, roles, reasoning effort and commands. It performs no I/O and depends only on `serde` and `serde_json`.
 
-| 文件 | 内容 |
+| File | Contents |
 |---|---|
-| `entities.rs` | `MemberRecord`、`RoomSnapshot`、`WorkflowTemplate`、`PlanGraphSpec` 等实体 |
-| `rpc.rs` | `StudioCommand` 及五个领域的命令 |
-| `effort.rs` | 思考等级，以及各阶段在自动模式下使用的档位 |
-| `roles.rs` | 10 种角色的名称和提示词，讨论成员的系统指令 |
+| `entities.rs` | Entities such as `MemberRecord`, `RoomSnapshot`, `WorkflowTemplate` and `PlanGraphSpec` |
+| `rpc.rs` | `StudioCommand` and commands for five domains |
+| `effort.rs` | Effort levels and the automatic setting for each phase |
+| `roles.rs` | Names and prompts for ten roles, plus system instructions for discussion participants |
 
 ### rt-infra
 
-| 文件 | 内容 |
+| File | Contents |
 |---|---|
-| `storage/rooms_repo.rs` | `rooms.db` 的消息和任务，任务状态转换规则 |
-| `storage/reports.rs` | 研究报告的发布与读取 |
-| `storage/state_repo.rs` | `scheduler.db` 的键值存储、租约、成员、权限、研究和计划状态 |
-| `git.rs` | `GitRepo`：worktree、diff、快进合入 |
-| `process.rs` | 启动子进程，处理超时与取消，不经过 shell |
-| `platform.rs` | 在 `PATH` 中查找程序，清理子进程的环境变量 |
-| `workspace.rs` | 打开或新建目录，由路径生成房间标识 |
-| `documents.rs` | 读取文本和 `.docx` 材料，截取首尾 |
-| `data_dir.rs` | 数据目录 |
+| `storage/rooms_repo.rs` | Messages and tasks in `rooms.db`, including task transition rules |
+| `storage/reports.rs` | Publishing and reading research reports |
+| `storage/state_repo.rs` | Key-value storage in `scheduler.db` for leases, members, permissions, studies and plans |
+| `git.rs` | `GitRepo` operations on worktrees, diffs and fast-forward merges |
+| `process.rs` | Direct subprocess execution without a shell, with timeouts and cancellation |
+| `platform.rs` | Executable lookup on `PATH` and child environment filtering |
+| `workspace.rs` | Opening or creating directories and deriving room IDs from paths |
+| `documents.rs` | Reading text and `.docx` files and retaining the beginning and end of long documents |
+| `data_dir.rs` | Data directory selection |
 
 ### rt-providers
 
-| 文件 | 内容 |
+| File | Contents |
 |---|---|
-| `trait_def.rs` | `ProviderAdapter`、`Request`、`SessionMode`、能力画像 `profile`、公司归属 `company` |
-| `registry.rs` | `ProviderRegistry`，登记全部入口 |
-| `adapters/` | 六个入口各一个文件，`mod.rs` 中的 `Builtin` 按标识分派 |
-| `reply_parser.rs` | 从回复中取出 JSON 对象，或 `<roundtable-final>` 标记内的终稿 |
-| `quota.rs` | 从错误文字判断是否额度不足 |
+| `trait_def.rs` | `ProviderAdapter`, `Request`, `SessionMode`, capability `profile` and provider `company` |
+| `registry.rs` | `ProviderRegistry` registration for all providers |
+| `adapters/` | One file per provider (six in total). `Builtin` in `mod.rs` dispatches by ID |
+| `reply_parser.rs` | Extraction of a JSON object or a final answer inside `<roundtable-final>` tags |
+| `quota.rs` | Detection of quota errors in diagnostic text |
 
 ### rt-team
 
-| 文件 | 内容 |
+| File | Contents |
 |---|---|
-| `staffing.rs` | 题目分类、研究选席、输入预算、讨论由谁回应。都是纯函数 |
-| `roster.rs` | 成员命令：自动组队、添加、暂停、导入预设 |
-| `templates.rs` | 预设的格式校验，编译时嵌入 `templates/` 下的 13 个文件 |
-| `discussion.rs` | `TurnTracker`，一条用户消息最多触发 4 次调用 |
+| `staffing.rs` | Pure functions for classifying questions, selecting research seats, budgeting input and choosing discussion respondents |
+| `roster.rs` | Member commands for automatic team formation, additions, pauses and preset imports |
+| `templates.rs` | Preset validation and compile-time inclusion of all 13 files under `templates/` |
+| `discussion.rs` | `TurnTracker` limits each user message to four calls |
 
 ### rt-research
 
-| 文件 | 内容 |
+| File | Contents |
 |---|---|
-| `engine.rs` | `Study` 状态、阶段转换 `advance`、各阶段的提示词 |
-| `runner.rs` | 并发调用各席位，处理自动重试、手动重试、跳过和取消 |
-| `prompt_budget.rs` | 匿名化稿件，把输入压缩到 32、64 或 96 KiB |
-| `continuation.rs` | 续研：读取来源阶段的公开稿件 |
-| `workflows.rs` | 四个内置工作流，自定义工作流的校验和保存 |
+| `engine.rs` | `Study` state, phase transitions via `advance` and phase prompts |
+| `runner.rs` | Concurrent seat calls, automatic and manual retries, skips and cancellation |
+| `prompt_budget.rs` | Anonymizing drafts and fitting input into 32, 64 or 96 KiB |
+| `continuation.rs` | Reading published drafts from the source phase for follow-up research |
+| `workflows.rs` | Four built-in workflows and validation and storage of custom workflows |
 
 ### rt-plan
 
-| 文件 | 内容 |
+| File | Contents |
 |---|---|
-| `schema.rs` | 路径安全检查、拓扑排序、读写冲突检查、`spec_hash` |
-| `scheduler.rs` | 执行者与复核者的选择、时长预估 |
-| `sandbox.rs` | 导出隔离副本，用文件摘要找出改动 |
-| `gates.rs` | 运行验收检查和项目测试 |
-| `runner.rs` | 一个任务从实现、检查、复核到提交的过程 |
-| `delivery.rs` | 交付的 diff 和本地合入 |
-| `collaboration.rs` | 执行者之间的协作请求。有测试，还没有接入执行流程 |
+| `schema.rs` | Path safety, topological sorting, read/write conflicts and `spec_hash` |
+| `scheduler.rs` | Implementer and reviewer selection and duration estimates |
+| `sandbox.rs` | Exporting isolated copies and detecting changes by file digest |
+| `gates.rs` | Acceptance checks and project tests |
+| `runner.rs` | Implementation, checks, review and commit for a single task |
+| `delivery.rs` | Delivery diff and local merge |
+| `collaboration.rs` | Requests between implementers. Tests cover these requests, but the runner does not use them yet |
 
 ### rt-server
 
-| 文件 | 内容 |
+| File | Contents |
 |---|---|
-| `service.rs` | `AppService`：共享状态、命令分派、快照、事件广播 |
-| `rpc.rs` | RPC 方法表 |
-| `http_rpc.rs` | HTTP、SSE、静态文件、后台租约和退出信号 |
-| `discussion.rs` | 发言、调用被选中的成员、应用成员的动作 |
-| `studies.rs` | 发起研究并保存进度 |
-| `drafting.rs`、`plans.rs` | 起草、修改、审批和合入计划 |
-| `execution.rs` | 执行已批准的计划 |
-| `mcp_stdio.rs`、`tools.rs` | MCP 的收发与 10 个工具 |
-| `config.rs` | 检测并写入外部客户端的 MCP 配置 |
+| `service.rs` | `AppService` shared state, command dispatch, snapshots and event broadcasts |
+| `rpc.rs` | RPC method table |
+| `http_rpc.rs` | HTTP, SSE, static assets, daemon lease and shutdown signals |
+| `discussion.rs` | Posting messages, calling selected members and applying their actions |
+| `studies.rs` | Starting research and saving progress |
+| `drafting.rs`, `plans.rs` | Plan drafting, revision, approval and merge |
+| `execution.rs` | Running approved plans |
+| `mcp_stdio.rs`, `tools.rs` | MCP transport and ten tools |
+| `config.rs` | Detecting and writing MCP configuration for external clients |
 
 ### rt-cli
 
-只有 `main.rs`：解析参数并调用 `rt-server`，生成的程序名为 `roundtable`。
+The only file, `main.rs`, parses arguments and calls `rt-server`. The executable is `roundtable`.
 
-## 存储
+## Storage
 
-数据目录默认为 `~/.orca-roundtable`，由 `--data-dir` 或 `ROUNDTABLE_DATA_DIR` 改变。Unix 上新建时权限为 0700。
+The data directory defaults to `~/.orca-roundtable`. Override it with `--data-dir` or `ROUNDTABLE_DATA_DIR`. On Unix the engine creates it with mode 0700.
 
 ```
 ~/.orca-roundtable/
-  rooms.db              消息、任务和公开报告
-  scheduler.db          键值存储
-  oauth/session.json    ChatGPT 授权，由 1.x 的登录脚本写入
-  scratch/              没有项目的房间用它作为工作目录
+  rooms.db              Messages, tasks and published reports
+  scheduler.db          Key-value store
+  oauth/session.json    ChatGPT credentials written by the 1.x login script
+  scratch/              Working directory for rooms without a project
 ```
 
-两个数据库都使用 WAL 模式，等待锁的上限为 5 秒。
+Both SQLite databases use WAL mode and wait up to five seconds for a lock.
 
 ### rooms.db
 
-| 表 | 内容 |
+| Table | Contents |
 |---|---|
-| `events` | 房间时间线，`seq` 递增，用作读取游标 |
-| `tasks` | 任务看板，状态为 `open`、`working`、`review`、`done` |
-| `reports` | 已公开的研究阶段，主键为 `(round, phase)`，发布后不再改变 |
-| `research_links` | 续研的来源轮次、阶段和类型 |
+| `events` | Room timeline. The increasing `seq` value doubles as a read cursor |
+| `tasks` | Task board with states `open`, `working`, `review` and `done` |
+| `reports` | Published research phases keyed by `(round, phase)`. Published rows are immutable |
+| `research_links` | Source round, phase and type for follow-up research |
 
-一次发布在同一个事务中写入报告、来源和时间线摘要。读取快照时最多返回 30 条事件和 50 项任务。
+Publishing writes the report, source link and timeline summary in one transaction. A snapshot includes at most 30 events and 50 tasks.
 
 ### scheduler.db
 
-只有一张表 `kv(k, v)`，值为 JSON。
+The only table, `kv(k, v)`, stores JSON values.
 
-| 键 | 内容 |
+| Key | Contents |
 |---|---|
-| `rust/lease` | 后台租约：`owner` 和 `expires_ms` |
-| `rust/members/<房间>` | 成员列表 |
-| `rust/notes/<房间>/<成员>` | 成员笔记，最多 480 字 |
-| `rust/permission/<房间>` | 项目权限，后台启动时全部删除，即恢复只读 |
-| `rust/study/<房间>` | 最近一轮研究的状态 |
-| `rust/plan/<房间>` | 最近一版计划 |
-| `rust/workflows/<房间>` | 自定义工作流 |
-| `project/<房间>` | 项目路径 |
-| `recent-projects` | 最近打开的 8 个目录 |
+| `rust/lease` | Daemon lease with `owner` and `expires_ms` |
+| `rust/members/<room>` | Member list |
+| `rust/notes/<room>/<member>` | Member notes, up to 480 characters |
+| `rust/permission/<room>` | Project permissions. The daemon deletes all these keys on startup to restore read-only access |
+| `rust/study/<room>` | Latest research round |
+| `rust/plan/<room>` | Latest plan version |
+| `rust/workflows/<room>` | Custom workflows |
+| `project/<room>` | Project path |
+| `recent-projects` | Eight most recently opened directories |
 
-`rust/` 前缀的键只有 2.0 使用。`project/`、`recent-projects` 和 `rooms.db` 的四张表与 1.x 共用，修改它们的结构会影响 1.x。
+Only 2.0 uses keys under `rust/`. Changes to `project/`, `recent-projects` or any of the four tables in `rooms.db` also affect 1.x.
 
-项目房间的标识是 `proj_` 加上规范路径的 SHA-256 前 24 位。房间名和成员名为 1 到 48 个字符，只能包含字母、数字（含中文）、`_` 和 `-`。
+A project room ID consists of `proj_` followed by the first 24 hexadecimal digits of the SHA-256 hash of the canonical path. Room and member names must contain 1 to 48 characters. Letters (including Chinese characters), digits, `_` and `-` are allowed.
 
-## 并发与锁
+## Concurrency and locking
 
-`AppService` 是 `Arc` 包装的共享状态，可以随意克隆到任务中。
+`AppService` wraps shared state in an `Arc`. Clone it into tasks as needed.
 
-| 机制 | 作用 |
+| Mechanism | Purpose |
 |---|---|
-| `mutations`（异步互斥锁） | 除读取快照外，`studio.command` 逐条执行。`workflows.*` 和 `mcp.*` 也使用它 |
-| `studies`、`plans` | 每个房间正在进行的研究和计划，保存控制通道或取消令牌。房间忙时，成员命令和新的研究、计划会被拒绝 |
-| `events`（容量 256 的广播） | 通知 SSE 和桌面版房间有变化 |
+| `mutations` (async mutex) | Serializes `studio.command` except snapshot reads. `workflows.*` and `mcp.*` use it too |
+| `studies` and `plans` | Hold control channels or cancellation tokens for active work by room. Busy rooms reject member commands and new studies or plans |
+| `events` (broadcast capacity 256) | Notifies SSE subscribers and the desktop app of room changes |
 
-几条规则：
+- `DiscussionCommand::Read` returns before taking the lock.
+- Keep model calls outside the lock. Discussion and research use background tasks. For drafts, `DraftReservation` reserves the room and records `planning`. The service releases `mutations` during the call and reacquires it to save the draft. Other rooms stay available and the user can stop drafting in the same room.
+- Save results only if `requestId` still matches the reservation. Discard results from stopped or superseded requests. If the caller disconnects, `Drop` records `cancelled` or restores the draft from before the revision.
+- Serialize Git commands by repository. All `GitRepo` instances for the same canonical path share a lock. Each command has a 90-second timeout.
+- Use an `Immediate` transaction to check and update leases, task transitions, study cancellations and plan stops. The daemon and `roundtable mcp` can open the same database concurrently.
 
-- **读取不等锁**。`DiscussionCommand::Read` 在取锁之前返回。
-- **慢调用不持锁**。讨论和研究在后台任务中调用模型。起草计划时，`DraftReservation` 先占住房间并写入 `planning` 状态，然后释放 `mutations`，拿到草案后再取锁写入。期间其他房间不受影响，同一房间可以停止起草。
-- **起草结果只写入自己的占位**。`requestId` 不一致，说明起草已被停止或替换，结果会丢弃。调用方中途断开时，`Drop` 会把状态改为 `cancelled`，或恢复修改前的草案。
-- **Git 命令按仓库串行**。同一规范路径的 `GitRepo` 共用一把锁。单条命令时限 90 秒。
-- **跨进程的状态转换用 `Immediate` 事务**。租约、任务转换、取消研究和停止计划都在同一事务中检查并写入，因为 `roundtable mcp` 与后台可能同时打开数据库。
+### Daemon lease
 
-### 后台租约
+Only one HTTP daemon can hold the lease for a data directory. It renews every two seconds and the lease expires after six seconds. A second daemon fails at startup with “后台已运行” (daemon already running). `SIGTERM` and Ctrl+C release the lease immediately so the daemon can restart at once. After `SIGKILL`, wait for expiry.
 
-HTTP 后台每 2 秒续约一次，有效期 6 秒，用来保证同一数据目录只有一个后台，否则启动时报「后台已运行」。收到 `SIGTERM` 或 Ctrl+C 时立即释放，可以马上重新启动。被 `SIGKILL` 强制结束时来不及释放，需要等租约过期。
+### Recovery after restart
 
-### 重启之后
+Studies and plans run only in the process that started them. They do not resume after restart. Clear stale state with `research.cancel` to mark a study `cancelled` or `plan.stop` to mark a plan `stopped`. Draft a stopped plan again before running it.
 
-研究和计划只在发起它的进程中运行，重启后不会继续。残留状态由命令直接清理：`research.cancel` 把研究改为 `cancelled`，`plan.stop` 把计划改为 `stopped`。停止后的计划需要重新起草。
+## Plan execution
 
-## 计划的执行过程
+`AppService::start_plan` verifies `spec_hash` and the current commit, estimates usage and runs `build` in the background.
 
-`AppService::start_plan` 先核对 `spec_hash` 和当前提交，再预估消耗，然后在后台执行 `build`：
+1. Create a worktree in the system temporary directory and a branch named `roundtable/<uuid>`.
+2. Run tasks one at a time in topological order using `rt_plan::runner::run_task`.
+   1. Run `checks` on an unchanged copy. Each `new` check must fail and each `keep` check must pass.
+   2. Export only `inputs` and `files` for the implementer to work on.
+   3. Reject changes outside `files`. Freeze the resulting file contents.
+   4. Apply the changes to a copy containing all tracked files. Run `checks` and the project tests.
+   5. Have the reviewer inspect the frozen contents. The reply must start with `[OK]`.
+   6. Write those exact contents to the worktree and commit.
+3. After all tasks finish, remove the worktree, keep the branch and set the status to `done`.
 
-1. 在系统临时目录创建 worktree 和分支 `roundtable/<uuid>`。
-2. 按拓扑顺序逐个执行任务，调用 `rt_plan::runner::run_task`：
-   1. 在改动前的副本中运行 `checks`，`new` 应失败，`keep` 应通过。
-   2. 导出只含 `inputs` 和 `files` 的副本，让执行者修改。
-   3. 核对改动，超出 `files` 即失败。随后固定这些文件的内容。
-   4. 在含全部已跟踪文件的副本中放入改动，运行 `checks` 和项目测试。
-   5. 复核者检查固定的内容，回复须以 `[OK]` 开头。
-   6. 把固定的内容写回 worktree 并提交。
-3. 全部完成后删除 worktree，保留分支，状态改为 `done`。
+A failure at any step sets the plan to `blocked`. The worktree remains available while the user decides whether to retry or drop the task.
 
-任一步出错，计划变为 `blocked`，保留 worktree，等用户重试或放弃该任务。
+Each draft has 1 to 24 tasks, up to four checks per task and at most 4,000 characters per script. Paths must avoid `.git`, `.env*` and `.roundtable-checks` and cannot traverse symlinks. Drafting adds dependencies to resolve read/write conflicts. Approval checks again and rejects unresolved conflicts.
 
-草案的限制：1 到 24 个任务，每个任务最多 4 个检查，单个脚本不超过 4000 字符。路径不能指向 `.git`、`.env*` 或 `.roundtable-checks`，也不能经过符号链接。起草时，读写冲突的任务会自动补上依赖；批准时再次校验，有冲突即拒绝。
+Only `codex`, `claude` and `agy` can implement tasks (see `assign` in `scheduler.rs`). The reviewer must be a different member, preferably from another company.
 
-执行者只能是 `codex`、`claude` 或 `agy`（见 `scheduler.rs` 的 `assign`）。复核者不能是执行者本人，不同公司的成员优先。
+## Adding a provider
 
-## 新增模型入口
+Implement `ProviderAdapter` from `crates/rt-providers/src/trait_def.rs`.
 
-每个入口实现 `crates/rt-providers/src/trait_def.rs` 中的 `ProviderAdapter`。
-
-| 方法 | 要求 |
+| Method | Requirements |
 |---|---|
-| `metadata` | 标识、显示名、默认角色与思考等级、能力画像 |
-| `resolve_company` | 模型属于哪家公司，决定互审时的搭配。默认按 `company()` 判断，未知标识归入 `Other` |
-| `discover` | 本机能否使用，只做轻量检测，不调用模型 |
-| `list_models` | 可选模型，可以返回空列表 |
-| `build_invocation` | 把请求转成程序名、参数和标准输入 |
-| `invoke` | 执行并返回文本，须响应取消 |
+| `metadata` | Return the ID, display name, default role, default effort and capability profile |
+| `resolve_company` | Identify the model company for review pairings. The default uses `company()` and maps unknown IDs to `Other` |
+| `discover` | Check local availability with a lightweight probe that makes no model calls |
+| `list_models` | Return the available models. An empty list is valid |
+| `build_invocation` | Convert a request to an executable name, arguments and standard input |
+| `invoke` | Run the call, honor cancellation and return text |
 
-`Request` 中需要正确处理的字段：
+Handle these `Request` fields explicitly.
 
-- `blind`：盲审调用。必须使用 `SessionMode::Ephemeral`，否则返回错误。
-- `session`：`Ephemeral` 表示不留会话。`Persistent { session_id, resume }` 用于讨论，`resume` 为假时新建，为真时继续。
-- `permission`：必须映射成该命令行自己的限制，不要只在提示词里说明。
-- `effort`：为 `None` 时不要传参数，由模型决定。
+- `blind` requires `SessionMode::Ephemeral`. Return an error for any other mode.
+- `session` selects `Ephemeral` for a disposable session or `Persistent { session_id, resume }` for discussion. Start a session when `resume` is false and continue it when true.
+- Enforce `permission` through the CLI's own restrictions. Prompt instructions alone cannot enforce permissions.
+- When `effort` is `None`, omit the option so the model can decide.
 
-现有命令行的权限映射：
+### CLI permissions and response parsing
 
-| 权限 | Claude | Codex | agy |
+| Permission | Claude | Codex | agy |
 |---|---|---|---|
-| 只读 | `--permission-mode plan --tools Read,Glob,Grep` | `read-only` | `--mode plan`，拒绝命令和写文件 |
-| 工作区读写 | `--permission-mode acceptEdits` | `workspace-write` | `--mode accept-edits` |
-| 完全访问 | 与工作区读写相同 | `danger-full-access` | 另允许访问项目外的文件 |
+| Read-only | `--permission-mode plan --tools Read,Glob,Grep` | `read-only` | `--mode plan`, deny commands and file writes |
+| Workspace read/write | `--permission-mode acceptEdits` | `workspace-write` | `--mode accept-edits` |
+| Full access | Same as workspace read/write | `danger-full-access` | Also allow files outside the project |
 
-### 1. 编写适配器
+- Claude uses `-p --strict-mcp-config` and `--output-format text`. It selects `--no-session-persistence`, `--session-id` or `--resume`. Blind calls extract only the complete tagged final answer.
+- Codex uses `exec`, `--skip-git-repo-check` and `-` for stdin. Disposable calls add `--ephemeral`. New sessions use `-s` for the sandbox, resumed ones use `resume <id> -c sandbox_mode=...`. For persistent sessions, `--json` produces one event per line. `parse_events` saves the thread ID from `thread.started`, takes the last `agent_message` from `item.completed` and rejects `turn.failed` or a missing answer.
+- agy uses `--sandbox`, `--disable-slash-commands`, `--output-format text` and JSON `--settings`. It passes the prompt with `-p`. The shared options helper adds `--model` when specified and sets effort with `--effort` or Codex's `-c model_reasoning_effort=...`.
+- Local HTTP sets `stream` to false. ChatGPT OAuth reads SSE `data:` lines, concatenates `response.output_text.delta` values and requires nonempty text at `response.completed`. A lone `[DONE]` cannot complete the response.
 
-新建 `crates/rt-providers/src/adapters/example_cli.rs`。下面的骨架可以直接编译，参数名换成实际命令行的参数：
+### 1. Write the adapter
+
+Create `crates/rt-providers/src/adapters/example_cli.rs`. This skeleton compiles as written. Replace the sample flags with the ones your CLI accepts.
 
 ```rust
 use super::*;
@@ -284,41 +289,41 @@ impl ProviderAdapter for ExampleCli {
 }
 ```
 
-提示词通过标准输入传递，避免命令行长度限制和进程列表泄露。`process::run` 会调用 `platform::clean_env`，从子进程中去掉以下环境变量，使命令行只使用自己的登录状态：
+Pass prompts through stdin to avoid argument length limits and exposure in process listings. `process::run` calls `platform::clean_env` to remove the following variables so the CLI uses its own login.
 
-- 以 `_API_KEY` 或 `_TOKEN` 结尾的变量；
-- 以 `ANTHROPIC_`、`OPENAI_`、`GEMINI_`、`CLAUDECODE` 或 `GIT_` 开头的变量；
-- `GOOGLE_APPLICATION_CREDENTIALS`。
+- Names ending in `_API_KEY` or `_TOKEN`
+- Names starting with `ANTHROPIC_`, `OPENAI_`, `GEMINI_`, `CLAUDECODE` or `GIT_`
+- `GOOGLE_APPLICATION_CREDENTIALS`
 
-新入口使用其他名称的密钥时，在这里补充。
+Extend the filter if your provider uses other credential names.
 
-额度不足时要返回含「额度不足」的错误。研究的自动重试通过 `quota::quota_error` 识别它，不再重复调用。该命令行的提示文字不在现有规则中时，补充 `quota.rs` 的正则和测试。
+For exhausted quota, return an error containing `额度不足`. The research retry loop recognizes it through `quota::quota_error` and stops retrying. Add a regex and tests in `quota.rs` if the existing patterns miss your CLI's diagnostics.
 
-### 2. 登记
+### 2. Register the adapter
 
-1. 在 `adapters/mod.rs` 中加一行 `pub mod example_cli;`。
-2. 在 `registry.rs` 的 `ProviderRegistry::at` 返回前登记：
+1. Add `pub mod example_cli;` to `adapters/mod.rs`.
+2. Register the adapter before `ProviderRegistry::at` returns in `registry.rs`.
 
    ```rust
    registry.register(Arc::new(crate::adapters::example_cli::ExampleCli));
    ```
 
-3. `reply_parser.rs` 的 `sessions` 测试断言入口总数为 6，改为 7。
+3. Update the provider count in the `sessions` test in `reply_parser.rs` from 6 to 7.
 
-界面从 `providers.list` 读取入口，不用修改。
+The UI reads `providers.list` automatically.
 
-### 3. 按需扩展
+### 3. Extend provider support as needed
 
-| 需要的能力 | 修改位置 |
+| Feature | Where to change it |
 |---|---|
-| 更准确的选人和预估 | `trait_def.rs` 的 `profile`，未知标识使用较低的默认值 |
-| 归入某家公司 | `trait_def.rs` 的 `company`。选人和排期直接调用这个函数，只覆盖 `resolve_company` 不够 |
-| 承担计划中的实现任务 | `rt-plan/src/scheduler.rs` 的 `assign` 中的执行者名单 |
-| 在讨论中保留会话 | `rt-server/src/discussion.rs` 中的 `codex`、`claude` 判断 |
+| More accurate staffing and estimates | `profile` in `trait_def.rs` uses conservative defaults for unknown IDs |
+| Company affiliation | Update `company` in `trait_def.rs`. Staffing and scheduling call it directly, bypassing overrides of `resolve_company` |
+| Plan implementation | Add the ID to the implementer list in `assign` in `rt-plan/src/scheduler.rs` |
+| Persistent discussion sessions | Update the `codex` and `claude` checks in `rt-server/src/discussion.rs` |
 
-### 4. 测试
+### 4. Test the adapter
 
-参数拼装是纯函数，直接断言，不启动真实命令行：
+Argument construction is a pure function. Assert on its output without launching the CLI.
 
 ```rust
 #[test]
@@ -330,20 +335,20 @@ fn blind_calls_never_reuse_a_session() {
 }
 ```
 
-涉及服务流程时，用模拟适配器代替真实模型。`crates/rt-server/src/tests.rs` 中的 `Simulated` 实现了 `ProviderAdapter`，通过 `AppService::with_registry` 注入，可以测试研究、起草和交付的完整过程。HTTP 类入口可以参考 `local_http.rs` 中的测试，在随机端口启动一个临时服务。
+For service tests, inject a mock adapter through `AppService::with_registry`. The `Simulated` implementation of `ProviderAdapter` in `crates/rt-server/src/tests.rs` covers research, drafting and delivery end to end. For HTTP providers, follow the tests in `local_http.rs` and start a temporary server on a random port.
 
 ```sh
 cargo test -p rt-providers
 cargo test -p rt-server
 ```
 
-## 环境变量
+## Environment variables
 
-| 变量 | 读取方 | 作用 |
+| Variable | Read by | Purpose |
 |---|---|---|
-| `ROUNDTABLE_DATA_DIR` | 引擎、Orca 插件 | 数据目录 |
-| `ROUNDTABLE_PORT` | macOS 应用、Windows 桌面版、Orca 插件 | 后台端口，默认 4317。命令行用 `--port` |
-| `ROUNDTABLE_ENGINE_BIN` | macOS 应用 | 引擎程序的位置 |
-| `ROUNDTABLE_CLI` | Orca 插件 | `roundtable` 命令的位置 |
-| `CODEX_HOME` | 引擎 | 读取 Codex 模型缓存的目录，默认 `~/.codex` |
-| `ORCA_CLI_COMMAND` | 引擎、Orca 插件 | Orca 命令行 |
+| `ROUNDTABLE_DATA_DIR` | Engine, Orca plugin | Data directory |
+| `ROUNDTABLE_PORT` | macOS app, Windows desktop app, Orca plugin | Daemon port, default 4317. Use `--port` on the CLI |
+| `ROUNDTABLE_ENGINE_BIN` | macOS app | Engine executable |
+| `ROUNDTABLE_CLI` | Orca plugin | Path to `roundtable` |
+| `CODEX_HOME` | Engine | Codex model cache directory, default `~/.codex` |
+| `ORCA_CLI_COMMAND` | Engine, Orca plugin | Orca CLI |

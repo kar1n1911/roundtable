@@ -1,80 +1,82 @@
-# 测试与发布
+# Testing and releases
 
-发版时逐项核对的清单见 [RELEASE.md](../RELEASE.md)。
+中文文档: [testing-and-release.zh.md](testing-and-release.zh.md)
 
-- [环境](#环境)
-- [测试](#测试)
-- [构建 macOS 应用](#构建-macos-应用)
-- [Windows 安装包](#windows-安装包)
+Use the [release checklist](../RELEASE.md) for each release.
+
+- [Prerequisites](#prerequisites)
+- [Tests](#tests)
+- [Building the macOS app](#building-the-macos-app)
+- [Windows installers](#windows-installers)
 - [GitHub Actions](#github-actions)
-- [版本号](#版本号)
+- [Version numbers](#version-numbers)
 
-## 环境
+## Prerequisites
 
-| 工具 | 用途 |
+| Tool | Use |
 |---|---|
-| Rust stable，2024 edition | 引擎和 Windows 桌面版。仓库没有固定版本，CI 使用 stable |
-| Node.js 22.13 或更高 | 网页构建、Orca 插件、1.x 测试。引擎的部分测试也会启动 `node` |
-| Git | 计划执行，以及相关测试 |
-| Swift 6.0 或更高 | macOS 应用。编译液态玻璃需要 Swift 6.2 或更高版本，否则使用替代效果 |
+| Stable Rust, 2024 edition | Engine and Windows desktop app. The repository has no pinned toolchain. CI uses stable |
+| Node.js 22.13 or later | Web build, Orca plugin and 1.x tests. Some engine tests also launch `node` |
+| Git | Plan execution and related tests |
+| Swift 6.0 or later | macOS app. Native Liquid Glass requires Swift 6.2 or later. Older compilers use fallback effects |
 
-首次使用先运行 `npm ci`。
+Run `npm ci` on first setup.
 
-## 测试
+## Tests
 
-| 命令 | 范围 |
+| Command | Coverage |
 |---|---|
-| `cargo test --workspace` | 引擎。使用模拟成员和临时目录，不调用真实模型 |
-| `cargo clippy --workspace -- -D warnings` | Rust 静态检查 |
-| `swift test --package-path hosts/macos` | macOS 应用的协议、命令、状态、Markdown、diff、配色 |
-| `npm run typecheck:ui` | 网页类型检查 |
-| `npx tsc -p tsconfig.json` | 网页的 `.ts` 文件和 Orca 插件的类型检查 |
-| `npm run build:ui` | 网页构建 |
-| `cargo test --manifest-path hosts/desktop/Cargo.toml` | Windows 桌面版，需要先构建网页 |
-| `node hosts/orca/build.mjs` | Orca 插件构建，需要先构建网页 |
-| `node --test` | 1.x 插件的全部离线测试 |
+| `cargo test --workspace` | Engine tests with mock members and temporary directories. No live model calls |
+| `cargo clippy --workspace -- -D warnings` | Rust static analysis |
+| `swift test --package-path hosts/macos` | macOS protocol, commands, state, Markdown, diffs and colors |
+| `npm run typecheck:ui` | Web type checks |
+| `npx tsc -p tsconfig.json` | Type checks for web `.ts` files and the Orca plugin |
+| `npm run build:ui` | Web build |
+| `cargo test --manifest-path hosts/desktop/Cargo.toml` | Windows desktop tests. Build the web UI first |
+| `node hosts/orca/build.mjs` | Orca plugin build. Build the web UI first |
+| `node --test` | All offline tests for the 1.x plugin |
 
-这些命令都不检查界面的实际显示。改动界面后要运行起来看：四种风格都要切换，并留意长文、空状态和进行中的状态。
+These commands cannot verify the rendered UI. After a UI change, run the app and inspect all four styles with long documents, empty views and work in progress.
 
-测试真实引擎时使用临时数据目录和其他端口，不要影响自己的数据：
+When testing the real engine, use a temporary data directory and a different port to protect your data.
 
 ```sh
 ROUNDTABLE_DATA_DIR="$(mktemp -d)" ROUNDTABLE_PORT=4399 \
   hosts/macos/.build/debug/RoundtableMac
 ```
 
-`mcp.install` 按用户主目录写入外部工具的配置，不受 `ROUNDTABLE_DATA_DIR` 影响。测试它时要把 `HOME` 也改到临时目录。
+`mcp.install` writes external tool configuration under the user's home directory regardless of `ROUNDTABLE_DATA_DIR`. Point `HOME` at a temporary directory too when testing this method.
 
-### 1.x 测试
+### 1.x tests
 
-`node --test` 并行运行全部 `tests/verify-*.mjs`，每个脚本使用独立的主目录。页面布局测试 `node tests/studio-layout.cjs` 需要 Playwright 和 Chrome。
+`node --test` runs all `tests/verify-*.mjs` scripts in parallel, each with a separate home directory. The layout test, `node tests/studio-layout.cjs`, requires Playwright and Chrome.
 
-## 构建 macOS 应用
+## Building the macOS app
 
 ```sh
 bash scripts/package-macos-app.sh
 ```
 
-脚本依次执行：
+The script runs these steps in order.
 
-1. 以 macOS 14 为最低版本构建 `target/release/roundtable` 和 `RoundtableMac`。
-2. 组装 `Roundtable.app`。引擎放在 `Contents/MacOS/roundtable`，主程序保留 `RoundtableMac` 的名字，因为默认的 macOS 磁盘不区分大小写。
-3. 签名并校验。
-4. 生成 DMG 和压缩包。全部通过后才替换 `dist/macos` 中的旧产物。
+1. Build `target/release/roundtable` and `RoundtableMac` with macOS 14 as the deployment target.
+2. Assemble `Roundtable.app`. Put the engine at `Contents/MacOS/roundtable` and keep the GUI executable named `RoundtableMac` to avoid a name collision on the default case-insensitive macOS filesystem.
+3. Sign and verify the bundle.
+4. Create the DMG and compressed archive. Replace previous artifacts in `dist/macos` only after every step succeeds.
 
-| 产物（`dist/macos/`） | 用途 |
+| Artifact under `dist/macos/` | Use |
 |---|---|
-| `Roundtable.app` | 本机运行 |
-| `Roundtable-<版本>-macos-<架构>.dmg` | 发布 |
-| `Roundtable-macos.app.tar.gz` | 发布 |
+| `Roundtable.app` | Local execution |
+| `Roundtable-<version>-macos-<architecture>.dmg` | Distribution |
+| `Roundtable-macos.app.tar.gz` | Distribution |
 
-只构建当前机器的架构。
+The build targets only the current machine's architecture.
 
-### 签名与公证
+### Signing and notarization
 
-环境变量 `CODESIGN_IDENTITY` 指定签名身份，默认为 `-`，即临时签名。临时签名的应用从网上下载后会被 Gatekeeper 拦截。
+Set `CODESIGN_IDENTITY` to select a signing identity. The default, `-`, produces an ad hoc signature. Gatekeeper blocks ad hoc signed apps downloaded from the internet.
 
-脚本没有启用强化运行时和时间戳，也不提交公证，因此只设置 `CODESIGN_IDENTITY` 还不能通过公证。需要公证时，在脚本之后重新签名并重建 DMG。以下步骤是 Apple 的标准流程，尚未在本仓库中实际执行过：
+The script omits the hardened runtime, timestamps and notarization submission. Setting `CODESIGN_IDENTITY` alone is insufficient for notarization. To notarize a build, sign it again and rebuild the DMG after running the script. The following standard Apple procedure remains untested in this repository.
 
 ```sh
 APP=dist/macos/Roundtable.app
@@ -95,79 +97,79 @@ xcrun notarytool submit "$DMG" --keychain-profile <凭据名称> --wait
 xcrun stapler staple "$DMG"
 ```
 
-`CODESIGN_IDENTITY` 应为「Developer ID Application」证书。凭据用 `xcrun notarytool store-credentials` 预先保存，不要写入仓库。
+Use a Developer ID Application certificate for `CODESIGN_IDENTITY`. Save credentials in advance with `xcrun notarytool store-credentials` and keep them out of the repository.
 
-## Windows 安装包
+## Windows installers
 
-在 Windows 上运行：
+Run these commands on Windows.
 
 ```sh
 npm ci
 npm run desktop:build
 ```
 
-发布版本由 CI 构建，它明确指定目标平台和安装包类型，并把产物改名：
+For releases, CI specifies the target platform and installer formats explicitly and renames the output files.
 
-| 产物 | 来源 |
+| Artifact | Source |
 |---|---|
-| `Roundtable_x64-setup.exe` | NSIS，只为当前用户安装 |
+| `Roundtable_x64-setup.exe` | NSIS, current user only |
 | `Roundtable_x64.msi` | WiX |
 
-安装包没有代码签名。
+The installers are unsigned.
 
 ## GitHub Actions
 
 ### `release-desktop.yml`
 
-推送 `app-v*` 标签或手动触发时运行。
+Push an `app-v*` tag or start the workflow manually.
 
-| 任务 | 内容 |
+| Job | Steps |
 |---|---|
-| `build-macos` | `cargo test --workspace --locked`、`swift test`、打包脚本 |
-| `build-windows` | 构建网页、引擎测试、桌面版测试、NSIS 与 MSI |
-| `release` | 只在标签触发时运行，上传全部安装包到 GitHub Release |
+| `build-macos` | `cargo test --workspace --locked`, `swift test` and the packaging script |
+| `build-windows` | Web build, engine tests, desktop tests, NSIS and MSI builds |
+| `release` | Upload all installers to a GitHub Release on tag runs only |
 
-标签含 `-alpha`、`-beta` 或 `-rc` 时标为 Pre-release。手动触发只构建，可以用来在打标签前试跑。
+Tags containing `-alpha`, `-beta` or `-rc` produce a prerelease. Use a manual run to test the build before tagging. Manual runs skip publication.
 
 ### `verify.yml`
 
-每次推送和 PR 都会运行，检查以下内容：
+Every push and pull request runs these checks.
 
-- 在 Ubuntu 和 Windows 上，用 Node 22.13 和最新的 22.x 运行 1.x 的 `tests/verify-*.mjs`。
-- 已提交的文件中没有本机路径。
-- 1.x 主页面的布局测试。
+- Run the 1.x `tests/verify-*.mjs` scripts on Ubuntu and Windows with Node 22.13 and the latest 22.x.
+- Check committed files for machine-specific paths.
+- Test the layout of the 1.x main page.
 
-它不运行 Rust、Swift 和网页的检查。这些内容只在 `release-desktop.yml` 中测试一部分，clippy、网页类型检查和 Orca 插件构建完全依赖本机运行。
+This workflow skips the Rust, Swift and web checks. `release-desktop.yml` runs a subset. Run Clippy, web type checks and the Orca plugin build locally.
 
-检查本机路径的命令，提交前可以先运行：
+Before committing, scan for machine-specific paths.
 
 ```sh
 git grep -lIE '/(Users|home)/[A-Za-z0-9._-]{2,}|[A-Za-z]:[\\/]+Users[\\/]+[A-Za-z0-9._-]{2,}|/Cella[r]/'
 ```
 
-没有输出表示通过。它只检查已跟踪的文件，新文件要先 `git add`。
+No output means the check passed. The command scans only tracked files. New files enter its scope after `git add`.
 
-### 标签
+### Tags
 
-| 标签 | 用途 |
+| Tag | Use |
 |---|---|
-| `app-vX.Y.Z` | macOS 和 Windows 应用 |
-| `vX.Y.Z` | Orca 市场中的插件。市场按这种标签索引，不要用于应用 |
+| `app-vX.Y.Z` | macOS and Windows apps |
+| `vX.Y.Z` | Orca Marketplace plugin. The marketplace indexes these tags, so reserve them for plugins |
 
-## 版本号
+## Version numbers
 
-2.0 的版本号没有统一来源，发版时同时修改：
+Version 2.0 has several independent version fields. Update them together for each release.
 
-| 文件 | 字段 |
+| File | Field |
 |---|---|
 | `Cargo.toml` | `workspace.package.version` |
 | `package.json` | `version` |
 | `hosts/desktop/Cargo.toml` | `package.version` |
-| `hosts/desktop/tauri.conf.json` | `version`，以及只含数字的 `bundle.windows.wix.version` |
+| `hosts/desktop/tauri.conf.json` | `version` and the numeric-only `bundle.windows.wix.version` |
 | `hosts/orca/orca-plugin.json` | `version` |
 | `scripts/package-macos-app.sh` | `VERSION` |
 
-`crates/rt-server/src/tests/transport.rs` 中断言了版本号，也要修改。之后运行下面的命令更新三个锁文件：
+Update the version assertion in `crates/rt-server/src/tests/transport.rs` too. Then refresh all three lockfiles.
 
 ```sh
 npm install --package-lock-only
@@ -175,4 +177,4 @@ cargo check --workspace
 cargo check --manifest-path hosts/desktop/Cargo.toml --no-default-features
 ```
 
-根目录的 `orca-plugin.json` 属于 1.x，版本单独管理。
+The root `orca-plugin.json` tracks the 1.x version separately.

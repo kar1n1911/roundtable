@@ -1,72 +1,74 @@
 # Roundtable 2.0 · 圆桌
 
-**让多个模型独立作答、匿名互审，汇总证据与分歧。结论、计划和合并都由你决定。**
+中文文档: [README.zh.md](README.zh.md)
 
-![Roundtable 圆桌研究工作台](listing/cover.png)
+Roundtable asks models to answer independently, review each other's work anonymously and summarize the evidence and disagreements. You decide what to conclude, which plans to approve and what to merge.
 
-圆桌在本机调度你已经登录的模型。一轮研究依次经过四个阶段：
+![Roundtable research workspace](listing/cover.png)
 
-1. **独立作答**：各席位只看到题目和材料，看不到彼此的答案。
-2. **交叉审查**：每席审阅其他人的匿名答卷，以 `[OK]` 或 `[DISPUTE]` 开头。
-3. **分歧复核**：有争议，或者没有明确给出 `[OK]` 时，全员再核实一次。
-4. **综合报告**：由一席汇总共识、分歧与证据缺口。
+Roundtable runs locally and uses the model accounts you've already signed into. A research round has four phases.
 
-报告可以继续追问，也可以转成实施计划。计划经你批准后在隔离副本中执行，交付到一个本地分支，是否合入仍由你点击。
+1. **Independent answers.** Each seat sees only the question and materials. Other answers stay hidden.
+2. **Cross-review.** Each seat reviews the other anonymous submissions and starts its verdict with `[OK]` or `[DISPUTE]`.
+3. **Verification.** If anyone disputes a finding or omits an explicit `[OK]`, all seats check the evidence again.
+4. **Synthesis.** One seat summarizes agreement, disagreements and gaps in the evidence.
 
-![演示数据 · 团队综合报告比较两组实验条件，并提供四个续研入口](listing/report.png)
+Ask a follow-up question or turn the report into an implementation plan. Once you approve the plan, Roundtable runs it in isolated copies and delivers the result on a local branch. You choose whether to merge it.
 
-上图的例子：开启缓存后，搜索延迟中位数从 120 毫秒降到 84 毫秒，但第二组多跑了 100 次预热请求。把 CSV 和实验记录交给圆桌，选「实验设计」，各席位会分别核查数据并互相审阅。再点「补充实验」，可以基于这份报告设计对照实验。
+![Demo report comparing two experimental conditions with four follow-up options](listing/report.png)
 
-**当前版本为 2.0.0-alpha.1**，引擎用 Rust 重写。1.x 的 Node.js 插件仍在仓库根目录中，见 [1.x 插件](#1x-插件)。
+In this example, median search latency fell from 120 ms to 84 ms with caching enabled. The second group also ran 100 extra warm-up requests. Attach the CSV and experiment log and select Experiment Design. Each seat checks the data independently and reviews the others' findings. Choose Follow-up Experiment to design a controlled comparison based on the report.
 
-**使用前请注意**　添加成员即同意在它被选中时，把该房间的讨论、材料和任务发送给对应的模型提供商，并消耗你的账号额度。先用不含敏感内容的房间试用。
+**Current version: 2.0.0-alpha.1.** The engine has been rewritten in Rust. The [1.x plugin](#1x-plugin) still runs on Node.js and lives at the repository root.
 
-[安装](#本机安装) · [使用指南](#使用指南) · [权限与信任边界](#权限与信任边界) · [2.0 的限制](#20-的限制) · [开发文档](#开发文档)
+**Data sharing and quota.** Adding a member authorizes Roundtable to send the room's discussions, materials and tasks to that model provider whenever it selects the member. Calls consume your account quota. Try a room without sensitive content first.
 
-## 本机安装
+[Install](#local-installation) · [User guide](#user-guide) · [Permissions and trust boundaries](#permissions-and-trust-boundaries) · [2.0 limitations](#20-limitations) · [Developer documentation](#developer-documentation)
 
-四种入口使用同一个引擎，默认共用数据目录 `~/.orca-roundtable`，房间、研究记录和计划互通。
+## Local installation
 
-各家模型需要自行安装并登录：`claude`、`codex` 和 `agy` 通过 `PATH` 查找。执行计划还需要 `git`，运行验收检查需要 `node`。
+All four entry points use the same engine and share rooms, research history and plans through `~/.orca-roundtable` by default.
 
-### macOS 应用
+Install and sign in to each model CLI you want to use. Roundtable finds `claude`, `codex` and `agy` on `PATH`. Plan execution also requires `git`, and acceptance checks require `node`.
 
-原生 Swift 应用，需要 macOS 14 或更高版本。macOS 26 起使用系统的液态玻璃效果。
+### macOS app
 
-- **下载**：在 [GitHub Releases](https://github.com/kar1n1911/roundtable/releases) 找到 `app-v` 开头的版本，下载 `Roundtable-*.dmg`，把 Roundtable 拖入「应用程序」。目前只提供 Apple 芯片版本。
-- **自行构建**：在仓库中运行 `bash scripts/package-macos-app.sh`，产物是 `dist/macos/Roundtable.app` 和同目录的 DMG。需要 Rust 和 Swift 工具链。
+The native Swift app requires macOS 14 or later. It uses system Liquid Glass effects on macOS 26 and later.
 
-发布的应用只有临时签名，没有经过 Apple 公证。首次打开被系统拦下时，到「系统设置 → 隐私与安全性」点「仍要打开」。
+- **Download.** Find an `app-v` release on [GitHub Releases](https://github.com/kar1n1911/roundtable/releases), download `Roundtable-*.dmg` and drag Roundtable into Applications. Downloads currently support Apple silicon only.
+- **Build from source.** With the Rust and Swift toolchains installed, run `bash scripts/package-macos-app.sh` in the repository. It creates `dist/macos/Roundtable.app` and a DMG in the same directory.
 
-窗口分三栏：左侧是工作区和项目，中间是当前页面，右侧是席位栏，列出每位成员的模型、角色、思考等级和状态。关闭窗口后应用留在菜单栏，工作继续；菜单栏弹窗显示进行中的研究和等你决定的计划。引擎由应用自动启动，退出应用时停止。
+The distributed app has an ad hoc signature and lacks Apple notarization. If macOS blocks the first launch, go to System Settings → Privacy & Security and choose Open Anyway.
 
-| 快捷键 | 作用 |
+The left column lists workspaces and projects. The current page occupies the center. The seat panel on the right shows each member's model, role, reasoning effort and status. Closing the window keeps the app running in the menu bar. Its popover shows active research and plans awaiting your decision. The app starts the engine automatically and stops the engine it started when you quit.
+
+| Shortcut | Action |
 |---|---|
-| `⌘1`–`⌘6` | 切换六个工作区 |
-| `⌘K` | 命令面板：跳转工作区和项目、切换风格、自动组队 |
-| `⌘O` | 打开项目目录 |
-| `⌘N` | 新建 Git 项目 |
-| `⌥⌘I` | 显示或隐藏席位栏 |
-| `⇧⌘R` | 刷新当前房间 |
-| `⌘↩` | 发送当前输入区的内容 |
-| `⌘,` | 设置：外观、引擎和 MCP 接入 |
+| `⌘1` to `⌘6` | Switch among the six workspaces |
+| `⌘K` | Open the command palette to switch workspaces, projects or styles, or form a team automatically |
+| `⌘O` | Open a project directory |
+| `⌘N` | Create a Git project |
+| `⌥⌘I` | Show or hide the seat panel |
+| `⇧⌘R` | Refresh the current room |
+| `⌘↩` | Send the contents of the active input area |
+| `⌘,` | Open settings for appearance, engine and MCP integration |
 
-四种界面风格可以随时切换：纸墨学术（Editorial Paper，默认）、极简暖灰（Utilitarian Minimal）、冷峻工程（Linear Obsidian）和液态玻璃（Liquid Glass）。
+Switch styles at any time. The choices are Editorial Paper (纸墨学术, default), Utilitarian Minimal (极简暖灰), Linear Obsidian (冷峻工程) and Liquid Glass (液态玻璃).
 
-### Windows 桌面版
+### Windows desktop app
 
-在同一个 Release 中下载，二选一：
+Choose one installer from the same GitHub release.
 
-- `Roundtable_x64-setup.exe`：只为当前用户安装，不需要管理员权限。
-- `Roundtable_x64.msi`：MSI 安装包。
+- `Roundtable_x64-setup.exe` installs for the current user without administrator privileges.
+- `Roundtable_x64.msi` provides an MSI package.
 
-两个安装包都没有代码签名，系统可能显示 SmartScreen 提示。
+Both installers are unsigned, so Windows may display a SmartScreen warning.
 
-关闭窗口后程序留在系统托盘，托盘菜单显示进行中的研究和待批准的计划，选「退出」才会结束。界面与网页版相同，也有四种风格，第四种是「深邃微光」（Midnight Glass）。程序自带 MCP 服务，不需要另装命令行。
+Closing the window leaves the app in the system tray. The tray menu shows active research and plans awaiting approval. Choose Quit to exit. Windows shares the web UI and its four styles. The fourth style is Midnight Glass (深邃微光). The app includes an MCP server, so you can use MCP without installing a separate CLI.
 
-### 命令行与网页
+### CLI and web app
 
-目前没有单独发布命令行，需要从源码构建。macOS 应用包内的 `Roundtable.app/Contents/MacOS/roundtable` 是同一个程序，但不含网页文件。
+Build the CLI from source. There is no standalone CLI release yet. The macOS bundle includes the same executable at `Roundtable.app/Contents/MacOS/roundtable` without the web assets.
 
 ```sh
 git clone https://github.com/kar1n1911/roundtable.git
@@ -77,30 +79,30 @@ cargo build --release -p rt-cli
 target/release/roundtable web --port 4317 --open
 ```
 
-网页文件默认从当前目录的 `dist/ui` 读取。在其他目录启动时用 `--ui-dir <仓库目录>/dist/ui` 指定，否则页面返回 404，接口仍可使用。
+The server looks for `dist/ui` under the working directory. When starting it elsewhere, pass `--ui-dir <repo>/dist/ui`. Without those files, the page returns 404 while the API remains available.
 
-| 命令 | 作用 |
+| Command | Action |
 |---|---|
-| `roundtable web`、`roundtable serve` | 启动后台和网页，两者等价。`--port` 默认 4317，`--open` 打开浏览器，`--ui-dir` 指定网页目录 |
-| `roundtable status` | 版本、数据目录、后台是否在线和房间列表 |
-| `roundtable providers` | 模型入口及其默认角色、能力画像 |
-| `roundtable templates` | 13 套团队预设 |
-| `roundtable reports <房间> [轮次]` | 已公开的研究报告 |
-| `roundtable mcp` | 在标准输入输出上提供 MCP 服务 |
+| `roundtable web`, `roundtable serve` | Start the daemon and web UI. Both commands are equivalent. `--port` defaults to 4317, `--open` launches the browser and `--ui-dir` selects the web directory |
+| `roundtable status` | Show version, data directory, daemon availability and rooms |
+| `roundtable providers` | List providers, default roles and capability profiles |
+| `roundtable templates` | List the 13 team presets |
+| `roundtable reports <room> [round]` | Read published research reports |
+| `roundtable mcp` | Run the MCP server over standard input and output |
 
-除 `web`、`serve` 和 `mcp` 外都输出 JSON。所有命令都接受 `--data-dir`，也可以用环境变量 `ROUNDTABLE_DATA_DIR` 指定数据目录。同一数据目录只能运行一个后台。
+All commands except `web`, `serve` and `mcp` print JSON. Every command accepts `--data-dir`. You can also set `ROUNDTABLE_DATA_DIR`. Only one daemon can run per data directory.
 
-### 接入 Claude Code、Codex 和 Cursor
+### Connecting Claude Code, Codex and Cursor
 
-在「成员与接入」页点「一键接入」，圆桌会把自己登记为 MCP 服务：
+On Members and Integrations (成员与接入), choose One-click Setup (一键接入) to register Roundtable as an MCP server.
 
-| 客户端 | 写入的文件 |
+| Client | Configuration file |
 |---|---|
 | Claude Code | `~/.claude.json` |
 | Codex | `~/.codex/config.toml` |
 | Cursor | `~/.cursor/mcp.json` |
 
-文件中的其他设置保持不变。已经有 `roundtable` 条目时不会改写，所以移动程序后需要手动更新路径。手动配置时，JSON 格式的客户端写入：
+Roundtable preserves other settings and leaves existing `roundtable` entries unchanged. If you move the executable, update the path manually. For manual setup in JSON clients, use this configuration.
 
 ```json
 {
@@ -113,7 +115,7 @@ target/release/roundtable web --port 4317 --open
 }
 ```
 
-Codex 写入：
+For Codex, use TOML.
 
 ```toml
 [mcp_servers.roundtable]
@@ -121,11 +123,11 @@ command = "/Applications/Roundtable.app/Contents/MacOS/roundtable"
 args = ["mcp"]
 ```
 
-接入后可以在会话里说「用圆桌做某件事」。代理用 `goal` 提交想法，用 `wait_result` 等待结果。调用时要让代理传入 `project`（项目的绝对路径），否则使用无项目的 `main` 房间。工具不能批准计划，也不能合并。全部工具见[协议与 MCP 参考](docs/protocol-and-mcp.md#mcp-工具)。
+Once connected, ask the agent to use Roundtable for a task. It submits the idea with `goal` and waits with `wait_result`. Ask it to pass the project's absolute path as `project`. Otherwise it uses `main`, which has no project. Tools cannot approve plans or merge changes. See the [MCP tool reference](docs/protocol-and-mcp.md#mcp-tools).
 
-### Orca 插件
+### Orca plugin
 
-2.0 插件是一层薄壳，把请求转发给本机的 `roundtable`。它需要 Orca 1.4.276 或更高版本，并要求 `roundtable` 在 `PATH` 中：
+The 2.0 plugin forwards requests to the local `roundtable` process. It requires Orca 1.4.276 or later and `roundtable` on `PATH`.
 
 ```sh
 npm ci
@@ -134,9 +136,9 @@ node hosts/orca/build.mjs
 orca plugin dev load dist/orca --json
 ```
 
-### 1.x 插件
+### 1.x plugin
 
-Orca 市场中的版本仍是 1.x，它不依赖 Rust 引擎，需要 Node.js 22.13 或更高版本。源码在 `src/`、`background.mjs` 和 `mcp.mjs`。从源码安装：
+The Orca Marketplace still distributes 1.x. It requires Node.js 22.13 or later and runs independently of the Rust engine. Its source lives in `src/`, `background.mjs` and `mcp.mjs`. To install from source, run these commands.
 
 ```sh
 node configure.mjs
@@ -144,88 +146,88 @@ orca plugin types . --json
 orca plugin dev load . --json
 ```
 
-1.x 和 2.0 使用同一个数据目录。讨论、任务和已公开的报告两边都能看到；成员、计划和自定义工作流分开保存，2.0 中需要重新组队。不要让两个版本同时处理同一个房间。1.x 的完整手册见标签 `v1.7.0-beta.2` 中的 README。
+Both versions share a data directory. Discussions, tasks and published reports appear in both. Each version stores members, plans and custom workflows separately, so form your team again in 2.0. Never let both versions work on the same room simultaneously. For the full 1.x manual, see the README at tag `v1.7.0-beta.2`.
 
-## 使用指南
+## User guide
 
-### 打开项目
+### Open a project
 
-每个目录对应一个独立的房间。打开目录时可以选择已有目录、新建空目录或新建 Git 项目，后者会初始化 `main` 分支并创建一个空提交。没有项目时使用「无项目讨论」，可以讨论和研究，不能生成计划。
+Each directory has its own room. Open an existing directory, create an empty one or create a Git project. The Git option initializes `main` with an empty commit. Without a project, use Project-free Discussion (无项目讨论) for discussion and research. Plans require a project.
 
-### 组建团队
+### Form a team
 
-在「成员与接入」页点「自动组队」，圆桌会检测本机可用的入口并分配角色，不调用模型。只检测到一个入口时，会再加一个同入口的审查席位。
+On Members and Integrations, choose Auto Team (自动组队). Roundtable detects local providers and assigns roles without calling a model. If only one provider is available, it adds a second seat from that provider for review.
 
-| 入口 | 使用方式 |
+| Provider | Connection |
 |---|---|
-| Claude Code | 本机 `claude` 的登录状态 |
-| Codex | 本机 `codex` 的登录状态 |
-| Gemini | 本机 `agy` 的登录状态 |
-| ChatGPT | 单独的浏览器授权，见下 |
-| 本地 HTTP | `127.0.0.1` 上兼容 OpenAI 接口的服务，默认端口 1234 |
-| Orca 会话 | 引擎中保留了入口，2.0 还不能添加这种成员 |
+| Claude Code | Local `claude` login |
+| Codex | Local `codex` login |
+| Gemini | Local `agy` login |
+| ChatGPT | Separate browser authorization, described below |
+| Local HTTP | OpenAI-compatible service on `127.0.0.1`, default port 1234 |
+| Orca session | The engine retains the adapter. Version 2.0 cannot add these members yet |
 
-2.0 的界面还没有 ChatGPT 登录。需要在源码目录运行 `node scripts/chatgpt.mjs login`，授权保存在 `~/.orca-roundtable/oauth/session.json`。引擎不会刷新过期的授权，提示「登录已过期」时运行 `node scripts/chatgpt.mjs models` 即可刷新。
+The 2.0 UI has no ChatGPT sign-in flow yet. Run `node scripts/chatgpt.mjs login` from the source directory. The script saves authorization in `~/.orca-roundtable/oauth/session.json`. The engine cannot refresh expired credentials. When you see “登录已过期” (login expired), run `node scripts/chatgpt.mjs models` to refresh them.
 
-同一入口可以添加多个席位，各自设置模型、角色和思考等级。它们共用账号额度，相同模型也可能有相同的盲点，重要结论尽量让不同公司的模型参与。
+You can add multiple seats from one provider and set each seat's model, role and reasoning effort separately. They share account quota. Identical models may share blind spots, so involve models from different companies for important conclusions.
 
-13 套团队预设包括六套三人团队和七套七人团队，也可以导入、导出 JSON。导入时有重名成员会整体拒绝，不会只导入一部分。
+The 13 presets include six three-person teams and seven seven-person teams. You can also import and export JSON. A duplicate member name causes the entire import to fail.
 
-思考等级默认为「自动」：讨论用低档，实现和综合用中档，作答、审查、复核和起草计划用高档。更高的档位只能手动选择。Gemini 默认固定为中档。
+Reasoning effort defaults to automatic. Discussion uses low effort, implementation and synthesis use medium, and answers, review, verification and plan drafting use high. Select higher levels manually. Gemini defaults to fixed medium effort.
 
-### 讨论
+### Discussion
 
-在「讨论 · 协同」页发言。一条消息由谁回应，按以下顺序决定：
+Post on Discussion and Collaboration (讨论 · 协同). Roundtable chooses respondents in this order.
 
-1. 用 `@成员名` 点名的成员。
-2. 写了「大家」「所有人」等字样时，全部启用的成员。
-3. 消息提到的任务（`#编号`）的负责人。
-4. 正在接着聊的成员。
-5. 专长最合适的一位。
+1. Members you mention with `@name`.
+2. All enabled members if you address everyone with words such as 大家 or 所有人.
+3. The assignee of a task referenced by `#id`.
+4. The member continuing the conversation.
+5. The member whose expertise best fits the message.
 
-一条消息最多触发 4 次调用，成员的发言不会引发新一轮。Claude 和 Codex 在讨论中沿用同一个会话，能记住前文。成员还可以留下最多 480 字的笔记，下一次调用时一并带上。清空笔记也会结束这个会话。
+One message triggers at most four calls. Member replies never start another round. Claude and Codex each reuse their discussion session to retain context. Members can also leave notes of up to 480 characters for the next call. Clearing notes ends the session too.
 
-研究与讨论完全分开：每次盲审调用都使用全新会话，不带讨论记录和笔记。
+Research runs separately. Each blind call starts a fresh session without discussion history or notes.
 
-### 独立研究
+### Independent research
 
-在「想法 · 盲审」页写下问题，按需附上材料，点「开始研究」。至少需要两位启用的成员。圆桌按题目类型和成员长处选择席位，优先选不同公司；一般选两席，全面审计或强制复核的研究选三席。也可以手动指定成员。
+Enter a question on Ideas and Blind Review (想法 · 盲审), attach materials if needed and choose Start Research (开始研究). Enable at least two members. Roundtable selects seats by question type and member strengths, favoring different companies. It usually selects two seats, or three for comprehensive audits and mandatory verification. You can also select members manually.
 
-| 内置工作流 | 流程 | 材料 |
+| Built-in workflow | Phases | Materials |
 |---|---|---|
-| 论文审查 | 作答 → 审查 → 强制复核 → 综合 | 至少 1 份 |
-| 项目审计 | 作答 → 审查 → 强制复核 → 综合 | 可选 |
-| 实验设计 | 作答 → 审查 → 有争议时复核 → 综合 | 可选 |
-| 文档编写 | 作答 → 综合 | 可选 |
+| Paper review | Answer → Review → Mandatory verification → Synthesis | At least one file |
+| Project audit | Answer → Review → Mandatory verification → Synthesis | Optional |
+| Experiment design | Answer → Review → Verify disputes → Synthesis | Optional |
+| Document drafting | Answer → Synthesis | Optional |
 
-不选工作流时按「有争议时复核」进行。N 席研究的调用次数分别是：跳过审查时 N+1 次，强制复核时 3N+1 次，按争议复核时 2N+1 或 3N+1 次，不含重试。每个房间可以保存 30 个自定义工作流。
+Without a workflow, verification runs on disputes. For N seats, skipping review costs N+1 calls. Mandatory verification costs 3N+1. Conditional verification costs 2N+1 or 3N+1. These counts exclude retries. Each room can store 30 custom workflows.
 
-**材料**　支持 `.docx` 和 UTF-8 文本，最多 6 份，每份不超过 6 MiB。只提取文字，不处理图片和版式。单份超过 16,000 字符时，保留前 9,600 和后 6,400 个字符。合计不超过 192 KiB。
+**Materials.** Attach up to six `.docx` or UTF-8 text files, each at most 6 MiB. Extraction ignores images and layout. For files over 16,000 characters, Roundtable keeps the first 9,600 and last 6,400 characters. The combined limit is 192 KiB.
 
-**输入预算**　限制每次调用的输入大小，可选 32、64、96 KiB 或自动。题目始终完整保留，材料超出预算时取首尾节选。预算按 UTF-8 字节计算，不是 token 数。成员用自己的工具读取的项目文件不计入。
+**Input budget.** Choose 32, 64 or 96 KiB per call, or automatic sizing. The question stays intact. If materials exceed the budget, Roundtable takes excerpts from both ends. The budget counts UTF-8 bytes, independent of token count. It excludes project files members read with their own tools.
 
-**失败处理**　调用失败时，间隔 2 秒和 8 秒自动重试两次；额度不足不会自动重试。之后可以手动重试；席位多于两个且不在综合阶段时，也可以跳过这一席，报告会标注「覆盖不完整」。后台重启后不会续跑进行中的研究，点「取消研究」即可发起新一轮，已公开的阶段仍会保留。
+**Failures.** Failed calls retry automatically after 2 seconds and then 8 seconds, except for quota errors. You can retry manually afterward. With more than two seats, you can skip a seat outside the synthesis phase. The report then indicates incomplete coverage (覆盖不完整). Research stops on daemon restart. Choose Cancel Research (取消研究) to clear the round and start another. Published phases remain available.
 
-**续研**　从任一公开阶段都可以发起追问、补充实验、二次审查或修订。新一轮带入原题和所选阶段的公开稿件，不带入旧附件和未公开的稿件。补充实验只产出设计，不会运行实验。
+**Follow-up research.** From any published phase, ask a follow-up question, design an additional experiment, request another review or revise the work. The new round inherits the original question and the selected phase's published drafts. It excludes old attachments and unpublished drafts. Follow-up Experiment produces a design only. It never runs the experiment.
 
-「研究历史」页可以查看每一轮的各阶段原稿，并导出 Markdown。
+Research History (研究历史) lets you inspect original submissions for each phase of each round and export Markdown.
 
-### 从想法到计划
+### From idea to plan
 
-需要先打开一个有提交记录的 Git 项目，并且至少有两位启用的成员：执行者必须是 Claude、Codex 或 Gemini，复核者可以是除 Orca 会话外的任一入口。
+Open a Git project with at least one commit and enable at least two members. The implementer must use Claude, Codex or Gemini. Any provider except an Orca session can review.
 
-1. **起草**　在「计划 · 交付」页写下想改善什么，或在报告中点「据此生成计划」。设计能力最强的成员给出目标、任务和验收标准。起草需要几分钟，期间可以切换到其他项目，也可以停止。
-2. **修改**　用一句话说明想怎么改，会生成新版本，没提到的部分要求保持不变。
-3. **审批**　页面用依赖图展示任务。每个任务列出只读的 `inputs`、可写的 `files`、依赖和验收检查。批准只对当前版本有效；批准前仓库有了新提交，需要重新起草。
-4. **执行**　任务按依赖顺序逐个执行。执行者在只含 `inputs` 和 `files` 的副本中工作，改动 `files` 以外的文件会使任务失败。
-5. **检查与复核**　先运行验收检查和项目测试，再由另一位成员复核，优先选不同公司的模型。通过后，每个任务提交一次。
-6. **交付**　结果在本地分支 `roundtable/<编号>` 上。查看双栏或单栏 diff 后，点「合入当前分支」。
+1. **Draft.** Describe what to improve on Plans and Delivery (计划 · 交付), or choose Generate Plan from This Report (据此生成计划). The member with the strongest design skills proposes a goal, tasks and acceptance criteria. Drafting takes a few minutes. You can switch projects or stop drafting in the meantime.
+2. **Revise.** Describe the change in a sentence. Roundtable requests a new version that preserves everything you left unspecified.
+3. **Approve.** Inspect the dependency graph. Each task lists read-only `inputs`, writable `files`, dependencies and acceptance checks. Approval covers only the current version. If the repository gains a commit before approval, draft again.
+4. **Execute.** Tasks run one at a time in dependency order. The implementer works in a copy containing only `inputs` and `files`. Changes outside `files` fail the task.
+5. **Check and review.** Acceptance checks and project tests run first. Another member reviews the changes, preferably using a model from a different company. Each passing task gets one commit.
+6. **Deliver.** Inspect the side-by-side or unified diff on the local `roundtable/<id>` branch. Choose Merge into Current Branch (合入当前分支) when ready.
 
-验收检查是随计划一起审批的 Node 脚本，每个任务最多 4 个。`new` 在改动前必须失败、改动后必须通过，`keep` 前后都必须通过。
+You approve up to four Node acceptance scripts per task as part of the plan. A `new` check must fail before the change and pass afterward. A `keep` check must pass both times.
 
-测试方式可以自动识别，也可以指定：
+Let Roundtable detect the test runner or choose one explicitly.
 
-| 选项 | 运行的命令 |
+| Option | Command |
 |---|---|
 | `node` | `node --test` |
 | `npm` | `npm test` |
@@ -233,50 +235,50 @@ orca plugin dev load . --json
 | `cargo` | `cargo test --workspace --offline` |
 | `go` | `go test ./...` |
 
-测试在只含已跟踪文件的临时副本中运行，时限 10 分钟。副本里没有 `node_modules` 这类未提交的依赖，项目需要能从干净检出直接测试。
+Tests have a ten-minute timeout and run in a temporary copy containing only tracked files. Untracked dependencies such as `node_modules` are absent. The project must support testing directly from a clean checkout.
 
-任务失败时计划暂停，你可以重试，或在没有其他任务依赖它时放弃。合入只做本地快进，不推送。它要求当前分支和提交都与起草时相同，并且工作区没有未提交的修改。
+A failed task pauses the plan. Retry it or drop it if no other task depends on it. Merging performs a local fast-forward without pushing. The current branch and commit must match those at draft time, and the working tree must be clean.
 
-## 权限与信任边界
+## Permissions and trust boundaries
 
-权限按项目设置，后台每次启动都恢复为只读。
+Set permissions per project. Each daemon startup restores read-only access.
 
-| 权限 | 含义 |
+| Permission | Effect |
 |---|---|
-| 只读 | 成员可以读取项目，不直接修改 |
-| 工作区读写 | Claude、Codex 和 Gemini 在讨论中可以直接修改项目 |
-| 完全访问 | Codex 解除沙箱，Gemini 可以访问项目外的文件。Claude 的行为与工作区读写相同。需要单独确认 |
+| Read-only | Members can read the project without editing it directly |
+| Workspace read/write | Claude, Codex and Gemini can edit the project directly during discussion |
+| Full access | Codex disables its sandbox. Gemini can access files outside the project. Claude retains workspace read/write behavior. Requires separate confirmation |
 
-研究、起草和复核始终只读。批准计划即允许执行者写入该计划的隔离副本，不改变项目权限。
+Research, drafting and review always run read-only. Plan approval grants write access to that plan's isolated copy alone. Project permissions stay unchanged.
 
-- 隔离副本和 worktree 只限制文件改动，不是操作系统级的安全沙箱。测试和检查脚本以你的本机权限运行，可以访问网络。不受信任的项目请放在虚拟机中运行。
-- 后台只监听 `127.0.0.1`，拒绝其他来源的网页请求，但不验证本机其他程序的身份。
-- 启动各家命令行时，会去掉环境变量中的 API 密钥和令牌，只使用它们自己的登录状态。
-- 讨论、报告和笔记以明文保存在本机。不要把密钥放进圆桌。
-- 停止或取消无法撤回已经发出的模型请求。
+- Isolated copies and worktrees limit file changes. They provide no OS-level sandbox. Tests and check scripts run with your local privileges and can access the network. Run untrusted projects in a virtual machine.
+- The daemon binds only to `127.0.0.1` and rejects cross-origin browser requests. Other local programs can access it without authentication.
+- Before launching provider CLIs, Roundtable strips API keys and tokens from the environment so each CLI uses its own login.
+- Local discussions, reports and notes use plain text storage. Keep secrets out of Roundtable.
+- Stopping or cancelling work cannot retract requests already sent to a model.
 
-## 2.0 的限制
+## 2.0 limitations
 
-2.0 仍是预览版，以下能力在 1.x 中有，2.0 还没有：
+Version 2.0 is a preview. The following capabilities from 1.x are still missing.
 
-- 不读取账号额度。选人和排期把每位成员都按剩余 50% 估算，不会等额度重置后自动继续。
-- 任务逐个执行，没有并行。复核不通过时不会自动返工。
-- 后台重启后不续跑研究和计划。
-- 材料不支持 PDF 和旧版 `.doc`。
-- 不能在界面中登录 ChatGPT，也不能绑定 Orca 会话。
+- The engine cannot read account quotas. Staffing and scheduling assume each member has 50% remaining. Work does not resume automatically after a quota reset.
+- Tasks run sequentially. A failed review does not trigger automatic rework.
+- Research and plans do not resume after a daemon restart.
+- Materials cannot include PDFs or legacy `.doc` files.
+- The UI cannot sign in to ChatGPT or bind Orca sessions.
 
-## 开发文档
+## Developer documentation
 
-| 文档 | 内容 |
+| Document | Coverage |
 |---|---|
-| [ARCHITECTURE.md](ARCHITECTURE.md) | 分层、数据流和各部分的边界，建议先读 |
-| [docs/backend-and-providers.md](docs/backend-and-providers.md) | Rust 引擎、存储、并发，以及如何新增模型入口 |
-| [docs/protocol-and-mcp.md](docs/protocol-and-mcp.md) | HTTP 接口、全部 RPC 方法、命令格式和 MCP 工具 |
-| [docs/frontend-and-hosts.md](docs/frontend-and-hosts.md) | macOS 应用、网页界面、Windows 桌面版和 Orca 插件 |
-| [docs/testing-and-release.md](docs/testing-and-release.md) | 环境、测试、打包和 CI |
-| [RELEASE.md](RELEASE.md) | 发版验收清单 |
-| [AGENTS.md](AGENTS.md) | 编码代理在本仓库工作的规则 |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Start here for layers, data flow and component boundaries |
+| [docs/backend-and-providers.md](docs/backend-and-providers.md) | Rust engine, storage, concurrency and adding providers |
+| [docs/protocol-and-mcp.md](docs/protocol-and-mcp.md) | HTTP endpoints, all RPC methods, command formats and MCP tools |
+| [docs/frontend-and-hosts.md](docs/frontend-and-hosts.md) | macOS app, web UI, Windows desktop app and Orca plugin |
+| [docs/testing-and-release.md](docs/testing-and-release.md) | Prerequisites, tests, packaging and CI |
+| [RELEASE.md](RELEASE.md) | Release acceptance checklist |
+| [AGENTS.md](AGENTS.md) | Repository rules for coding agents |
 
-## 许可证
+## License
 
-Roundtable 使用 [MIT 许可证](LICENSE)。1.x 内置的公式渲染库 Temml 保留其[原始 MIT 许可证](src/orca/vendor/temml.LICENSE)。
+Roundtable uses the [MIT License](LICENSE). Temml, the math rendering library bundled with 1.x, retains its [original MIT license](src/orca/vendor/temml.LICENSE).

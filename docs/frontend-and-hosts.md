@@ -1,17 +1,19 @@
-# 界面与宿主开发指南
+# UI and host development
 
-圆桌有两套界面：macOS 使用原生 Swift 应用，网页、Windows 桌面版和 Orca 插件共用 `ui/` 中的 React 界面。业务规则都在 Rust 引擎中，界面只负责显示和提交命令。
+中文文档: [frontend-and-hosts.zh.md](frontend-and-hosts.zh.md)
 
-- [macOS 应用](#macos-应用)
-- [React 界面](#react-界面)
-- [Windows 桌面版](#windows-桌面版)
-- [Orca 插件](#orca-插件)
+Roundtable has two UIs. macOS uses a native Swift app. The web app, Windows desktop app and Orca plugin share the React UI in `ui/`. The Rust engine owns the business rules. Both UIs display state and submit commands.
 
-两套界面需要各自实现同一项功能。协议改动的同步位置见[同步清单](protocol-and-mcp.md#修改协议时的同步清单)。
+- [macOS app](#macos-app)
+- [React UI](#react-ui)
+- [Windows desktop app](#windows-desktop-app)
+- [Orca plugin](#orca-plugin)
 
-## macOS 应用
+Implement each UI feature in both clients. For protocol changes, follow the [protocol sync checklist](protocol-and-mcp.md#protocol-sync-checklist).
 
-位于 `hosts/macos`，是一个 Swift Package，使用 Swift 6 语言模式，支持 macOS 14 及以上，没有第三方依赖，也不使用 WebView。
+## macOS app
+
+The Swift package in `hosts/macos` uses Swift 6 language mode and targets macOS 14 or later. It has no third-party dependencies and uses native views without a WebView. Swift 6.4 can build the package in this mode.
 
 ```sh
 swift build --package-path hosts/macos
@@ -19,98 +21,97 @@ swift test --package-path hosts/macos
 hosts/macos/.build/debug/RoundtableMac
 ```
 
-直接运行可执行文件时没有应用包，系统通知不可用。
+System notifications require an app bundle. They are unavailable when you run the executable directly.
 
-### 目录
+### Source layout
 
-以下路径相对于 `hosts/macos/Sources/RoundtableMac/`。
+Paths are relative to `hosts/macos/Sources/RoundtableMac/`.
 
-| 目录 | 职责 |
+| Directory | Responsibility |
 |---|---|
-| `Models/` | 协议类型、`StudioCommand`，以及从快照推出的 `StudyView`、`PlanView`。不依赖界面 |
-| `Engine/` | 查找、启动和停止引擎，RPC、事件流，用外部应用打开项目 |
-| `State/` | `StudioStore`，所有视图共用一份，以及系统通知 |
-| `Theme/` | 四种风格的配色、卡片和液态玻璃 |
-| `Components/` | 通用控件：Markdown、公式、diff、依赖图、命令面板、胶囊选择器 |
-| `Workspaces/` | 六个工作区的页面 |
-| `App/` | 应用入口、主窗口、侧栏、席位栏、工具栏、菜单栏弹窗和设置 |
+| `Models/` | Protocol types, `StudioCommand` and the snapshot projections `StudyView` and `PlanView`. No UI dependencies |
+| `Engine/` | Engine discovery, startup and shutdown, RPC, event streaming and opening projects in external apps |
+| `State/` | One `StudioStore` shared by all views, plus system notifications |
+| `Theme/` | Palettes for four styles, cards and Liquid Glass |
+| `Components/` | Shared controls for Markdown, formulas, diffs, dependency graphs, the command palette and pill selectors |
+| `Workspaces/` | Pages for the six workspaces |
+| `App/` | App entry point, main window, sidebar, seat bar, toolbar, menu bar popover and settings |
 
-### 引擎的启动与连接
+### Engine startup and connection
 
-`DaemonSupervisor` 负责连接后台：
+`DaemonSupervisor`, `EngineProcess` and `StudioStore` run on `@MainActor`. `RpcClient` is a `Sendable` value type. `DaemonSupervisor` connects to the daemon as follows.
 
-1. 请求 `/api/health`。已有圆桌后台时直接使用，退出应用时不停止它。
-2. 没有时启动引擎。依次查找 `ROUNDTABLE_ENGINE_BIN`、应用旁边的 `roundtable`，以及从当前目录和程序所在目录逐级向上的 `target/release/roundtable`、`target/debug/roundtable`。
-3. 首选端口被其他程序占用时，换用系统分配的空闲端口。
-4. 引擎因租约未到期而拒绝启动时，每 0.5 秒重试一次，最长 20 秒。引擎正常退出会立即释放租约，只有被强制结束时才需要等待，最多 6 秒。
+1. Request `/api/health`. Reuse an existing Roundtable daemon and leave it running when the app quits.
+2. Otherwise start the engine. Check `ROUNDTABLE_ENGINE_BIN`, then `roundtable` beside the app executable. Search upward from the working directory and the executable directory for `target/release/roundtable` and `target/debug/roundtable`.
+3. If another program occupies the preferred port, let the OS allocate a free port.
+4. If an unexpired lease prevents startup, retry every 0.5 seconds for up to 20 seconds. Normal shutdown releases the lease immediately. A forced termination can leave it in place for up to six seconds.
 
-从访达启动的应用只有最小的 `PATH`，`EngineEnvironment.childEnvironment` 会补上命令行工具的常见安装目录。新增的安装位置加在这里。
+Finder launches apps with a minimal `PATH`. `EngineEnvironment.childEnvironment` adds common CLI installation directories. Add new locations there.
 
-退出应用、收到 `SIGTERM` 或 `SIGINT` 时，只停止自己启动的引擎。有工作在进行时，正常退出前会先询问。
+On quit, `SIGTERM` or `SIGINT`, the app stops only the engine it started. During a normal quit it asks for confirmation if work is in progress.
 
-连接成功后先加载数据，再等待事件流：后台在第一次心跳（15 秒）前可能不发送任何数据。断线后按 1、2、4 秒递增重连，最长间隔 30 秒，另外每 15 秒轮询一次。
+Load data before waiting for the event stream. The daemon may send nothing until the first heartbeat after 15 seconds. After a disconnect, retry after 1, 2, then 4 seconds, doubling the delay up to 30 seconds. The app also polls every 15 seconds.
 
 ### StudioStore
 
-所有写操作都经过 `execute`。命令分为三类，互不等待：
+Route all writes through `execute`. The three command classes run independently.
 
-| 类别 | 命令 | 规则 |
+| Class | Commands | Scheduling |
 |---|---|---|
-| `short` | 普通命令 | 同一房间一次一条，不同房间互不影响 |
-| `draft` | 起草、修改计划 | 最长等待 1 小时，不阻塞其他命令 |
-| `stop` | 停止计划、取消研究 | 随时可以提交 |
+| `short` | Ordinary commands | One at a time per room. Other rooms proceed independently |
+| `draft` | Draft or revise a plan | Wait up to one hour without blocking other commands |
+| `stop` | Stop a plan or cancel research | Submit at any time |
 
-`snapshotVersion` 和 `navigationVersion` 用来丢弃过期的响应。新增异步加载时要核对版本，不要直接写入结果。未提交的输入保存在按房间区分的 `RoomDraft` 中。
+Check `snapshotVersion` and `navigationVersion` before applying asynchronous results so stale responses cannot overwrite current state. Each room keeps unsent input in its own `RoomDraft`.
 
-### 风格
+### Styles
 
-四种风格由 `VisualStyle` 列出，配色在 `Palettes.swift` 中，视图通过 `@Environment(\.rtTheme)` 读取，不写固定颜色。选择保存在 `rt.mac.style`。
+`VisualStyle` lists four styles. `Palettes.swift` defines their colors. Read colors through `@Environment(\.rtTheme)` and avoid hardcoded values. The app saves the selection under `rt.mac.style`.
 
-`ThemedRoot` 把主题注入每个窗口，并在切换时设置 `NSApplication.shared.appearance`，让系统控件和菜单一起改变深浅。首次外观在 `AppDelegate` 创建窗口之前设置。
+`ThemedRoot` injects the theme into each window. On a style change it sets `NSApplication.shared.appearance` so system controls and menus follow the light or dark appearance. `AppDelegate` sets the initial appearance before window creation.
 
-新增风格：
+To add a style, follow these steps.
 
-1. 在 `VisualStyle` 中加一项，补齐名称、说明和 `palette`。
-2. 在 `Palettes.swift` 中定义配色。
-3. 更新 `ThemeTests`。测试要求正文与背景的对比度不低于 4.5:1。
+1. Add a case to `VisualStyle` with a name, description and `palette`.
+2. Define its colors in `Palettes.swift`.
+3. Update `ThemeTests`. Body text must have a contrast ratio of at least 4.5:1 against the background.
 
-设置、工具栏弹窗、「风格」菜单和命令面板会自动列出新风格。
+Settings, toolbar popovers, the Style menu and the command palette list new styles automatically.
 
-### 液态玻璃
+### Liquid Glass
 
-接口集中在 `Theme/LiquidGlass.swift`：
+`Theme/LiquidGlass.swift` contains the shared APIs.
 
-| 接口 | 用途 |
+| API | Use |
 |---|---|
-| `.liquidGlass(in:tint:isInteractive:)` | 把视图放在一块玻璃上 |
-| `GlassGroup` | 一起绘制的玻璃，可以相互融合 |
-| `.liquidGlassID(_:in:)` | 同组中相互替换的玻璃之间的流动动画 |
-| `.rtButton(_:)` | 应用的按钮样式 |
-| `.softScrollEdge(_:)` | 内容滚到悬浮条下方时淡出 |
+| `.liquidGlass(in:tint:isInteractive:)` | Place a view on a glass surface |
+| `GlassGroup` | Render glass surfaces together so they can blend |
+| `.liquidGlassID(_:in:)` | Animate transitions between glass surfaces that replace each other in a group |
+| `.rtButton(_:)` | Apply the app's button style |
+| `.softScrollEdge(_:)` | Fade content as it scrolls under a floating bar |
 
-每处都有两层判断：
+Each use has two guards.
 
-- `#if compiler(>=6.2)`：较早的 Xcode 没有这些接口，编译时排除。
-- `if #available(macOS 26.0, *)`：旧系统使用半透明材质和高光描边。
+- `#if compiler(>=6.2)` excludes the APIs at compile time on older Xcode versions.
+- `if #available(macOS 26.0, *)` selects native glass on supported systems. Older systems use translucent materials and highlighted borders.
 
-使用规则：
+Use glass for controls that float above content, including the input area, `GlassPills`, command palette, banners and `LiveIsland` status indicator.
 
-- 玻璃用于浮在内容上方的部分：输入区、`GlassPills`、命令面板、提示条和状态岛 `LiveIsland`。
-- 长文、代码和数量多的卡片使用 `.card(isSolid: true)`，保持实底。只有「液态玻璃」风格的其余卡片和按钮使用玻璃。
-- 文字放在玻璃视图里面。同一组中，玻璃会盖住不属于它的内容。
-- 弹窗加 `.themedPopover()`。工具栏中的弹窗不会继承窗口的主题。
+- Keep long text, code and large groups of cards on solid backgrounds with `.card(isSolid: true)`. Only the Liquid Glass style uses glass for other cards and buttons.
+- Place text inside the glass view. Glass can cover sibling content in the same group.
+- Apply `.themedPopover()` to popovers. Toolbar popovers do not inherit the window theme.
 
-### 新增工作区
+### Adding a workspace
 
-1. 在 `State/StudioStore.swift` 的 `Workspace` 枚举中加一项，补齐名称和图标。
-2. 在 `Workspaces/` 新建视图，内容放在 `PageLayout` 中，底部输入区使用 `.floatingBar()`。
-3. 在 `App/MainWindowView.swift` 的 `WorkspaceDetail` 中加入分支。
+1. Add a case to `Workspace` in `State/StudioStore.swift` with a name and icon.
+2. Create a view under `Workspaces/`. Wrap the content in `PageLayout` and apply `.floatingBar()` to the bottom input area.
+3. Add a case to `WorkspaceDetail` in `App/MainWindowView.swift`.
 
-侧栏、菜单、快捷键和命令面板由枚举生成。
+The enum supplies the sidebar, menus, shortcuts and command palette.
 
-## React 界面
+## React UI
 
-位于 `ui/`，使用 React 19 和 Tailwind CSS v4，由 esbuild 打包。
+The UI in `ui/` uses React 19 and Tailwind CSS v4. esbuild bundles it.
 
 ```sh
 npm ci
@@ -119,72 +120,72 @@ npm run build:ui
 node ui/build.mjs --watch
 ```
 
-产物在 `dist/ui`。最后一条在源码变化时重新构建，另开一个终端运行 `roundtable web` 查看，刷新页面生效。
+Build output goes to `dist/ui`. The last command rebuilds on source changes. Run `roundtable web` in a second terminal and refresh the browser to see changes.
 
-### 目录
+### Web source layout
 
-| 目录（`ui/src/`） | 职责 |
+| Directory under `ui/src/` | Responsibility |
 |---|---|
-| `protocol/` | 与 Rust 对应的类型 |
-| `bridge/` | 各宿主的 `HostBridge` |
-| `state/` | `StudioStore` 保存状态，`StudioController` 收发数据，`room-views.ts` 解析元数据 |
-| `app/` | 服务的组装、React hooks 和窗口布局 |
-| `components/` | 通用控件 |
-| `features/` | 按业务分组的部件 |
-| `pages/` | 六个页面 |
-| `materials/` | 在浏览器内提取附件文字 |
-| `styles/` | 设计变量和样式 |
+| `protocol/` | Types matching Rust |
+| `bridge/` | A `HostBridge` for each host |
+| `state/` | `StudioStore` holds state, `StudioController` exchanges data and `room-views.ts` parses metadata |
+| `app/` | Service setup, React hooks and window layout |
+| `components/` | Shared controls |
+| `features/` | Components grouped by feature |
+| `pages/` | Six pages |
+| `materials/` | Browser-side text extraction from attachments |
+| `styles/` | Design tokens and styles |
 
 ### HostBridge
 
-页面只通过 `HostBridge` 访问外部。`createHostBridge()` 按顺序检测：
+Pages access external services only through `HostBridge`. `createHostBridge()` checks hosts in this order.
 
-| 顺序 | 宿主 | 通信方式 | 用编辑器打开 | 写入 MCP 配置 |
+| Order | Host | Transport | Open in editor | Write MCP configuration |
 |---|---|---|---|---|
-| 1 | Tauri | IPC：`rpc`、`open_in_editor`、`desktop_info` | 可以 | 可以 |
-| 2 | Orca | 由插件 Worker 转发 | 不可以 | 不可以，插件清单已包含 |
-| 3 | 网页 | HTTP 与 SSE | 不可以 | 可以 |
+| 1 | Tauri | IPC via `rpc`, `open_in_editor` and `desktop_info` | Yes | Yes |
+| 2 | Orca | Plugin worker forwards requests | No | No. The plugin manifest includes it |
+| 3 | Web | HTTP and SSE | No | Yes |
 
-桌面版窗口显示的是已有后台的网页时，IPC 会被拒绝，此时整个会话改用 HTTP。通信方式只在启动时选择一次，不会逐条重试，避免命令重复执行。
+When the desktop window loads a page from an existing daemon, IPC access fails and the session uses HTTP throughout. The bridge chooses the transport once at startup. Retrying individual commands over another transport could execute them twice.
 
-页面根据 `capabilities` 决定显示哪些控件，不要在组件中判断宿主名称。
+Use `capabilities` to decide which controls to show. Keep host-name checks out of components.
 
-### 状态
+### State
 
-数据单向流动：组件调用 `controller.execute`，结果写入 `StudioStore`，用到这部分状态的组件随之更新。命令的三种类别与 [macOS 端](#studiostore)相同。
+Components call `controller.execute`. Results flow into `StudioStore` and update components subscribed to that state. Commands use the same three classes as [StudioStore on macOS](#studiostore).
 
-- 用 `useStudio()` 取服务，用 `useStudioState(selector)` 读状态。selector 要返回稳定的值，不要每次新建对象或数组。
-- 未提交的表单用 `useRoomForm(key, 初始值)`，按房间保存。
-- 会丢失内容、消耗额度或向外发送材料的操作，先调用 `studio.confirm`。
-- 模型的文字只作为 React 子节点输出，Markdown 使用 `components/Markdown.tsx`。不要使用 `dangerouslySetInnerHTML` 或 `innerHTML`。
-- `.ts` 文件不要引用 `.tsx`。根目录的 `tsconfig.json` 会检查 `.ts` 文件，但没有开启 JSX。
+- Get services with `useStudio()` and read state with `useStudioState(selector)`. Return stable values from selectors. Avoid allocating a new object or array on every call.
+- Use `useRoomForm(key, initialValue)` to keep unsent form data per room.
+- Call `studio.confirm` before actions that discard content, consume quota or send materials externally.
+- Render model text only as React children. Use `components/Markdown.tsx` for Markdown. Never use `dangerouslySetInnerHTML` or `innerHTML`.
+- Keep `.tsx` imports out of `.ts` files. The root `tsconfig.json` checks `.ts` files with JSX disabled.
 
-### 计划页的两个部件
+### Plan page components
 
-- `DiffViewer.tsx`：文件列表，以及双栏、单栏两种显示。解析在 `diff-parser.ts` 和 `split-diff.ts`，表格在 `DiffTables.tsx`。
-- `TaskGraphView.tsx`：用 SVG 绘制依赖图。分层和坐标由 `task-graph.ts` 的纯函数计算。
+- `DiffViewer.tsx` lists files and offers side-by-side and unified views. `diff-parser.ts` and `split-diff.ts` parse changes. `DiffTables.tsx` renders the tables.
+- `TaskGraphView.tsx` draws dependencies in SVG. Pure functions in `task-graph.ts` compute layers and coordinates.
 
-对应的 Swift 实现是 `DiffParser.swift`、`NativeDiffViewer.swift`、`TaskGraphLayout.swift` 和 `TaskDAGCanvasView.swift`。
+The Swift equivalents are `DiffParser.swift`, `NativeDiffViewer.swift`, `TaskGraphLayout.swift` and `TaskDAGCanvasView.swift`.
 
-### 新增页面或风格
+### Adding a page or style
 
-页面：
+To add a page, update these files.
 
-1. 在 `pages/` 新建 `XxxPage.tsx`，内容放在 `PageFrame` 中。
-2. 在 `state/store.ts` 的 `StudioTab` 中加上标识。
-3. 按类型检查的提示，补齐 `features/labels.ts` 的名称、`components/WorkspaceRail.tsx` 的图标和 `app/App.tsx` 的页面表。
-4. 在 `features/labels.ts` 的 `TAB_ORDER` 中加入位置。类型检查不会提示这一处。
+1. Create `XxxPage.tsx` in `pages/` and wrap its content in `PageFrame`.
+2. Add the ID to `StudioTab` in `state/store.ts`.
+3. Follow type errors to add the label in `features/labels.ts`, the icon in `components/WorkspaceRail.tsx` and the page mapping in `app/App.tsx`.
+4. Add the page to `TAB_ORDER` in `features/labels.ts`. Type checking will miss this step.
 
-风格：
+The four style IDs are `paper`, `minimal`, `obsidian` and `glass`. To add another style, make two changes.
 
-1. 在 `styles/themes.css` 中加一组 `[data-style='名称']` 变量。
-2. 在 `state/theme.ts` 的 `StyleId` 和 `VISUAL_STYLES` 中登记。
+1. Define a set of `[data-style='name']` variables in `styles/themes.css`.
+2. Register it in `StyleId` and `VISUAL_STYLES` in `state/theme.ts`.
 
-组件只使用 `bg-surface`、`text-muted` 这类映射到变量的类名。选择保存在 `HostBridge.storage` 的 `rt-ui-style` 中。标识 `glass` 在网页中名为「深邃微光」，在 macOS 应用中名为「液态玻璃」。
+Components use only classes mapped to variables, such as `bg-surface` and `text-muted`. `HostBridge.storage` stores the selection under `rt-ui-style`. The `glass` label is “深邃微光” on the web and “液态玻璃” on macOS.
 
-## Windows 桌面版
+## Windows desktop app
 
-位于 `hosts/desktop`，使用 Tauri v2，是独立的 Cargo workspace，有自己的 `Cargo.lock`。代码也能在 macOS 上构建，发布时只提供 Windows 版。
+`hosts/desktop` uses Tauri v2 in a separate Cargo workspace with its own `Cargo.lock`. It also builds on macOS. Releases target Windows only.
 
 ```sh
 npm ci
@@ -192,38 +193,38 @@ npm run desktop:dev
 npm run desktop:build
 ```
 
-默认启用 `desktop-shell` 特性，编译时需要 `dist/ui` 已经存在。加 `--no-default-features` 时不编译 Tauri，只检查托盘文字和编辑器启动等部分：
+The default `desktop-shell` feature requires `dist/ui` at compile time. Use `--no-default-features` to skip Tauri and check components such as tray text and editor launchers.
 
 ```sh
 cargo check --manifest-path hosts/desktop/Cargo.toml --no-default-features
 ```
 
-### 一个程序，三种用法
+### Three modes in one executable
 
-| 命令 | 作用 |
+| Command | Behavior |
 |---|---|
-| `roundtable-desktop` | 打开窗口和托盘 |
-| `roundtable-desktop mcp` | 标准输入输出上的 MCP 服务 |
-| `roundtable-desktop status` | 输出托盘菜单中的三行状态 |
+| `roundtable-desktop` | Open the window and system tray |
+| `roundtable-desktop mcp` | Run MCP over standard input and output |
+| `roundtable-desktop status` | Print the three status lines from the tray menu |
 
-后两种可以加 `--data-dir`。外部工具可以直接用这个程序作为 MCP 命令，不需要另装 `roundtable`。Windows 发布版是图形程序，从终端运行 `status` 时看不到输出。
+The last two commands accept `--data-dir`. External tools can use this executable for MCP without installing `roundtable` separately. The Windows release runs as a GUI application, so `status` output is invisible in a terminal.
 
-### 窗口与托盘
+### Window and tray
 
-- 启动时检查 `ROUNDTABLE_PORT`（默认 4317）。已有后台时，窗口直接打开后台的网页。没有时，自己承担后台，窗口通过 IPC 调用进程内的 `AppService`。
-- 端口被其他程序占用时，窗口仍可使用，其他入口暂时无法连接。
-- 关闭窗口只会隐藏到托盘，从托盘菜单选「退出」才会结束进程。
-- 有新的计划草案时发送系统通知。
+- At startup, check `ROUNDTABLE_PORT` (default 4317). If a daemon exists, open its web page. Otherwise the app runs the daemon and the window calls the in-process `AppService` over IPC.
+- If another program occupies the port, the window still works. Other clients cannot connect until the port is available.
+- Closing the window hides it in the tray. Choose Quit from the tray menu to end the process.
+- New plan drafts trigger system notifications.
 
-打开编辑器使用固定的名单（Cursor、VS Code、Orca），页面不能指定任意程序，文件也必须在项目目录内。
+The page can open project files only in Cursor, VS Code or Orca. It cannot launch arbitrary executables or open files outside the project.
 
-### 安装包
+### Installers
 
-`tauri.conf.json` 中的 NSIS 使用 `currentUser` 模式，不需要管理员权限。MSI 的版本号只能是数字，由 `bundle.windows.wix.version` 单独指定，发版时要一并增加。构建命令见[测试与发布](testing-and-release.md#windows-安装包)。
+NSIS uses `currentUser` mode in `tauri.conf.json` and requires no administrator privileges. MSI requires a numeric version. Increment `bundle.windows.wix.version` separately for each release. See [Windows installers](testing-and-release.md#windows-installers) for build commands.
 
-## Orca 插件
+## Orca plugin
 
-位于 `hosts/orca`。它不含业务逻辑：Worker 把页面的请求转发给本机后台，并把事件转给侧栏和状态栏。
+The worker in `hosts/orca` forwards page requests to the local daemon and routes events to the sidebar and status bar. Business logic stays in the engine.
 
 ```sh
 npm run build:ui
@@ -232,19 +233,19 @@ orca plugin check dist/orca --json
 orca plugin dev load dist/orca --json
 ```
 
-`orca-plugin.json` 中的路径以 `dist/orca` 为根目录，不能直接加载源码目录。Orca 打开编辑器时使用空白文档，所以构建时会把样式嵌入脚本。
+Paths in `orca-plugin.json` resolve from `dist/orca`. Load the built directory. The source directory cannot load directly. Since Orca opens a blank editor document, the build embeds styles in the script.
 
-| 文件 | 内容 |
+| File | Contents |
 |---|---|
-| `worker.ts` | 注册面板请求和命令，更新侧栏与状态栏 |
-| `daemon-client.ts` | HTTP 和 SSE 客户端，后台未运行时启动 `roundtable serve` |
-| `open-studio.ts` | 打开主页面，并切换到 Orca 中聚焦的本机项目 |
-| `sidebar-panel.ts`、`panel.tsx` | 只读的状态侧栏 |
+| `worker.ts` | Registers panel requests and commands and updates the sidebar and status bar |
+| `daemon-client.ts` | HTTP and SSE client that starts `roundtable serve` if needed |
+| `open-studio.ts` | Opens the main page and switches to the local project focused in Orca |
+| `sidebar-panel.ts`, `panel.tsx` | Read-only status sidebar |
 
-- 后台以独立进程启动，停用插件不会结束它，因为其他入口可能正在使用。
-- `roundtable` 必须在 `PATH` 中。`ROUNDTABLE_CLI` 只影响后台的启动，清单中的 MCP 命令固定为 `roundtable`。
-- Orca 的单次请求最多等待 120 秒。起草计划可能更久，超时后桥接层抛出 `StillRunningError`，页面继续显示「起草中」，完成时由事件刷新。
-- 请求失败后不会自动重发，因为命令可能已经执行。
-- `sidebar-panel.ts` 引用了 `ui/src/features/labels.ts` 和 `ui/src/state/room-views.ts`，移动这两个文件时要一并修改。
+- The daemon runs in a separate process. Disabling the plugin leaves it running for other clients.
+- Keep `roundtable` on `PATH`. `ROUNDTABLE_CLI` affects daemon startup only. The manifest fixes the MCP command at `roundtable`.
+- Orca waits up to 120 seconds per request. Drafting can take longer. On timeout, the bridge throws `StillRunningError`, the page keeps showing “起草中” (drafting) and the completion event refreshes it.
+- Failed requests never retry automatically because the command may already have run.
+- `sidebar-panel.ts` imports `ui/src/features/labels.ts` and `ui/src/state/room-views.ts`. Update those imports if you move either file.
 
-仓库根目录的 `orca-plugin.json` 是 1.x 插件，与这里的清单无关。
+The repository root's `orca-plugin.json` belongs to the separate 1.x plugin.

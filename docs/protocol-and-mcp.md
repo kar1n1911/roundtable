@@ -1,50 +1,52 @@
-# 协议与 MCP 参考
+# Protocol and MCP reference
 
-本文以 `crates/rt-server/src/rpc.rs`、`http_rpc.rs`、`mcp_stdio.rs` 和 `crates/rt-protocol/src/rpc.rs` 为准。
+中文文档: [protocol-and-mcp.zh.md](protocol-and-mcp.zh.md)
 
-- [HTTP 接口](#http-接口)
-- [RPC 方法](#rpc-方法)
+The reference implementations are `rpc.rs`, `http_rpc.rs` and `mcp_stdio.rs` under `crates/rt-server/src/` and `crates/rt-protocol/src/rpc.rs`.
+
+- [HTTP endpoints](#http-endpoints)
+- [RPC methods](#rpc-methods)
 - [StudioCommand](#studiocommand)
 - [RoomSnapshot](#roomsnapshot)
-- [修改协议时的同步清单](#修改协议时的同步清单)
-- [MCP 工具](#mcp-工具)
+- [Protocol sync checklist](#protocol-sync-checklist)
+- [MCP tools](#mcp-tools)
 
-## HTTP 接口
+## HTTP endpoints
 
-后台只监听 `127.0.0.1`，默认端口 4317。
+The daemon listens only on `127.0.0.1`. The default port is 4317.
 
-| 请求 | 返回 |
+| Request | Response |
 |---|---|
 | `GET /api/health` | `{"ok":true,"online":true,"version":"2.0.0-alpha.1"}` |
-| `POST /api/rpc` | 见 [RPC 方法](#rpc-方法) |
-| `GET /api/events` | SSE 事件流 |
-| `GET /`、`/app.js`、`/app.css`、`/assets/*` | 网页文件，来自 `--ui-dir`，默认为当前目录的 `dist/ui`。文件不存在时返回 404 |
+| `POST /api/rpc` | See [RPC methods](#rpc-methods) |
+| `GET /api/events` | Server-sent events (SSE) |
+| `GET /`, `/app.js`, `/app.css`, `/assets/*` | Static files from `--ui-dir`, defaulting to `dist/ui` under the working directory. Missing files return 404 |
 
-请求须满足以下条件，否则返回 400：
+The server returns 400 for requests that violate these rules.
 
-- `Host` 是 `127.0.0.1` 或 `localhost`，可带端口。
-- 带有 `Origin` 时，必须等于 `http://<Host>`。
-- `POST` 的 `Content-Type` 为 `application/json`。
-- 请求头不超过 32 KiB，请求体不超过 8 MiB，10 秒内发送完毕。不支持分块传输。
+- Set `Host` to `127.0.0.1` or `localhost`, optionally with a port.
+- If present, `Origin` must equal `http://<Host>`.
+- Use `Content-Type: application/json` for `POST`.
+- Send the entire request within 10 seconds. Headers can occupy up to 32 KiB and the body up to 8 MiB. Chunked transfer encoding is unsupported.
 
-后台没有身份验证，本机的其他程序可以访问它。
+The daemon accepts unauthenticated requests from other local programs.
 
-### 事件流
+### Event stream
 
-房间变化时发送：
+When a room changes, the server sends this event.
 
 ```
 event: room.updated
 data: {"type":"room.updated","room":"main"}
 ```
 
-事件只说明哪个房间变了，内容要重新读取快照。没有事件时每 15 秒发送一次注释行 `: ping`。连接建立后不会立即发送数据，有些客户端要收到第一个字节才算连接成功，所以应先加载快照，再等待事件。
+The event identifies the room. Fetch a fresh snapshot for its contents. During idle periods the server sends a `: ping` comment every 15 seconds. The server sends no initial payload, and some clients wait for the first byte before reporting a connection. Load the snapshot before waiting for events.
 
-`roundtable mcp` 是独立进程，它造成的变化不会进入后台的事件流，界面需要定时轮询。
+`roundtable mcp` runs in a separate process. Poll periodically to pick up its changes, which bypass the daemon's event stream.
 
-## RPC 方法
+## RPC methods
 
-请求体为 `{"method", "params"}`：
+Send a JSON body with `method` and `params`.
 
 ```sh
 curl -s http://127.0.0.1:4317/api/rpc \
@@ -56,40 +58,40 @@ curl -s http://127.0.0.1:4317/api/rpc \
 {"ok":true,"result":{"current":"main","rooms":[{"project":null,"room":"main"}]}}
 ```
 
-业务错误的 HTTP 状态码仍是 200：
+Application errors still return HTTP 200.
 
 ```json
 {"ok":false,"error":"未知方法 nope"}
 ```
 
-共 14 个方法。省略 `room` 时使用 `main`。
+The API has 14 methods. Where optional, `room` defaults to `main`.
 
-| 方法 | 参数 | 结果 |
+| Method | Parameters | Result |
 |---|---|---|
 | `studio.command` | [`StudioCommand`](#studiocommand) | [`RoomSnapshot`](#roomsnapshot) |
-| `studio.rooms` | 无 | `current`、`rooms[]`（`room`、`project`） |
-| `studio.history` | `room` | `items[]`（`round`、`question`、`phases`、`source`），新的在前 |
-| `studio.report` | `room`、`round`、`phase` | `documents[]`（`label`、`who`、`body`） |
-| `providers.list` | 无 | `providers[]` |
-| `providers.models` | `provider`，本地 HTTP 可带 `port` | `ids`、`source`、`efforts`（目前为空对象） |
-| `workflows.list` | `room` | `items[]`，内置工作流在前 |
-| `workflows.save` | `room`、`workflow` | 更新后的 `items[]`。`id` 为空时新建 |
-| `workflows.delete` | `room`、`id` | 更新后的 `items[]` |
-| `plan.diff` | `room` | `branch`、`patch`、`files[]`（`path`、`added`、`removed`） |
-| `materials.extract` | `paths`：绝对路径，最多 6 个 | `materials[]`（`name`、`text`、`clipped`） |
-| `templates.presets` | 无 | `presets[]`（`version`、`name`、`members`、`json`） |
-| `mcp.targets` | 无 | `targets[]`（`id`、`label`、`configPath`、`installed`、`binaryPath`），只读取配置 |
-| `mcp.install` | `target`：`claude`、`codex` 或 `cursor`；可选 `binaryPath` | 与 `mcp.targets` 相同，并写入配置 |
+| `studio.rooms` | None | `current`, `rooms[]` (`room`, `project`) |
+| `studio.history` | `room` | `items[]` (`round`, `question`, `phases`, `source`), newest first |
+| `studio.report` | `room`, `round`, `phase` | `documents[]` (`label`, `who`, `body`) |
+| `providers.list` | None | `providers[]` |
+| `providers.models` | `provider`, optional `port` for local HTTP | `ids`, `source`, `efforts` (currently an empty object) |
+| `workflows.list` | `room` | `items[]`, built-in workflows first |
+| `workflows.save` | `room`, `workflow` | Updated `items[]`. An empty `id` creates a workflow |
+| `workflows.delete` | `room`, `id` | Updated `items[]` |
+| `plan.diff` | `room` | `branch`, `patch`, `files[]` (`path`, `added`, `removed`) |
+| `materials.extract` | `paths`, up to six absolute paths | `materials[]` (`name`, `text`, `clipped`) |
+| `templates.presets` | None | `presets[]` (`version`, `name`, `members`, `json`) |
+| `mcp.targets` | None | `targets[]` (`id`, `label`, `configPath`, `installed`, `binaryPath`). Reads configuration only |
+| `mcp.install` | `target` (`claude`, `codex` or `cursor`), optional `binaryPath` | Writes configuration and returns the same fields as `mcp.targets` |
 
-### 示例
+### Examples
 
-读取一个阶段的公开稿件：
+Read the published drafts for one phase.
 
 ```json
 {"method":"studio.report","params":{"room":"main","round":"<轮次>","phase":"summary"}}
 ```
 
-保存自定义工作流：
+Save a custom workflow.
 
 ```json
 {
@@ -106,25 +108,25 @@ curl -s http://127.0.0.1:4317/api/rpc \
 }
 ```
 
-`mode` 为 `quick`、`auto` 或 `full`，`budget` 为 0（自动）、32、64 或 96。`participants` 可以为空，不能只有一人。每个房间最多 30 个自定义工作流。
+Set `mode` to `quick`, `auto` or `full`. Valid `budget` values are 0 (automatic), 32, 64 and 96. Leave `participants` empty or supply at least two names. Each room supports up to 30 custom workflows.
 
-提取本机文件的文字：
+Extract text from a local file.
 
 ```json
 {"method":"materials.extract","params":{"paths":["/path/to/paper.docx"]}}
 ```
 
-`providers.models` 查询 Claude 时返回：
+A `providers.models` query for Claude returns this response.
 
 ```json
 {"ok":true,"result":{"efforts":{},"ids":["fable","opus","sonnet","haiku"],"source":"claude"}}
 ```
 
-`mcp.install` 的写入规则：已有 `roundtable` 条目时不改动；拒绝符号链接；写入前核对文件没有被其他程序修改。省略 `binaryPath` 时使用当前程序。由 macOS 应用的主程序调用时，使用同目录的 `roundtable`。
+`mcp.install` preserves existing `roundtable` entries, rejects symlinks and checks for concurrent edits before writing. If you omit `binaryPath`, it uses the current executable. When the caller is the macOS app executable, it uses the adjacent `roundtable` binary.
 
 ## StudioCommand
 
-外层格式固定为 `{"domain", "payload"}`，`payload.action` 是具体命令。命令字段使用 snake_case。除 `open_directory` 外都需要 `room`。
+Wrap each command in `{"domain", "payload"}`. Set `payload.action` to the command name and use snake_case for command fields. Every action except `open_directory` requires `room`.
 
 ```json
 {
@@ -141,76 +143,76 @@ curl -s http://127.0.0.1:4317/api/rpc \
 
 ### discussion
 
-| `action` | 其他字段 | 说明 |
+| `action` | Other fields | Behavior |
 |---|---|---|
-| `read` | `after`（默认 0） | 读取快照，不等待其他命令。`after` 为 0 时返回最近 30 条事件，否则返回该序号之后最多 30 条 |
-| `say` | `body` | 用户发言，最多 4000 字符 |
-| `create_task` | `title` | 发布任务 |
-| `transition_task` | `task_id`、`op`、`body` | `op` 见下表 |
+| `read` | `after` (default 0) | Reads a snapshot without waiting for other commands. Zero returns the latest 30 events. Other values return up to 30 events after that sequence number |
+| `say` | `body` | Post a user message of up to 4,000 characters |
+| `create_task` | `title` | Post a task |
+| `transition_task` | `task_id`, `op`, `body` | Apply an `op` from the table below |
 
-| `op` | 转换 | 条件 |
+| `op` | Transition | Conditions |
 |---|---|---|
-| `claim` | `open` → `working` | |
-| `release` | `working` → `open` | 只能由负责人执行 |
-| `submit` | `working` → `review` | 只能由负责人执行，须有 `body` |
-| `approve` | `review` → `done` | 不能是负责人 |
-| `reject` | `review` → `working` | 不能是负责人，须有 `body` |
-| `reclaim` | `working`、`review` → `open` | 只有用户可用 |
-| `close` | 任意 → `done` | 只有用户可用 |
+| `claim` | `open` → `working` | Anyone |
+| `release` | `working` → `open` | Assignee only |
+| `submit` | `working` → `review` | Assignee only. Requires `body` |
+| `approve` | `review` → `done` | Anyone except the assignee |
+| `reject` | `review` → `working` | Anyone except the assignee. Requires `body` |
+| `reclaim` | `working`, `review` → `open` | User only |
+| `close` | Any state → `done` | User only |
 
 ### research
 
-| `action` | 其他字段 | 说明 |
+| `action` | Other fields | Behavior |
 |---|---|---|
-| `start` | `question`、`participants`、`materials`、`workflow`、`continuation`、`budget_kib`、`recover`（默认 true） | 立即返回，研究在后台进行。`participants` 为空时自动选席 |
-| `retry_seat` | `round`、`member` | 重试失败的席位 |
-| `skip_seat` | `round`、`member` | 跳过未完成的席位 |
-| `cancel` | `round` | 取消本轮。后台重启后也可用它清理残留状态 |
+| `start` | `question`, `participants`, `materials`, `workflow`, `continuation`, `budget_kib`, `recover` (default true) | Returns immediately and runs research in the background. An empty `participants` list triggers automatic selection |
+| `retry_seat` | `round`, `member` | Retry a failed seat |
+| `skip_seat` | `round`, `member` | Skip an unfinished seat |
+| `cancel` | `round` | Cancel the round or clear stale state after a daemon restart |
 
-`continuation` 为 `{"round", "phase", "kind"}`。`kind` 取 `ask`、`experiment`、`review` 或 `revise`，其中 `ask` 要求 `question` 不为空。
+`continuation` contains `round`, `phase` and `kind`. Valid kinds are `ask`, `experiment`, `review` and `revise`. The `ask` kind requires a nonempty `question`.
 
 ### plan
 
-| `action` | 其他字段 | 说明 |
+| `action` | Other fields | Behavior |
 |---|---|---|
-| `generate_draft` | `repo`、`goal`、`test_runner` | 完成后才返回，可能需要几分钟。`test_runner` 为空字符串时自动识别 |
-| `revise_draft` | `repo`、`change` | 同上，只能用于待批准的草案 |
-| `approve` | `repo`、`version`、`spec_hash` | 与当前草案完全一致才会执行 |
-| `decide_blocked_task` | `task_id`、`choice`：`retry` 或 `drop` | 有其他任务依赖它时不能 `drop` |
-| `stop` | | 停止起草或执行 |
-| `fast_forward_merge` | `version` | 本地快进合入 |
+| `generate_draft` | `repo`, `goal`, `test_runner` | Wait for the draft, which may take several minutes. An empty `test_runner` string enables automatic detection |
+| `revise_draft` | `repo`, `change` | Wait for the revised draft. Only drafts awaiting approval qualify |
+| `approve` | `repo`, `version`, `spec_hash` | Run only if the supplied values match the current draft exactly |
+| `decide_blocked_task` | `task_id`, `choice` (`retry` or `drop`) | Cannot `drop` a task that another task depends on |
+| `stop` |  | Stop drafting or execution |
+| `fast_forward_merge` | `version` | Merge locally by fast-forward |
 
-`repo` 必须等于房间关联的项目路径。
+`repo` must match the room's project path.
 
 ### member
 
-| `action` | 其他字段 |
+| `action` | Other fields |
 |---|---|
-| `auto_form_team` | |
-| `add` | `who`、`provider`、`role`、`model`、`effort`、`port` |
-| `set_paused` | `who`、`paused` |
+| `auto_form_team` | None |
+| `add` | `who`, `provider`, `role`, `model`, `effort`, `port` |
+| `set_paused` | `who`, `paused` |
 | `remove` | `who` |
-| `change_effort` | `who`、`effort` |
-| `clear_notes` | `who`。同时结束讨论会话 |
-| `import_preset` | `preset_json`、`activate_only_imported` |
+| `change_effort` | `who`, `effort` |
+| `clear_notes` | `who`. Also ends the discussion session |
+| `import_preset` | `preset_json`, `activate_only_imported` |
 
-研究、起草或执行期间，成员命令返回「房间忙」。
+Member commands return “房间忙” (room busy) during research, drafting or execution.
 
-- `provider`：`claude`、`codex`、`agy`、`chatgpt`、`local`、`orca-session`。`gemini` 和 `oauth` 是 `agy` 和 `chatgpt` 的别名。
-- `role`：`theorist`、`skeptic`、`architect`、`engineer`、`auditor`、`experimenter`、`recorder`、`researcher`、`reviewer`、`analyst`。
-- `effort`：`"auto"`、`"default"`，或 `{"fixed": "high"}`。固定档位可以是 `low`、`medium`、`high`、`xhigh`、`max`、`ultra` 或 `persistent`。
+- `provider` accepts `claude`, `codex`, `agy`, `chatgpt`, `local` and `orca-session`. The aliases `gemini` and `oauth` map to `agy` and `chatgpt` respectively.
+- `role` accepts `theorist`, `skeptic`, `architect`, `engineer`, `auditor`, `experimenter`, `recorder`, `researcher`, `reviewer` and `analyst`.
+- `effort` accepts `"auto"`, `"default"` or a fixed value such as `{"fixed": "high"}`. Fixed levels are `low`, `medium`, `high`, `xhigh`, `max`, `ultra` and `persistent`.
 
 ### workspace
 
-| `action` | 其他字段 | 说明 |
+| `action` | Other fields | Behavior |
 |---|---|---|
-| `open_directory` | `path`、`create_mode` | `create_mode` 为 `existing`、`create_empty_folder` 或 `init_git_repo`，返回该项目的房间 |
-| `switch_room` | `room` | 当前房间只保存在后台内存中，重启后回到 `main` |
-| `set_permission` | `permission`：`read`、`workspace` 或 `full` | |
+| `open_directory` | `path`, `create_mode` | Set `create_mode` to `existing`, `create_empty_folder` or `init_git_repo`. Returns the project room |
+| `switch_room` | `room` | The daemon keeps the current room in memory and resets it to `main` on restart |
+| `set_permission` | `permission` | Choose `read`, `workspace` or `full` |
 
 ## RoomSnapshot
 
-字段使用 camelCase：
+Snapshot fields use camelCase.
 
 ```json
 {
@@ -220,68 +222,75 @@ curl -s http://127.0.0.1:4317/api/rpc \
 }
 ```
 
-`metadata.study` 和 `metadata.plan` 没有 Rust 实体类型，由 `rt-server` 直接写入。
+`rt-server` writes `metadata.study` and `metadata.plan` directly. Neither has a dedicated Rust entity type.
 
-| 字段 | 内容 |
+| Field | Contents |
 |---|---|
-| `study` | `round`、`question`、`phase`、`mode`、`participants`、`editor`、`budget`、`source`、`failed`、`incomplete`、`staffing`（选人理由）、`published`（已公开的阶段）、`seats[]`（`who`、`state`） |
-| `plan` | `version`、`status`、`goal`（用户原话）、`spec`、`specHash`、`repo`、`runner`、`base`、`target`、`branch`、`tasks[]`、`error`、`forecast` |
+| `study` | `round`, `question`, `phase`, `mode`, `participants`, `editor`, `budget`, `source`, `failed`, `incomplete`, `staffing` (selection rationale), `published` (published phases), `seats[]` (`who`, `state`) |
+| `plan` | `version`, `status`, `goal` (the user's original words), `spec`, `specHash`, `repo`, `runner`, `base`, `target`, `branch`, `tasks[]`, `error`, `forecast` |
 
-- 研究阶段：`answer`、`review`、`verify`、`summary`、`done`、`cancelled`。
-- 计划状态：`planning`、`draft`、`running`、`blocked`、`done`、`stopped`、`failed`、`cancelled`。
-- 交付分支状态：`building`、`open`、`merged`。
+- Research phases are `answer`, `review`, `verify`, `summary`, `done` and `cancelled`.
+- Plan states are `planning`, `draft`, `running`, `blocked`, `done`, `stopped`, `failed` and `cancelled`.
+- Delivery branch states are `building`, `open` and `merged`.
 
-## 修改协议时的同步清单
+## Protocol sync checklist
 
-协议没有代码生成，以下位置需要手动保持一致：
+The project maintains all three implementations by hand. Update the corresponding files together.
 
-| 改动 | Rust | 网页 | macOS |
+| Change | Rust | Web | macOS |
 |---|---|---|---|
-| 实体 | `crates/rt-protocol/src/entities.rs` | `ui/src/protocol/types.ts` | `Models/Entities.swift`、`Research.swift`、`Catalog.swift` |
-| 命令 | `crates/rt-protocol/src/rpc.rs` | `ui/src/protocol/commands.ts` | `Models/StudioCommand.swift` |
-| RPC 方法 | `crates/rt-server/src/rpc.rs` | `ui/src/protocol/rpc.ts` | `Engine/RpcMethods.swift` |
-| `metadata.study`、`metadata.plan` | `crates/rt-server/src/studies.rs`、`plans.rs`、`drafting.rs` | `ui/src/state/room-views.ts` | `Models/StudyView.swift`、`PlanView.swift` |
+| Entities | `crates/rt-protocol/src/entities.rs` | `ui/src/protocol/types.ts` | `Models/Entities.swift`, `Research.swift`, `Catalog.swift` |
+| Commands | `crates/rt-protocol/src/rpc.rs` | `ui/src/protocol/commands.ts` | `Models/StudioCommand.swift` |
+| RPC methods | `crates/rt-server/src/rpc.rs` | `ui/src/protocol/rpc.ts` | `Engine/RpcMethods.swift` |
+| `metadata.study`, `metadata.plan` | `crates/rt-server/src/studies.rs`, `plans.rs`, `drafting.rs` | `ui/src/state/room-views.ts` | `Models/StudyView.swift`, `PlanView.swift` |
 
-macOS 一列的路径相对于 `hosts/macos/Sources/RoundtableMac/`。
+macOS paths are relative to `hosts/macos/Sources/RoundtableMac/`.
 
-1. 先改 Rust 和它的测试，再改两个客户端。
-2. 新增字段加 `#[serde(default)]`，使旧数据和旧客户端仍能读取。
-3. `rename_all` 只影响变体名，命令的多词字段在 JSON 中保持 snake_case。
-4. 网页没有使用 `materials.extract` 和 `templates.presets`，它在浏览器内提取文字，并把预设打包进脚本。
-5. 分别运行 `cargo test --workspace`、`npm run typecheck:ui` 和 `swift test --package-path hosts/macos`。
+1. Update Rust and its tests first, then both clients.
+2. Add `#[serde(default)]` to new fields for compatibility with older data and clients.
+3. `rename_all` affects variant names only. Multiword command fields retain snake_case in JSON.
+4. The web client extracts text in the browser and bundles presets in JavaScript. It skips `materials.extract` and `templates.presets`.
+5. Run `cargo test --workspace`, `npm run typecheck:ui` and `swift test --package-path hosts/macos`.
 
-## MCP 工具
+## MCP tools
 
-`roundtable mcp` 在标准输入输出上收发 JSON-RPC，每行一条消息，协议版本 `2025-06-18`。支持 `initialize`、`ping`、`tools/list`、`tools/call` 和取消通知。Windows 桌面版的 `roundtable-desktop mcp` 提供同样的服务。
+`roundtable mcp` exchanges one JSON-RPC message per line over standard input and output. It supports protocol version `2025-06-18`, `initialize`, `ping`, `tools/list`, `tools/call` and cancellation notifications. On Windows, `roundtable-desktop mcp` provides the same service.
 
-| 工具 | 必填 | 常用可选参数 | 行为 |
+| Tool | Required | Common options | Behavior |
 |---|---|---|---|
-| `goal` | `goal` | `project`、`kind`、`replace` | 起草计划或发起研究。没有成员时自动组队 |
-| `wait_result` | | `round`、`seconds` | 等待结果，默认 45 秒，最长 600 秒 |
-| `plan_revise` | `round`、`change` | | 按用户的意见修改待批准的草案 |
-| `delivery_status` | `round` | | 计划状态、交付分支和改动的文件 |
-| `ask_team` | `body` | | 在讨论中提问，只能用于只读房间 |
-| `research` | `body` | `participants`、`budget`、`recover` | 发起研究 |
-| `team_status` | | | 成员、权限、研究和计划状态 |
-| `list_teams` | | | 全部房间及项目 |
-| `research_control` | `round`、`operation` | `member` | `operation` 为 `retry`、`skip` 或 `cancel` |
-| `roundtable` | `room`、`who`、`op` | `body`、`id`、`after` | 直接读写任务看板 |
+| `goal` | `goal` | `project`, `kind`, `replace` | Draft a plan or start research. Form a team automatically if the room has no members |
+| `wait_result` |  | `round`, `seconds` | Wait for a result. Defaults to 45 seconds, maximum 600 |
+| `plan_revise` | `round`, `change` |  | Revise a draft awaiting approval using the user's feedback |
+| `delivery_status` | `round` |  | Read plan status, delivery branch and changed files |
+| `ask_team` | `body` |  | Ask a discussion question in a read-only room |
+| `research` | `body` | `participants`, `budget`, `recover` | Start research |
+| `team_status` |  |  | Read members, permissions, research and plan status |
+| `list_teams` |  |  | List all rooms and projects |
+| `research_control` | `round`, `operation` | `member` | Set `operation` to `retry`, `skip` or `cancel` |
+| `roundtable` | `room`, `who`, `op` | `body`, `id`, `after` | Read and write the task board directly |
 
-`tools/list` 为所有工具返回同一组可选参数，工具会忽略与自己无关的参数。
+`tools/list` returns the same property set for all ten tools. Each tool ignores unrelated properties. Each `inputSchema` is an object with `additionalProperties: false` and the required fields listed above.
 
-**选择房间**　传 `room`、`project`，或都不传。`project` 可以是绝对路径，首次使用会登记该目录；也可以是已登记且不重名的目录名。都不传时使用 `main`，不会根据客户端的工作目录判断。
+- Strings include `room`, `project`, `goal`, `kind`, `round`, `change`, `body`, `who`, `op`, `operation` and `member`. The string `permission` accepts `read`, `workspace` or `full`.
+- `seconds`, `budget`, `id` and `after` are integers. `participants` is an array of strings. `recover` and `replace` are booleans.
 
-**`goal` 的分流**　`kind` 为 `plan` 时起草计划。省略 `kind` 时，房间有项目且文字中含有「实现」「添加」「修改」「修复」「重构」等词，才会起草计划，其他情况发起研究。已有待批准的草案时会拒绝，经用户同意后传 `replace: true`。
+### Room selection and routing
 
-**轮次标识**　计划为 `plan-<版本>`，讨论为 `discussion-<序号>`，研究为 UUID。`goal` 起草计划时要等草案完成才返回，状态为 `needs_approval`。
+Supply `room` or `project`, or omit both to use `main`. The client working directory has no effect. An absolute project path registers the directory on first use. A registered directory name also works if unique.
 
-**`wait_result` 的状态**　`pending` 表示仍在进行，应继续等待同一轮，不要重新发起。有些客户端的工具调用时限为 60 秒，`seconds` 应低于客户端的时限。返回的计划不含检查脚本。
+Set `kind` to `plan` to draft a plan with `goal`. With no `kind`, drafting requires a project and a keyword such as 实现 (implement), 添加 (add), 修改 (change), 修复 (fix) or 重构 (refactor). Otherwise the tool starts research. An existing draft awaiting approval blocks replacement. Pass `replace: true` only with the user's consent.
 
-**`roundtable` 工具的身份**　`who` 由调用方填写，不能是「用户」或已有成员的名字。`op` 可以是 `read`、`wait`（最长约 20 秒）、`say`、`task`，以及除 `reclaim` 和 `close` 之外的任务操作。
+### Round IDs and results
 
-### 权限边界
+Plans use `plan-<version>`, discussions use `discussion-<sequence>` and studies use UUIDs. For plans, `goal` waits for the draft and returns `needs_approval`.
 
-- **MCP 不能批准计划、决定受阻的任务或合并分支。** 没有对应的工具，`crates/rt-server/src/tests/transport.rs` 的 `mcp_boundary` 会检查这一点。新增工具时要保持这条边界。
-- `permission` 参数只核对房间当前的权限，不一致就报错，不会改变权限。
+When `wait_result` returns `pending`, keep waiting on the same round. Starting another round would duplicate the work. Keep `seconds` below the client's timeout, which is 60 seconds in some clients. Plan results omit check scripts.
 
-MCP 进程直接打开数据库，不需要后台在线。由它发起的研究只在该进程中运行：界面能看到进度，但重试和跳过要用 `research_control`。客户端关闭并结束这个进程后，研究也随之中断。
+For `roundtable`, choose a `who` other than 用户 (user) or an existing member name. Valid `op` values include `read`, `wait` (about 20 seconds maximum), `say`, `task` and all task operations except `reclaim` and `close`.
+
+### Permission boundaries
+
+- Only the user in the UI can approve plans, decide blocked tasks or merge branches. Keep these operations out of MCP when adding tools. The `mcp_boundary` test in `crates/rt-server/src/tests/transport.rs` checks this restriction.
+- `permission` checks the room's current setting. A mismatch returns an error. The argument never changes access.
+
+The MCP process opens the database directly and works while the daemon is offline. Research it starts runs in that process alone. The UI can display progress. Use `research_control` to retry or skip seats. Research stops when the client terminates the MCP process.

@@ -1,101 +1,105 @@
-# 编码代理工作指南
+# Guide for coding agents
 
-适用于在本仓库工作的所有编码代理。用中文与用户沟通。
+中文文档: [AGENTS.zh.md](AGENTS.zh.md)
 
-开始前先读 [ARCHITECTURE.md](ARCHITECTURE.md)，再按要改的部分读对应文档：[引擎](docs/backend-and-providers.md)、[协议与 MCP](docs/protocol-and-mcp.md)、[界面与宿主](docs/frontend-and-hosts.md)、[测试与发布](docs/testing-and-release.md)。
+These instructions apply to every coding agent working in this repository. Communicate with the user in Chinese.
 
-## 两个版本
+Read [ARCHITECTURE.md](ARCHITECTURE.md) first. Then read the guides relevant to the change, covering the [engine](docs/backend-and-providers.md), [protocol and MCP](docs/protocol-and-mcp.md), [UI and hosts](docs/frontend-and-hosts.md) or [testing and releases](docs/testing-and-release.md).
 
-仓库同时包含 2.0 和 1.x。新功能写在 2.0，1.x 只做修复。动手前先确认任务针对哪一个。
+## Two versions
 
-| 位置 | 版本 | 内容 |
+Confirm which version the task targets before editing. Add features to 2.0. Limit 1.x changes to fixes.
+
+| Location | Version | Contents |
 |---|---|---|
-| `crates/` | 2.0 | Rust 引擎，全部业务规则 |
-| `hosts/macos/` | 2.0 | 原生 Swift 应用 |
-| `ui/` | 2.0 | React 界面，用于网页、Windows 和 Orca |
-| `hosts/desktop/` | 2.0 | Windows 桌面版 |
-| `hosts/orca/` | 2.0 | Orca 插件 |
-| `docs/` | 2.0 | 专项文档 |
-| `src/`、`background.mjs`、`mcp.mjs`、`configure.mjs`、`orca-plugin.json`、`main.roundtable`、`listing/` | 1.x | Node.js 插件 |
-| `tests/` | 1.x | 1.x 的测试。2.0 的测试在各自目录中 |
-| `scripts/` | 混合 | `package-macos-app.sh` 属于 2.0，其余 `.mjs` 属于 1.x |
-| `templates/` | 共用 | 13 个团队预设，引擎、网页和 1.x 都会读取 |
+| `crates/` | 2.0 | Rust engine and all business rules |
+| `hosts/macos/` | 2.0 | Native Swift app |
+| `ui/` | 2.0 | React UI for the web, Windows and Orca |
+| `hosts/desktop/` | 2.0 | Windows desktop app |
+| `hosts/orca/` | 2.0 | Orca plugin |
+| `docs/` | 2.0 | Developer guides |
+| `src/`, `background.mjs`, `mcp.mjs`, `configure.mjs`, `orca-plugin.json`, `main.roundtable`, `listing/` | 1.x | Node.js plugin |
+| `tests/` | 1.x | Tests for 1.x. Each 2.0 component keeps its own tests |
+| `scripts/` | Mixed | `package-macos-app.sh` belongs to 2.0. The remaining `.mjs` scripts belong to 1.x |
+| `templates/` | Shared | 13 team presets used by the engine, web UI and 1.x |
 
-两个版本共用数据目录 `~/.orca-roundtable`。修改 `rooms.db` 的表，或 `project/`、`recent-projects` 键，会同时影响两边。
+Both versions use `~/.orca-roundtable`. Changes to tables in `rooms.db` or to the `project/` and `recent-projects` keys affect both versions.
 
-## 代码规则
+## Coding rules
 
-- **单个源文件不超过 300 行**，适用于 2.0 的 Rust、Swift 和 TypeScript 手写文件。接近上限时按职责拆分。
-- **计算与副作用分开**。选人、排期、阶段转换、布局和解析写成纯函数并直接测试。数据库、子进程和网络放在外层。
-- **业务规则只写在 `crates/`**。界面不重复判断谁能参与、计划能否批准等规则，由引擎返回错误。
-- **启动程序时不经过 shell**。参数用数组传递，提示词优先走标准输入。引擎中使用 `rt_infra::process::run`，它会清理环境变量并处理超时和取消。
-- **持有 `mutations` 锁时不要调用模型**。慢操作参照 `drafting.rs`，先占位再释放锁。
-- **不渲染未经处理的 HTML**。模型和用户的文字都按纯文本或受限的 Markdown 显示。
-- 注释说明原因和约束，不复述代码。界面文字用中文。
-- 不顺带重构无关代码，不添加用不到的抽象和依赖。
+- Limit handwritten Rust, Swift and TypeScript files in 2.0 to 300 lines each. Split files by responsibility as they approach the limit.
+- Separate computation from side effects. Write pure functions for staffing, scheduling, phase transitions, layout and parsing. Test them directly. Keep database access, subprocesses and networking in the outer layers.
+- Keep business rules in `crates/`. Let the engine report eligibility and plan approval errors without duplicating those checks in the UI.
+- Launch programs directly without a shell. Pass arguments as an array and prefer stdin for prompts. In the engine, use `rt_infra::process::run` to filter the environment and handle timeouts and cancellation.
+- Never call a model while holding `mutations`. For slow operations, follow `drafting.rs` and reserve the room before releasing the lock.
+- Never render raw HTML. Display user and model text as plain text or restricted Markdown.
+- Use comments to explain reasons and constraints. Avoid repeating the code. Write UI text in Chinese.
+- Avoid unrelated refactoring, unused abstractions and unnecessary dependencies.
 
-## 不能破坏的产品边界
+## Product boundaries
 
-- 计划的批准、受阻任务的决定和最终合并只能由用户在界面中操作。MCP 工具和成员都不能代替，新增工具时保持这条边界。
-- 批准计划只授权写入该计划的隔离副本，不改变项目权限。
-- 后台启动时，项目权限恢复为只读。完全访问必须单独确认。
-- 盲审调用使用全新会话，不带讨论、笔记和作者身份。未公开的稿件不进入下一轮。
-- 合入只做本地快进，不推送。
-- 自动思考等级只用低、中、高，更高档位由用户手动选择。
-- 圆桌负责分工，用户点名时照办。用户只需要提出想法，不要增加额外的授权面板或逐项确认。
+- Only the user in the UI can approve plans, decide blocked tasks and perform final merges. Keep these actions unavailable to members and MCP tools, including new tools.
+- Approval authorizes writes only to that plan's isolated copy. Project permissions stay unchanged.
+- Reset project permissions to read-only at daemon startup. Full access requires separate confirmation.
+- Use a fresh session for every blind review call. Exclude discussion history, notes and author identities. Keep unpublished drafts out of subsequent rounds.
+- Merge only by local fast-forward. Never push as part of a merge.
+- Automatic reasoning effort uses only low, medium and high. Users must select higher levels manually.
+- Roundtable assigns work and honors explicit user selections. Users need only submit an idea. Avoid extra authorization panels and item-by-item confirmations.
 
-## 跨语言同步
+## Keeping languages in sync
 
-协议在 Rust、TypeScript 和 Swift 中各有一份，没有代码生成。改动任何一处，都要按[同步清单](docs/protocol-and-mcp.md#修改协议时的同步清单)检查其余两处：
+Maintain documentation in both languages. Each English primary file (`*.md`) has a Chinese counterpart (`*.zh.md`). Update both versions together, including links and heading anchors, when changing architecture, protocol or other documentation.
 
-- Rust：`crates/rt-protocol/src/`、`crates/rt-server/src/rpc.rs`
-- TypeScript：`ui/src/protocol/`、`ui/src/state/room-views.ts`
-- Swift：`hosts/macos/Sources/RoundtableMac/Models/`、`Engine/RpcMethods.swift`
+Rust, TypeScript and Swift each define the protocol by hand. When changing one implementation, check the other two against the [protocol sync checklist](docs/protocol-and-mcp.md#protocol-sync-checklist).
 
-同一项界面功能通常要在 `ui/` 和 `hosts/macos/` 中各做一次。只做一边时，在汇报中说明。
+- Rust uses `crates/rt-protocol/src/` and `crates/rt-server/src/rpc.rs`.
+- TypeScript uses `ui/src/protocol/` and `ui/src/state/room-views.ts`.
+- Swift uses `hosts/macos/Sources/RoundtableMac/Models/` and `Engine/RpcMethods.swift`.
 
-## 改动后的检查
+Most UI features need implementations in both `ui/` and `hosts/macos/`. Mention any single-client change in your report.
 
-按改动的目录运行，全部通过再汇报。没有运行的检查要说明。
+## Checks after editing
 
-| 改动 | 命令 |
+Run the checks for each affected directory and confirm they pass before reporting completion. State which checks you skipped.
+
+| Changed files | Checks |
 |---|---|
-| `crates/` | `cargo test --workspace`、`cargo clippy --workspace -- -D warnings` |
-| `crates/rt-protocol`、`crates/rt-server` | 另加 `cargo test --manifest-path hosts/desktop/Cargo.toml`，需要先构建网页 |
-| `hosts/macos/` | `swift build --package-path hosts/macos`、`swift test --package-path hosts/macos`，要求没有警告 |
-| `ui/` | `npm run typecheck:ui`、`npx tsc -p tsconfig.json`、`npm run build:ui` |
-| `hosts/orca/`，或 `ui/src/features/labels.ts`、`ui/src/state/room-views.ts` | `npx tsc -p tsconfig.json`、`npm run build:ui`、`node hosts/orca/build.mjs` |
-| `hosts/desktop/` | `npm run build:ui`、`cargo test --manifest-path hosts/desktop/Cargo.toml` |
-| `src/`、`tests/`、`mcp.mjs`、`orca-plugin.json` | `node --test` |
-| `templates/` | `cargo test -p rt-team`、`npm run typecheck:ui`、`node --test` |
-| Markdown | 相对链接有效，没有本机路径 |
+| `crates/` | `cargo test --workspace`, `cargo clippy --workspace -- -D warnings` |
+| `crates/rt-protocol`, `crates/rt-server` | Build the web UI first, then also run `cargo test --manifest-path hosts/desktop/Cargo.toml` |
+| `hosts/macos/` | `swift build --package-path hosts/macos`, `swift test --package-path hosts/macos`. Require zero warnings |
+| `ui/` | `npm run typecheck:ui`, `npx tsc -p tsconfig.json`, `npm run build:ui` |
+| `hosts/orca/`, `ui/src/features/labels.ts` or `ui/src/state/room-views.ts` | `npx tsc -p tsconfig.json`, `npm run build:ui`, `node hosts/orca/build.mjs` |
+| `hosts/desktop/` | `npm run build:ui`, `cargo test --manifest-path hosts/desktop/Cargo.toml` |
+| `src/`, `tests/`, `mcp.mjs`, `orca-plugin.json` | `node --test` |
+| `templates/` | `cargo test -p rt-team`, `npm run typecheck:ui`, `node --test` |
+| Markdown | Verify relative links and check for machine-specific paths |
 
-`verify.yml` 只检查 1.x 和本机路径，CI 通过不代表 2.0 的改动没有问题。
+`verify.yml` checks only 1.x and machine-specific paths. A passing run leaves 2.0 changes unverified.
 
-界面改动必须实际运行并查看，编译和单元测试发现不了布局、对比度和系统控件颜色的问题。测试时使用临时的 `ROUNDTABLE_DATA_DIR` 和其他端口。不要对真实主目录调用 `mcp.install`，它会改写用户的编辑器配置。常规测试使用模拟成员，调用真实模型前先征得用户同意。
+Run and inspect UI changes. Compilers and unit tests miss layout, contrast and system control color issues. Use a temporary `ROUNDTABLE_DATA_DIR` and a different port. Never call `mcp.install` against a real home directory because it rewrites editor configuration. Use mock members for routine tests. Get user consent before calling live models.
 
-结束时停掉自己启动的后台。`roundtable serve` 会一直占用端口和数据目录。
+Stop any daemon you started when finished. `roundtable serve` holds the port and data directory until it exits.
 
-## Git 与提交
+## Git and commits
 
-- 只在用户要求时提交、推送、打标签或发布。`app-v*` 用于应用，`vX.Y.Z` 用于 Orca 市场，不要混用。
-- 可能有其他代理在同一目录工作。不要还原或覆盖自己没有做的改动，提交时只加入本次任务的文件。
+- Commit, push, tag or publish only at the user's request. Use `app-v*` for apps and `vX.Y.Z` for the Orca Marketplace.
+- Other agents may share the directory. Preserve their edits and stage only files for the current task.
 
-### 不提交本机路径
+### Keep local paths out of commits
 
-已跟踪的文件中不能出现用户主目录等本机绝对路径，也不能有凭据、数据库和私有讨论记录。文档中用 `~/`、`<仓库目录>` 或相对路径。提交前运行：
+Keep machine-specific absolute paths (including home directories), credentials, databases and private discussions out of tracked files. Use `~/`, `<repo>` or relative paths in documentation. Run this check before committing.
 
 ```sh
 git grep -lIE '/(Users|home)/[A-Za-z0-9._-]{2,}|[A-Za-z]:[\\/]+Users[\\/]+[A-Za-z0-9._-]{2,}|/Cella[r]/'
 ```
 
-没有输出表示通过。
+No output means the check passed.
 
-### 1.x 清单的过滤器
+### Git filter for the 1.x manifest
 
-`node configure.mjs` 会把本机的绝对路径写入根目录的 `orca-plugin.json`。Git 的 clean 过滤器在暂存时把它换回 `src/mcp-portable.json` 中的可移植启动器。过滤器不随克隆传播，每个克隆需要配置一次，所有 worktree 共用。
+`node configure.mjs` writes local absolute paths to the root `orca-plugin.json`. At staging time, a Git clean filter restores the portable launcher from `src/mcp-portable.json`. Configure the filter once per clone. All worktrees share it, and new clones do not inherit it.
 
-在公共 Git 目录中创建 `portable.cjs`：
+Create `portable.cjs` in the common Git directory.
 
 ```sh
 COMMON="$(git rev-parse --path-format=absolute --git-common-dir)"
@@ -109,7 +113,7 @@ console.log(JSON.stringify(manifest, null, 2))
 JS
 ```
 
-再启用过滤器：
+Enable the filter.
 
 ```sh
 git config filter.roundtable-portable.clean \
@@ -119,23 +123,23 @@ git config filter.roundtable-portable.required true
 echo '/orca-plugin.json filter=roundtable-portable' >> "$COMMON/info/attributes"
 ```
 
-用 `git show :orca-plugin.json` 核对暂存的内容，其中的 MCP 命令应为 `node`。没有运行过 `configure.mjs` 时不需要配置过滤器。
+Inspect the staged manifest with `git show :orca-plugin.json`. Its MCP command should be `node`. Skip filter setup if you have never run `configure.mjs`.
 
-## 用圆桌开发圆桌
+## Using Roundtable to develop Roundtable
 
-圆桌的价值在于多视角判断，实现和复核的固定开销较高。
+Roundtable helps compare independent judgments. Implementation and review have high fixed costs.
 
-- 方案选择、风险评估和发版前审查，用 2 到 3 个不同公司的席位讨论或研究。
-- 能拆成多个任务的跨模块改动才生成计划。几十行以内、位置明确的修复直接修改。
-- 计划要少而整。能用代码判断的验收标准写成 `checks`：新功能用 `new`，防回退用 `keep`。检查行为，不检查写法。
-- 复核只按任务标题和验收标准判断。新发现的边界情况记为后续任务。同一任务被驳回两次就停下，缩小范围或回到设计。
-- 开始前核对各家剩余额度。不足以完成时先收尾，等额度重置，不要靠更换成员继续。
+- For design choices, risk assessments and pre-release reviews, use discussion or research with two or three seats from different companies.
+- Generate plans only for cross-module changes that split into multiple tasks. Apply small, well-located fixes of a few dozen lines directly.
+- Keep plans few and cohesive. Express machine-testable acceptance criteria as `checks`. Use `new` for new behavior and `keep` for regression protection. Test observable behavior and avoid checks tied to a particular implementation.
+- Review against the task title and acceptance criteria only. Record newly discovered edge cases as follow-up tasks. After two rejections of the same task, stop and narrow its scope or revisit the design.
+- Check each provider's remaining quota before starting. If quota cannot cover the work, wrap up and wait for a reset. Do not switch members to keep going.
 
-## 修改 1.x
+## Changing 1.x
 
-1.x 的模块、运行边界和验证方法见 `git show b38a0c8:AGENTS.md`。最容易出错的几点：
+Run `git show b38a0c8:AGENTS.md` for the 1.x modules, runtime boundaries and verification procedures. Pay particular attention to these rules.
 
-- 市场版使用安装目录中的代码，修改仓库不会自动生效。开发版用 `node configure.mjs` 配置后，再运行 `orca plugin dev load . --json`。不要同时启用两份插件。
-- 停止后台一律走 `bus.stop()` 或 `node background.mjs stop`，直接结束进程会被重新拉起。
-- 系统差异都经过 `src/platform.mjs`。
-- 新测试写进对应的 `tests/verify-*.mjs`，不新建验证文件。
+- The Marketplace build runs installed code. Repository edits have no immediate effect there. Configure a development build with `node configure.mjs`, then run `orca plugin dev load . --json`. Never enable both copies at once.
+- Always stop the daemon with `bus.stop()` or `node background.mjs stop`. Killing the process directly triggers a restart.
+- Handle platform differences through `src/platform.mjs`.
+- Add tests to the relevant existing `tests/verify-*.mjs` script. Do not create a new verification file.

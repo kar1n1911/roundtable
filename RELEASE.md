@@ -1,92 +1,94 @@
-# 2.0 发版验收清单
+# Roundtable 2.0 release checklist
 
-适用于 `app-v*` 标签发布的应用和引擎。命令的说明见[测试与发布](docs/testing-and-release.md)。
+中文文档: [RELEASE.zh.md](RELEASE.zh.md)
 
-发布需要用户授权。逐项完成后再打标签，未做的项目写进发布说明。
+Use this checklist for app and engine releases tagged `app-v*`. See [Testing and releases](docs/testing-and-release.md) for command details.
 
-## 1. 代码
+Get user authorization before publishing. Complete the checks before tagging and document any skipped items in the release notes.
 
-- [ ] 版本号已在[全部位置](docs/testing-and-release.md#版本号)更新，锁文件同步。
-- [ ] `cargo test --workspace --locked` 通过。
-- [ ] `cargo clippy --workspace -- -D warnings` 没有警告。
-- [ ] `swift test --package-path hosts/macos` 通过，构建没有警告。
-- [ ] `npm run typecheck:ui`、`npx tsc -p tsconfig.json`、`npm run build:ui` 通过。
-- [ ] `cargo test --manifest-path hosts/desktop/Cargo.toml --locked` 通过。
-- [ ] `node --test` 通过，1.x 插件没有受影响。
-- [ ] 已提交的文件中没有本机路径、凭据和数据库。
-- [ ] 当前提交的 `verify` 工作流通过。
-- [ ] 手动触发一次 `release-desktop`，两个平台都构建成功。
+## 1. Code
 
-## 2. 引擎与命令行
+- [ ] Update [all version fields](docs/testing-and-release.md#version-numbers) and refresh the lockfiles.
+- [ ] Run `cargo test --workspace --locked` and confirm all tests pass.
+- [ ] Run `cargo clippy --workspace -- -D warnings` with no warnings.
+- [ ] Confirm `swift test --package-path hosts/macos` passes and the build produces no warnings.
+- [ ] Confirm `npm run typecheck:ui`, `npx tsc -p tsconfig.json` and `npm run build:ui` pass.
+- [ ] Confirm `cargo test --manifest-path hosts/desktop/Cargo.toml --locked` passes.
+- [ ] Run `node --test` to check for regressions in the 1.x plugin.
+- [ ] Check committed files for machine-specific paths, credentials and databases. Remove any you find.
+- [ ] Confirm the `verify` workflow passed on the current commit.
+- [ ] Trigger `release-desktop` manually and verify that both platforms build successfully.
 
-使用临时数据目录。
+## 2. Engine and CLI
 
-- [ ] `roundtable status` 在后台运行时显示 `online: true`，退出后显示 `false`。
-- [ ] 用 Ctrl+C 或 `SIGTERM` 停止后可以立即重新启动。`SIGKILL` 之后，6 秒内启动提示「后台已运行」。
-- [ ] 同一数据目录的第二个后台被拒绝。
-- [ ] `roundtable web --open` 打开页面，讨论、任务和成员操作正常。
-- [ ] 后台重启后，项目权限恢复为只读。
-- [ ] 获准使用模型额度时，用两家公司的模型完成一轮研究和一个单任务计划。
+Use a temporary data directory.
 
-## 3. macOS 应用
+- [ ] Check that `roundtable status` reports `online: true` while the daemon runs and `false` after it exits.
+- [ ] Restart immediately after Ctrl+C or `SIGTERM`. After `SIGKILL`, a restart attempt during the six-second lease window should report “后台已运行” (daemon already running).
+- [ ] Verify that a second daemon cannot use the same data directory.
+- [ ] Run `roundtable web --open` and try discussion, task and member actions in the browser.
+- [ ] Restart the daemon and confirm project permissions reset to read-only.
+- [ ] With permission to spend model quota, complete one research round and one single-task plan using models from two companies.
 
-使用打包后的 `Roundtable.app`，不要用源码目录中的可执行文件。
+## 3. macOS app
 
-- [ ] `codesign --verify --deep --strict dist/macos/Roundtable.app` 通过。
-- [ ] 从 DMG 拖入「应用程序」后，从访达启动，能找到 `claude`、`codex` 等命令行。
-- [ ] 引擎自动启动。端口 4317 被其他程序占用时仍能使用。
-- [ ] 关闭窗口后留在菜单栏，点 Dock 图标能重新打开。
-- [ ] 退出应用后，自己启动的引擎随之结束。有工作在进行时会先询问。
-- [ ] 四种风格切换后，六个工作区、弹窗和系统控件的颜色都正确。
-- [ ] 菜单栏弹窗、⌘K 命令面板、拖放材料、完全访问确认和系统通知正常。
-- [ ] 发布说明写明签名状态、支持的芯片和 macOS 版本。
+Test the packaged `Roundtable.app`. Running the executable in the source tree skips bundle behavior.
 
-## 4. Windows 桌面版
+- [ ] Confirm `codesign --verify --deep --strict dist/macos/Roundtable.app` passes.
+- [ ] Drag the app from the DMG into Applications. Launch it from Finder and verify that it finds CLIs such as `claude` and `codex`.
+- [ ] Check that the engine starts automatically and the app works even when another program occupies port 4317.
+- [ ] Close the window, confirm the app stays in the menu bar and reopen it from the Dock.
+- [ ] Quit the app and confirm that the engine it started exits too. Check that the app asks first when work is in progress.
+- [ ] Check colors in all six workspaces, popovers and system controls under each of the four styles.
+- [ ] Test the menu bar popover, ⌘K command palette, material drag and drop, full access confirmation and system notifications.
+- [ ] Document signing status, supported processors and macOS versions in the release notes.
 
-- [ ] `Roundtable_x64-setup.exe` 不需要管理员权限即可安装，`.msi` 能安装和卸载。
-- [ ] 从上一个版本覆盖安装后，数据保留。
-- [ ] 关闭窗口后留在托盘，托盘菜单的状态正确，「退出」能结束进程。
-- [ ] 四种风格和六个页面显示正常。
-- [ ] 外部客户端能以 `roundtable-desktop mcp` 连接。
+## 4. Windows desktop app
 
-## 5. MCP 与权限边界
+- [ ] Install `Roundtable_x64-setup.exe` without administrator privileges. Install and uninstall the `.msi` package.
+- [ ] Upgrade over the previous version and verify that existing data survives.
+- [ ] Close the window and check that the app stays in the tray, the tray menu shows accurate status and Quit ends the process.
+- [ ] Inspect all six pages in all four styles.
+- [ ] Connect an external client using `roundtable-desktop mcp`.
 
-- [ ] `tools/list` 返回 10 个工具，没有批准计划、决定受阻任务和合并的工具。
-- [ ] `permission` 与房间权限不一致时报错，房间权限不变。
-- [ ] `roundtable` 工具不能冒用「用户」和已有成员的名字，不能收回或关闭任务。
-- [ ] 一键写入 Claude Code、Codex 和 Cursor 时，保留原有设置，重复写入不产生重复条目。在临时主目录中测试。
-- [ ] 计划只在用户批准当前版本后执行，合入只做本地快进，不推送。
+## 5. MCP and permissions
 
-## 6. Orca 插件
+- [ ] Confirm `tools/list` returns ten tools. None may approve plans, decide blocked tasks or merge branches.
+- [ ] Pass a `permission` value that differs from the room setting. Expect an error and unchanged permissions.
+- [ ] Check that the `roundtable` tool cannot impersonate 用户 (the user) or existing members, reclaim tasks or close them.
+- [ ] In a temporary home directory, run one-click setup for Claude Code, Codex and Cursor. Confirm existing settings survive and repeated runs create no duplicates.
+- [ ] Verify that execution requires user approval of the current plan version. Merges must fast-forward locally without pushing.
 
-- [ ] `node hosts/orca/build.mjs` 和 `orca plugin check dist/orca --json` 通过。
-- [ ] 在 Orca 中加载 `dist/orca`，后台自动启动，主页面切换到当前项目。
-- [ ] 起草计划超过 120 秒时，页面仍显示起草中，完成后自动更新。
-- [ ] 1.x 市场版仍能安装和使用，没有与 2.0 插件同时启用。
+## 6. Orca plugin
 
-## 7. 发布
+- [ ] Confirm `node hosts/orca/build.mjs` and `orca plugin check dist/orca --json` pass.
+- [ ] Load `dist/orca` in Orca. Verify automatic daemon startup and confirm the main page switches to the current project.
+- [ ] For drafts that take over 120 seconds, check that the page still indicates drafting and refreshes automatically on completion.
+- [ ] Verify that the 1.x Marketplace plugin still installs and runs. Keep the two versions from running at the same time.
 
-- [ ] 推送 `app-vX.Y.Z` 标签。预览版带 `-alpha.N`、`-beta.N` 或 `-rc.N`。不要使用 `vX.Y.Z`，它属于 Orca 市场。
-- [ ] Release 含 DMG、macOS 压缩包、`Roundtable_x64-setup.exe` 和 `Roundtable_x64.msi`，预览版标为 Pre-release。
-- [ ] 下载发布的文件，在干净的环境中安装并打开一次。
-- [ ] 发布说明列出变化、已知问题和未验证的部分。
+## 7. Publication
+
+- [ ] Push an `app-vX.Y.Z` tag. Append `-alpha.N`, `-beta.N` or `-rc.N` for previews. Reserve `vX.Y.Z` for the Orca Marketplace.
+- [ ] Check the release for the DMG, macOS archive, `Roundtable_x64-setup.exe` and `Roundtable_x64.msi`. Mark preview builds as Pre-release.
+- [ ] Download the published files, install them in a clean environment and launch each app once.
+- [ ] List changes, known issues and unverified items in the release notes.
 
 ---
 
-## 1.x 历史
+## 1.x history
 
-1.x 是 Node.js 编写的 Orca 插件，仍通过 `vX.Y.Z` 标签发布。各版本的完整说明见 [GitHub Releases](https://github.com/kar1n1911/roundtable/releases)，也可以运行 `git show v1.7.0-beta.2:RELEASE.md` 查看。
+The Node.js Orca plugin still uses `vX.Y.Z` tags. See [GitHub Releases](https://github.com/kar1n1911/roundtable/releases) for full release notes or run `git show v1.7.0-beta.2:RELEASE.md`.
 
-| 版本 | 主要变化 |
+| Version | Main changes |
 |---|---|
-| 1.7.0-beta.2 | 用文字修改计划，识别交付是否已合入 |
-| 1.7.0-beta.1 | 需要决定的内容放在最前面，MCP 新增 `goal`，`run_team` 并入 `research` |
-| 1.6.0 | 自动分工，计划任务可附验收检查，后台意外退出后自动重启 |
-| 1.5.0 | 计划按额度调度，完成后提交到本地分支 |
-| 1.4.0 | 主页面在当前项目中打开 |
-| 1.3.0 | 操作集中到主页面，侧栏改为只读 |
-| 1.2.0 | 兼容 Linux 与 Windows |
-| 1.1.0 | 市场版加入 MCP |
-| 1.0.0 | 首个正式版，包含续研、工作流、材料和断点恢复 |
+| 1.7.0-beta.2 | Plan revisions in plain language and detection of merged deliveries |
+| 1.7.0-beta.1 | Moved pending decisions to the top, added MCP `goal` and folded `run_team` into `research` |
+| 1.6.0 | Automatic task assignment, optional plan acceptance checks and automatic daemon restart after crashes |
+| 1.5.0 | Quota-aware plan scheduling and commits to a local branch on completion |
+| 1.4.0 | Main page opens in the current project |
+| 1.3.0 | Moved actions to the main page and made the sidebar read-only |
+| 1.2.0 | Linux and Windows support |
+| 1.1.0 | MCP support in the Marketplace build |
+| 1.0.0 | First stable release with follow-up research, workflows, materials and checkpoint recovery |
 
-发布 1.x 时，同步 `orca-plugin.json`、`mcp.mjs` 和 `listing/index.html` 的版本，用干净的导出副本运行 `orca plugin validate . --json` 和 `node --test`。1.x 的测试版不合并到 `main`。
+For 1.x releases, synchronize versions in `orca-plugin.json`, `mcp.mjs` and [`listing/index.html`](listing/index.html). Run `orca plugin validate . --json` and `node --test` in a clean export. Keep 1.x beta releases out of `main`.
