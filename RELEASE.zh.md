@@ -6,6 +6,8 @@ English: [RELEASE.md](RELEASE.md)
 
 发布需要用户授权。逐项完成后再打标签，未做的项目写进发布说明。
 
+本次验收目标为 `2.0.0-alpha.2`，对应的应用标签为 `app-v2.0.0-alpha.2`。
+
 ## 1. 代码
 
 - [ ] 版本号已在[全部位置](docs/testing-and-release.zh.md#版本号)更新，锁文件同步。

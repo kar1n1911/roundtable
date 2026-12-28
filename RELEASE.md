@@ -6,6 +6,8 @@ Use this checklist for app and engine releases tagged `app-v*`. See [Testing and
 
 Get user authorization before publishing. Complete the checks before tagging and document any skipped items in the release notes.
 
+The current test target is `2.0.0-alpha.2`. Its planned app tag is `app-v2.0.0-alpha.2`.
+
 ## 1. Code
 
 - [ ] Update [all version fields](docs/testing-and-release.md#version-numbers) and refresh the lockfiles.

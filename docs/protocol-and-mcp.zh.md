@@ -17,7 +17,7 @@ English: [protocol-and-mcp.md](protocol-and-mcp.md)
 
 | 请求 | 返回 |
 |---|---|
-| `GET /api/health` | `{"ok":true,"online":true,"version":"2.0.0-alpha.1"}` |
+| `GET /api/health` | `{"ok":true,"online":true,"version":"2.0.0-alpha.2"}` |
 | `POST /api/rpc` | 见 [RPC 方法](#rpc-方法) |
 | `GET /api/events` | SSE 事件流 |
 | `GET /`、`/app.js`、`/app.css`、`/assets/*` | 网页文件，来自 `--ui-dir`，默认为当前目录的 `dist/ui`。文件不存在时返回 404 |

@@ -19,7 +19,7 @@ Ask a follow-up question or turn the report into an implementation plan. Once yo
 
 In this example, median search latency fell from 120 ms to 84 ms with caching enabled. The second group also ran 100 extra warm-up requests. Attach the CSV and experiment log and select Experiment Design. Each seat checks the data independently and reviews the others' findings. Choose Follow-up Experiment to design a controlled comparison based on the report.
 
-**Current version: 2.0.0-alpha.1.** The engine has been rewritten in Rust. The [1.x plugin](#1x-plugin) still runs on Node.js and lives at the repository root.
+**Current version: 2.0.0-alpha.2.** The engine has been rewritten in Rust. The [1.x plugin](#1x-plugin) still runs on Node.js and lives at the repository root.
 
 **Data sharing and quota.** Adding a member authorizes Roundtable to send the room's discussions, materials and tasks to that model provider whenever it selects the member. Calls consume your account quota. Try a room without sensitive content first.
 

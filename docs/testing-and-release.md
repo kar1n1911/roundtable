@@ -169,12 +169,15 @@ Version 2.0 has several independent version fields. Update them together for eac
 | `hosts/orca/orca-plugin.json` | `version` |
 | `scripts/package-macos-app.sh` | `VERSION` |
 
-Update the version assertion in `crates/rt-server/src/tests/transport.rs` too. Then refresh all three lockfiles.
+The app version is `2.0.0-alpha.2` and the numeric WiX version is `2.0.0.2`. The health test in `crates/rt-server/src/tests/transport.rs` reads `env!("CARGO_PKG_VERSION")` automatically. Refresh all three lockfiles, then repeat the tests with the release workflow’s `--locked` flag.
 
 ```sh
 npm install --package-lock-only
-cargo check --workspace
-cargo check --manifest-path hosts/desktop/Cargo.toml --no-default-features
+npm run build:ui
+cargo test --workspace
+cargo test --workspace --locked
+cargo test --manifest-path hosts/desktop/Cargo.toml
+cargo test --manifest-path hosts/desktop/Cargo.toml --locked
 ```
 
 The root `orca-plugin.json` tracks the 1.x version separately.

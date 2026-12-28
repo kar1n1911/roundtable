@@ -17,7 +17,7 @@ The daemon listens only on `127.0.0.1`. The default port is 4317.
 
 | Request | Response |
 |---|---|
-| `GET /api/health` | `{"ok":true,"online":true,"version":"2.0.0-alpha.1"}` |
+| `GET /api/health` | `{"ok":true,"online":true,"version":"2.0.0-alpha.2"}` |
 | `POST /api/rpc` | See [RPC methods](#rpc-methods) |
 | `GET /api/events` | Server-sent events (SSE) |
 | `GET /`, `/app.js`, `/app.css`, `/assets/*` | Static files from `--ui-dir`, defaulting to `dist/ui` under the working directory. Missing files return 404 |

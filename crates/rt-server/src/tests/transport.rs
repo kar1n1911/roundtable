@@ -63,7 +63,7 @@ async fn http_and_sse() -> Result<()> {
     for (request, expected) in [
         (post, "你好".to_string()),
         ("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n".into(), "首页".into()),
-        ("GET /api/health HTTP/1.1\r\nHost: localhost\r\n\r\n".into(), "2.0.0-alpha.1".into()),
+        ("GET /api/health HTTP/1.1\r\nHost: localhost\r\n\r\n".into(), env!("CARGO_PKG_VERSION").into()),
     ] {
         let mut socket = TcpStream::connect(address).await?;
         socket.write_all(request.as_bytes()).await?;

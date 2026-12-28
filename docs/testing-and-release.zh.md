@@ -169,12 +169,15 @@ git grep -lIE '/(Users|home)/[A-Za-z0-9._-]{2,}|[A-Za-z]:[\\/]+Users[\\/]+[A-Za-
 | `hosts/orca/orca-plugin.json` | `version` |
 | `scripts/package-macos-app.sh` | `VERSION` |
 
-`crates/rt-server/src/tests/transport.rs` 中断言了版本号，也要修改。之后运行下面的命令更新三个锁文件：
+当前应用版本为 `2.0.0-alpha.2`，WiX 的数字版本为 `2.0.0.2`。`crates/rt-server/src/tests/transport.rs` 中的健康检查测试通过 `env!("CARGO_PKG_VERSION")` 读取版本号。更新三个锁文件后，用发布工作流的 `--locked` 参数复测。
 
 ```sh
 npm install --package-lock-only
-cargo check --workspace
-cargo check --manifest-path hosts/desktop/Cargo.toml --no-default-features
+npm run build:ui
+cargo test --workspace
+cargo test --workspace --locked
+cargo test --manifest-path hosts/desktop/Cargo.toml
+cargo test --manifest-path hosts/desktop/Cargo.toml --locked
 ```
 
 根目录的 `orca-plugin.json` 属于 1.x，版本单独管理。
