@@ -70,6 +70,16 @@ hosts/macos/.build/debug/RoundtableMac
 
 ### 风格
 
+可从设置（`⌘,`）→ 外观、「外观」菜单、工具栏弹窗或命令面板（`⌘K`）修改偏好。这些控件共用三个 `UserDefaults` 键。
+
+| 键 | 选项 | 行为 |
+|---|---|---|
+| `rt.mac.language` | 跟随系统、简体中文、English | 默认的 `AppLanguage.system` 检查首选语言，以 `zh` 开头时显示简体中文，否则显示英文 |
+| `rt.mac.font` | 跟随风格、现代无衬线、人文衬线、温润圆体、工程等宽 | 默认跟随风格，纸墨学术和极简暖灰用衬线标题，冷峻工程和液态玻璃用系统标题，正文用系统字体。手动选择的字体同时作用于标题与正文 |
+| `rt.mac.fontScale` | 紧凑、标准、舒展 | `AppFontScale` 分别调整 −1、0 或 +1.5 点。标准档为 `regular` |
+
+`ThemedRoot` 为窗口、菜单栏弹窗和使用 `.themedPopover()` 的视图监听这些设置。它更新区域设置，并通过 `applying(font:scale:)` 生成主题。使用主题提供的字体，避免重复调整字号。代码和 diff 保持等宽。
+
 四种风格由 `VisualStyle` 列出，配色在 `Palettes.swift` 中，视图通过 `@Environment(\.rtTheme)` 读取，不写固定颜色。选择保存在 `rt.mac.style`。
 
 `ThemedRoot` 把主题注入每个窗口，并在切换时设置 `NSApplication.shared.appearance`，让系统控件和菜单一起改变深浅。首次外观在 `AppDelegate` 创建窗口之前设置。
@@ -80,7 +90,7 @@ hosts/macos/.build/debug/RoundtableMac
 2. 在 `Palettes.swift` 中定义配色。
 3. 更新 `ThemeTests`。测试要求正文与背景的对比度不低于 4.5:1。
 
-设置、工具栏弹窗、「风格」菜单和命令面板会自动列出新风格。
+设置、工具栏弹窗、「外观」菜单和命令面板会自动列出新风格。
 
 ### 液态玻璃
 
@@ -126,6 +136,16 @@ node ui/build.mjs --watch
 ```
 
 产物在 `dist/ui`。最后一条在源码变化时重新构建，另开一个终端运行 `roundtable web` 查看，刷新页面生效。
+
+### 外观与语言
+
+网页、Windows 和 Orca 2.0 主页面共用顶栏「外观与语言」弹窗（`StylePicker.tsx`）和命令面板（`⌘K` 或 `Ctrl+K`，`palette-commands.tsx`）。两处都通过 `state/theme.ts` 和当前宿主的 `HostStorage` 管理偏好。
+
+- `rt-ui-locale` 保存跟随系统（`system`，默认）、简体中文（`zh`）或 English（`en`）。跟随系统时按 `navigator.language` 判断是否为中文，否则显示英文。
+- `rt-ui-font` 保存 `theme`、`sans`、`serif`、`rounded` 或 `mono`，分别对应风格默认、现代无衬线、编辑衬线、人文圆体和技术等宽。默认保留风格自带的字体。
+- `rt-ui-font-scale` 保存紧凑（`compact`）、标准（`default`）或舒展（`large`）。
+
+Orca 的 `panel.tsx` 初始值为 `system`。面板和 Worker 都使用 `sidebar-panel.ts` 的 `sidebarLocale`，未设置时调用 `resolveLocale("system")`，手动选择后以用户设置为准。语言改变时，Worker 刷新侧栏和状态栏摘要。
 
 ### 目录
 
@@ -256,3 +276,5 @@ orca plugin dev load dist/orca --json
 - `sidebar-panel.ts` 引用了 `ui/src/features/labels.ts` 和 `ui/src/state/room-views.ts`，移动这两个文件时要一并修改。
 
 仓库根目录的 `orca-plugin.json` 是 1.x 插件，与这里的清单无关。
+
+1.x 插件的左侧导航栏（`#prefs`）和「成员」页修改同一组插件偏好。窄窗口隐藏导航栏控件时可从「成员」页进入。侧栏跟随主页面的语言，默认中文（简体中文），也可选 English。主页面提供上述四种具体字体和三档字号，默认现代无衬线和标准字号。

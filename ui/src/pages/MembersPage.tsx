@@ -8,6 +8,7 @@ import { McpInstaller } from '../features/members/McpInstaller'
 import { MemberCard } from '../features/members/MemberCard'
 import { TeamPresets } from '../features/members/TeamPresets'
 import { formTeam } from '../features/members/member-info'
+import { t } from '../i18n'
 
 export function MembersPage() {
   const studio = useStudio()
@@ -20,21 +21,21 @@ export function MembersPage() {
   }, [controller, run])
   return (
     <PageFrame wide>
-      {busy && <Hint>研究或计划进行中，成员配置暂不可改。</Hint>}
+      {busy && <Hint>{t('研究或计划进行中，成员配置暂不可改。')}</Hint>}
       <Row className="justify-between">
-        <h2 className="text-[22px]">成员 · {peers.length}</h2>
+        <h2 className="text-[22px]">{t('成员 · {count}', { count: peers.length })}</h2>
         <Button
           variant={peers.length ? 'outline' : 'primary'}
           icon="team"
           disabled={locked}
-          title="检测本机已登录的模型并分配角色"
+          title={t('检测本机已登录的模型并分配角色')}
           onPress={() => formTeam(studio)}
         >
-          自动组队
+          {t('自动组队')}
         </Button>
       </Row>
       {!peers.length && (
-        <Hint>还没有成员。自动组队会检测本机已登录的模型并分配角色，也可以手动添加。</Hint>
+        <Hint>{t('还没有成员。自动组队会检测本机已登录的模型并分配角色，也可以手动添加。')}</Hint>
       )}
       <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,380px),1fr))]">
         {peers.map((member) => (

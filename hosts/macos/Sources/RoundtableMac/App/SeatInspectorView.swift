@@ -10,11 +10,15 @@ struct SeatInspectorView: View {
         // The title stays outside the scroll view, which would otherwise add the toolbar's height again.
         VStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Heading("席位")
+                Heading(tr("席位", "Seats"))
                 Spacer()
-                Text("\(members.count { !$0.paused }) / \(members.count) 启用")
-                    .font(theme.small.monospacedDigit())
-                    .foregroundStyle(theme.muted)
+                Text(
+                    tr(
+                        "\(members.count { !$0.paused }) / \(members.count) 启用",
+                        "\(members.count { !$0.paused }) / \(members.count) active")
+                )
+                .font(theme.small.monospacedDigit())
+                .foregroundStyle(theme.muted)
             }
             .padding([.horizontal, .top], 14)
             .padding(.bottom, 10)
@@ -24,14 +28,16 @@ struct SeatInspectorView: View {
 
     private func seats(_ members: [MemberRecord]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            if members.isEmpty { Hint("还没有成员。自动组队会检测本机已登录的模型。") }
-            ForEach(members) { SeatRow(member: $0) }
-            HStack {
-                ActionButton("自动组队", symbol: "wand.and.stars", action: store.formTeam)
-                    .disabled(store.isRoomLocked || !store.isOnline)
-                ActionButton("管理成员") { store.workspace = .members }
+            if members.isEmpty {
+                Hint(tr("还没有成员。自动组队会检测本机已登录的模型。", "No members yet. Auto Team finds models signed in on this Mac."))
             }
-            Hint("剩余次数是圆桌的调度次数，不是账号额度。")
+            ForEach(members) { SeatRow(member: $0) }
+            FlowLayout {
+                ActionButton(tr("自动组队", "Auto Team"), symbol: "wand.and.stars", action: store.formTeam)
+                    .disabled(store.isRoomLocked || !store.isOnline)
+                ActionButton(tr("管理成员", "Manage Members")) { store.workspace = .members }
+            }
+            Hint(tr("剩余次数是圆桌的调度次数，不是账号额度。", "Turns count Roundtable calls, independent of account quota."))
         }
         .padding([.horizontal, .bottom], 14)
     }
@@ -56,13 +62,13 @@ private struct SeatRow: View {
             FlowLayout(spacing: 4) {
                 if !company.isEmpty { Badge(company, \.info) }
                 Badge(Labels.role(member.role))
-                Badge("思考 \(Labels.effort(member.effort.key))")
+                Badge(tr("思考 \(Labels.effort(member.effort.key))", "Effort: \(Labels.effort(member.effort.key))"))
             }
             HStack {
                 Text(member.model.isEmpty ? member.runtime : member.model).lineLimit(1)
                     .font(theme.mono)
                 Spacer()
-                Text("剩 \(member.credit) 次").font(theme.small.monospacedDigit())
+                Text(tr("剩 \(member.credit) 次", "\(member.credit) left")).font(theme.small.monospacedDigit())
             }
             .foregroundStyle(theme.muted)
             if let reason = member.reason { Warning(reason) }
@@ -77,16 +83,16 @@ struct SeatMenu: View {
     var member: MemberRecord
 
     var body: some View {
-        Menu("\(member.who) 的操作", systemImage: "ellipsis") {
-            Button(member.paused ? "启用" : "暂停") { store.setPaused(member, !member.paused) }
+        Menu(tr("\(member.who) 的操作", "Actions for \(member.who)"), systemImage: "ellipsis") {
+            Button(member.paused ? tr("启用", "Enable") : tr("暂停", "Pause")) { store.setPaused(member, !member.paused) }
             if member.session == nil {
-                Picker("思考等级", selection: store.effortBinding(for: member)) {
+                Picker(tr("思考等级", "Reasoning effort"), selection: store.effortBinding(for: member)) {
                     ForEach(Labels.effortKeys(), id: \.self) { Text(Labels.effort($0)).tag($0) }
                 }
             }
             Divider()
-            Button("清空笔记…") { store.requestClearNotes(member) }
-            Button("解绑…", role: .destructive) { store.requestRemoval(member) }
+            Button(tr("清空笔记…", "Clear Notes…")) { store.requestClearNotes(member) }
+            Button(tr("解绑…", "Remove…"), role: .destructive) { store.requestRemoval(member) }
         }
         .labelStyle(.iconOnly)
         .menuStyle(.borderlessButton)
@@ -110,13 +116,17 @@ extension StudioStore {
 
     func requestClearNotes(_ member: MemberRecord) {
         confirmation = ConfirmRequest(
-            title: "清空 \(member.who) 的笔记？", message: "此操作不能撤销。", actionLabel: "清空笔记", isDestructive: true
+            title: tr("清空 \(member.who) 的笔记？", "Clear notes for \(member.who)?"),
+            message: tr("此操作不能撤销。", "You cannot undo this action."), actionLabel: tr("清空笔记", "Clear Notes"),
+            isDestructive: true
         ) { try await self.execute(.member(.clearNotes(room: member.room, who: member.who))) }
     }
 
     func requestRemoval(_ member: MemberRecord) {
         confirmation = ConfirmRequest(
-            title: "解绑 \(member.who)？", message: "其历史任务会保留，笔记会清空。", actionLabel: "解绑", isDestructive: true
+            title: tr("解绑 \(member.who)？", "Remove \(member.who)?"),
+            message: tr("其历史任务会保留，笔记会清空。", "Past tasks remain available. Notes will be deleted."),
+            actionLabel: tr("解绑", "Remove"), isDestructive: true
         ) { try await self.execute(.member(.remove(room: member.room, who: member.who))) }
     }
 }

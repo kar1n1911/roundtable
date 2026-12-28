@@ -10,16 +10,21 @@ struct McpInstallerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Heading("外部 IDE MCP 一键接入")
-            Hint("接入后可在这些工具里提想法、读结果。批准计划和合并仍只能由你在这里决定。")
-            Loaded(key: "mcp/\(store.isOnline)", loadingText: "正在检测本机的编辑器和命令行…") {
+            Heading(tr("外部 IDE MCP 一键接入", "Connect editors via MCP"))
+            Hint(
+                tr(
+                    "接入后可在这些工具里提想法、读结果。批准计划和合并仍只能由你在这里决定。",
+                    "Submit ideas and read results in your editor. Only you can approve plans and merge here."))
+            Loaded(key: "mcp/\(store.isOnline)", loadingText: tr("正在检测本机的编辑器和命令行…", "Checking editors and CLIs…")) {
                 try await store.rpc.mcpTargets(engine: store.supervisor.binary)
             } content: { detected in
                 ForEach(updated ?? detected) { target in
                     Divider()
                     HStack {
                         Text(target.label).fontWeight(.medium)
-                        Badge(target.installed ? "已接入" : "未接入", target.installed ? \.good : \.neutral)
+                        Badge(
+                            target.installed ? tr("已接入", "Connected") : tr("未接入", "Not connected"),
+                            target.installed ? \.good : \.neutral)
                         Text(target.configPath)
                             .font(theme.mono)
                             .foregroundStyle(theme.muted)
@@ -27,7 +32,7 @@ struct McpInstallerView: View {
                             .truncationMode(.middle)
                         Spacer()
                         if !target.installed {
-                            Button("一键接入") { candidate = target }.rtButton()
+                            Button(tr("一键接入", "Connect")) { candidate = target }.rtButton()
                         }
                     }
                 }
@@ -36,12 +41,15 @@ struct McpInstallerView: View {
         }
         .card()
         .confirmationDialog(
-            "接入 \(candidate?.label ?? "")？",
+            tr("接入 \(candidate?.label ?? "")？", "Connect \(candidate?.label ?? "")?"),
             isPresented: Binding(get: { candidate != nil }, set: { if !$0 { candidate = nil } }), presenting: candidate
         ) { target in
-            Button("写入配置") { install(target) }
+            Button(tr("写入配置", "Write Configuration")) { install(target) }
         } message: { target in
-            Text("把圆桌的 MCP 配置写入 \(target.configPath)。重启该工具后生效。")
+            Text(
+                tr(
+                    "把圆桌的 MCP 配置写入 \(target.configPath)。重启该工具后生效。",
+                    "Write Roundtable MCP settings to \(target.configPath). Restart the tool to apply."))
         }
     }
 

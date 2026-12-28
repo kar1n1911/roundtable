@@ -205,19 +205,22 @@ export function isPlanning(snapshot: RoomSnapshot): boolean {
   return readPlan(snapshot)?.status === 'planning'
 }
 
-/** Short label for the room list, or an empty string when nothing is going on. */
-export function roomStatus(snapshot: RoomSnapshot): string {
-  if (readStudy(snapshot)?.active) return '盲审中'
+/** What the plan needs from the user. */
+export type PlanAttention = 'draft' | 'blocked' | 'mergeable'
+export type RoomStatus = PlanAttention | 'studying' | 'planning' | 'running'
+
+/** What is going on in the room, or null. `ROOM_STATUS_LABELS` has the texts. */
+export function roomStatus(snapshot: RoomSnapshot): RoomStatus | null {
+  if (readStudy(snapshot)?.active) return 'studying'
   const plan = readPlan(snapshot)
-  if (plan?.status === 'planning') return '起草中'
-  if (plan?.status === 'running') return '执行中'
+  if (plan?.status === 'planning') return 'planning'
+  if (plan?.status === 'running') return 'running'
   return planAttention(plan)
 }
 
-/** What the plan needs from the user now, or an empty string. */
-export function planAttention(plan: PlanView | null): string {
-  if (plan?.status === 'draft') return '待批准'
-  if (plan?.status === 'blocked') return '需处理'
-  if (plan?.status === 'done' && plan.branch?.state === 'open') return '待合入'
-  return ''
+export function planAttention(plan: PlanView | null): PlanAttention | null {
+  if (plan?.status === 'draft') return 'draft'
+  if (plan?.status === 'blocked') return 'blocked'
+  if (plan?.status === 'done' && plan.branch?.state === 'open') return 'mergeable'
+  return null
 }

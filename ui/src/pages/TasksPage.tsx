@@ -7,12 +7,13 @@ import { TaskCard } from '../features/tasks/TaskCard'
 import { TASK_STATE_LABELS } from '../features/tasks/task-rules'
 import { type BoardTask, DEFAULT_USER_NAME } from '../protocol/types'
 import { isRoomBusy } from '../state/room-views'
+import { t } from '../i18n'
 
 type TaskFilter = 'all' | 'mine' | 'waiting'
-const FILTERS: { value: TaskFilter; label: string }[] = [
-  { value: 'all', label: '全部' },
-  { value: 'mine', label: '我负责的' },
-  { value: 'waiting', label: '等我复核' },
+const filters = (): { value: TaskFilter; label: string }[] => [
+  { value: 'all', label: t('全部') },
+  { value: 'mine', label: t('我负责的') },
+  { value: 'waiting', label: t('等我复核') },
 ]
 
 function matchesFilter(task: BoardTask, filter: TaskFilter): boolean {
@@ -29,7 +30,7 @@ function TaskComposer() {
   const create = async () => {
     if (!online) return
     const text = title.trim()
-    if (!text) throw new Error('请先输入任务说明')
+    if (!text) throw new Error(t('请先输入任务说明'))
     const payload = { action: 'create_task', room, title: text } as const
     await controller.execute({ domain: 'discussion', payload })
     store.clearSentText(room, 'tasks', text)
@@ -38,17 +39,17 @@ function TaskComposer() {
     <Card className="flex items-end gap-2">
       <TextArea
         id="task-title"
-        label="任务说明"
+        label={t('任务说明')}
         className="input-bare"
         value={title}
         maxLength={4000}
         rows={2}
-        placeholder="输入任务说明…"
+        placeholder={t('输入任务说明…')}
         onChange={setTitle}
         onSubmit={create}
       />
       <Button variant="primary" trailingIcon="plus" disabled={!online} onPress={create}>
-        发布任务
+        {t('发布任务')}
       </Button>
     </Card>
   )
@@ -78,11 +79,11 @@ export function TasksPage() {
   return (
     <PageFrame
       wide
-      footer={busy ? <Hint>研究或计划进行中，任务暂不可改。</Hint> : <TaskComposer />}
+      footer={busy ? <Hint>{t('研究或计划进行中，任务暂不可改。')}</Hint> : <TaskComposer />}
     >
       <Row className="justify-between">
-        <Segmented label="筛选任务" value={filter} options={FILTERS} onChange={setFilter} />
-        {!visible.length && <Hint>{snapshot.tasks.length ? '没有符合筛选的任务。' : '还没有任务。'}</Hint>}
+        <Segmented label={t('筛选任务')} value={filter} options={filters()} onChange={setFilter} />
+        {!visible.length && <Hint>{snapshot.tasks.length ? t('没有符合筛选的任务。') : t('还没有任务。')}</Hint>}
       </Row>
       <div className="grid items-start gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))]">
         {[...states].map((state) => (

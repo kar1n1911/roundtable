@@ -7,6 +7,7 @@ import {
   StillRunningError,
   type Unsubscribe,
 } from './types'
+import { t } from '../i18n'
 
 /** The part of Orca's frame API the Studio relies on. */
 interface OrcaFrame {
@@ -34,7 +35,7 @@ export function hasOrcaHost(): boolean {
 
 export function createOrcaBridge(): HostBridge {
   const frame = orcaFrame()
-  if (!frame) throw new Error('当前页面不在 Orca 中')
+  if (!frame) throw new Error(t('当前页面不在 Orca 中'))
 
   async function request<Method extends RpcMethod>(
     method: Method,
@@ -45,7 +46,7 @@ export function createOrcaBridge(): HostBridge {
       return (await frame!.plugin.request('rpc', { method, params }, options)) as RpcResult<Method>
     } catch (error) {
       const timedOut = (error as { code?: unknown } | null)?.code === 'timeout'
-      if (timedOut) throw new StillRunningError('圆桌仍在处理，完成后页面会自动更新')
+      if (timedOut) throw new StillRunningError(t('圆桌仍在处理，完成后页面会自动更新'))
       throw error
     }
   }
@@ -83,7 +84,7 @@ export function createOrcaBridge(): HostBridge {
     request,
     subscribe,
     async openInEditor() {
-      throw new Error('请在 Orca 的文件列表中打开')
+      throw new Error(t('请在 Orca 的文件列表中打开'))
     },
   }
 }

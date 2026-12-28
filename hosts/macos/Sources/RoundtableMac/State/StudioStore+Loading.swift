@@ -156,10 +156,13 @@ extension StudioStore {
         guard let previous, previous.isWorking, status != previous else { return }
         let title = roomTitle(room)
         switch (previous, status) {
-        case (_, .awaitsApproval): notifier.notify(title: title, body: "计划已起草，等你批准")
-        case (_, .awaitsMerge): notifier.notify(title: title, body: "计划已交付，可以合入")
-        case (_, .blocked): notifier.notify(title: title, body: "计划受阻，需要你决定")
-        case (.studying, _): notifier.notify(title: title, body: "研究已结束，可以查看报告")
+        case (_, .awaitsApproval): notifier.notify(title: title, body: tr("计划已起草，等你批准", "Plan ready for approval"))
+        case (_, .awaitsMerge):
+            notifier.notify(title: title, body: tr("计划已交付，可以合入", "Plan delivered and ready to merge"))
+        case (_, .blocked):
+            notifier.notify(title: title, body: tr("计划受阻，需要你决定", "Plan blocked. Your decision is needed."))
+        case (.studying, _):
+            notifier.notify(title: title, body: tr("研究已结束，可以查看报告", "Research complete. Read the report."))
         default: break
         }
     }

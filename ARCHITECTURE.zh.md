@@ -97,6 +97,18 @@ ui/src/
 
 ### 界面风格
 
+网页、Windows 桌面版和 Orca 2.0 主页面共用顶栏「外观与语言」弹窗和命令面板（`⌘K` 或 `Ctrl+K`），两处都通过 `state/theme.ts` 更新偏好。macOS 原生应用的入口是设置（`⌘,`）→ 外观、「外观」菜单、工具栏和 `⌘K` 命令面板。
+
+| 偏好 | 2.0 选项（默认值在前） | React `HostStorage` | macOS `UserDefaults` |
+|---|---|---|---|
+| 语言 | 跟随系统、简体中文、English | `rt-ui-locale` | `rt.mac.language` |
+| 字体 | 跟随风格、现代无衬线、人文衬线、温润圆体、工程等宽 | `rt-ui-font` | `rt.mac.font` |
+| 字号 | 标准、紧凑、舒展 | `rt-ui-font-scale` | `rt.mac.fontScale` |
+
+React 将解析后的语言写到根元素的 `lang`，字体和字号分别写到 `data-font` 和 `data-font-scale`。Orca 面板和 Worker 读取主页面的语言键。未设置或值无效时，和选择「跟随系统」一样调用 `resolveLocale("system")`。macOS 的 `ThemedRoot` 向各场景和主题弹窗注入区域设置与调整后的 `ThemePalette`。
+
+1.x 插件在 `src/orca/prefs.ts` 中单独定义默认值。左侧导航栏（`#prefs`）和「成员」页共用偏好设置，侧栏读取保存的语言，默认中文，也可选 English。字体和字号作用于主页面，默认现代无衬线，没有跟随风格选项。
+
 四种风格为 `paper`（默认）、`minimal`、`obsidian` 和 `glass`，可在标题栏或命令面板（Cmd/Ctrl + K）切换。选择存在 `HostBridge.storage` 的 `rt-ui-style` 中，由根元素的 `data-style` 生效。
 
 组件只使用 `bg-surface`、`text-muted` 这类映射到变量的类名，不写具体颜色。新增风格时：

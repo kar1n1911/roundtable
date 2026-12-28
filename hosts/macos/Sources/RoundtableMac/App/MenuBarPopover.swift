@@ -19,14 +19,14 @@ struct MenuBarPopover: View {
             if let study = store.study, study.isActive { StudySummary(study: study) }
             let active = store.rooms.filter { store.statuses[$0.room] != nil }
             if active.isEmpty {
-                Hint("没有进行中的工作，也没有等你决定的计划。")
+                Hint(tr("没有进行中的工作，也没有等你决定的计划。", "No active work or pending decisions."))
             } else {
                 VStack(spacing: 2) { ForEach(active) { RoomRow(entry: $0, status: store.statuses[$0.room]) } }
             }
             HStack {
-                Label(style.name, systemImage: "paintpalette").foregroundStyle(theme.muted)
+                Label(tr("风格", "Style"), systemImage: "paintpalette").foregroundStyle(theme.muted)
                 Spacer()
-                Picker("界面风格", selection: $style) {
+                Picker(tr("界面风格", "Visual Style"), selection: $style) {
                     ForEach(VisualStyle.allCases) { Text($0.name).tag($0) }
                 }
                 .labelsHidden()
@@ -36,15 +36,15 @@ struct MenuBarPopover: View {
             .frame(height: 38)
             .liquidGlass(in: .capsule, tint: theme.surface.opacity(0.5))
             HStack(spacing: 8) {
-                Button("打开主窗口") { AppDelegate.showMainWindow() }
+                Button(tr("打开主窗口", "Open Window")) { AppDelegate.showMainWindow() }
                     .rtButton(.primary)
                 Spacer()
-                Button("退出 Roundtable") { NSApplication.shared.terminate(nil) }
+                Button(tr("退出 Roundtable", "Quit Roundtable")) { NSApplication.shared.terminate(nil) }
                     .rtButton(.ghost)
             }
         }
         .padding(14)
-        .frame(width: 320)
+        .frame(width: 370)
         .background { CanvasBackground() }
     }
 }
@@ -54,10 +54,10 @@ struct EngineBadge: View {
 
     var body: some View {
         switch store.supervisor.status {
-        case .online: Badge("引擎在线", \.good)
-        case .starting: Badge("正在连接", \.info)
-        case .stopped: Badge("未启动")
-        case .failed: Badge("引擎离线", \.warn)
+        case .online: Badge(tr("引擎在线", "Engine online"), \.good)
+        case .starting: Badge(tr("正在连接", "Connecting"), \.info)
+        case .stopped: Badge(tr("未启动", "Stopped"))
+        case .failed: Badge(tr("引擎离线", "Engine offline"), \.warn)
         }
     }
 }

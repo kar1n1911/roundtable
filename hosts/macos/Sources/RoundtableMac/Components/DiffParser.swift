@@ -96,7 +96,9 @@ struct DiffParser {
             newNumber = Int(hunk.3) ?? 0
             newRemaining = hunk.4.flatMap { Int($0) } ?? 1
             append(.hunk, line)
-        } else if line.prefixMatch(of: /new file|deleted file|rename |old mode|new mode|Binary files|GIT binary|\\/) != nil {
+        } else if line.prefixMatch(of: /new file|deleted file|rename |old mode|new mode|Binary files|GIT binary|\\/)
+            != nil
+        {
             append(.meta, line)
         }
     }
@@ -125,7 +127,7 @@ struct DiffParser {
     }
 
     private mutating func append(_ kind: DiffLine.Kind, _ text: String, old: Int? = nil, new: Int? = nil) {
-        if files.isEmpty { files.append(DiffFile(path: "未命名文件")) }
+        if files.isEmpty { files.append(DiffFile(path: tr("未命名文件", "Untitled file"))) }
         let last = files.count - 1
         files[last].lines.append(DiffLine(kind: kind, text: text, oldNumber: old, newNumber: new))
         if kind == .added { files[last].added += 1 }

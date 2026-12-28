@@ -21,7 +21,7 @@ struct NativeMarkdownView: View {
         switch block {
         case .heading(let level, let text):
             Text(inline(text))
-                .font(theme.heading(theme.bodySize + CGFloat(max(1, 9 - level * 2))))
+                .font(theme.heading(theme.baseSize + CGFloat(max(1, 9 - level * 2))))
                 .padding(.top, 4)
                 .accessibilityAddTraits(.isHeader)
         case .paragraph(let text):
@@ -80,9 +80,12 @@ struct CodeBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(language.isEmpty ? "代码" : language).font(theme.small).foregroundStyle(theme.muted)
+                Text(language.isEmpty ? tr("代码", "Code") : language).font(theme.small).foregroundStyle(theme.muted)
                 Spacer()
-                Button(isCopied ? "已复制" : "复制", systemImage: isCopied ? "checkmark" : "doc.on.doc") {
+                Button(
+                    isCopied ? tr("已复制", "Copied") : tr("复制", "Copy"),
+                    systemImage: isCopied ? "checkmark" : "doc.on.doc"
+                ) {
                     FilePanels.copy(text)
                     isCopied = true
                 }
@@ -127,7 +130,7 @@ private struct MathBlock: View {
         }
         .background(theme.accent.opacity(0.05), in: .rect(cornerRadius: theme.controlRadius))
         .help(tex)
-        .contextMenu { Button("复制 LaTeX") { FilePanels.copy(tex) } }
+        .contextMenu { Button(tr("复制 LaTeX", "Copy LaTeX")) { FilePanels.copy(tex) } }
     }
 }
 

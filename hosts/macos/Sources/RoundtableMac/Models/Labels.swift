@@ -1,37 +1,57 @@
 import Foundation
 
-/// Chinese labels and formatting shared by several views.
+/// Localized labels and formatting shared by several views.
 enum Labels {
-    static let phases = [
-        "answer": "独立作答", "review": "交叉审查", "verify": "分歧复核", "summary": "综合报告",
-        "done": "已完成", "cancelled": "已取消",
-    ]
+    static var phases: [String: String] {
+        [
+            "answer": tr("独立作答", "Answers"), "review": tr("交叉审查", "Cross-review"), "verify": tr("分歧复核", "Verification"),
+            "summary": tr("综合报告", "Summary"),
+            "done": tr("已完成", "Done"), "cancelled": tr("已取消", "Cancelled"),
+        ]
+    }
 
     /// In the order they are offered.
-    static let roles: KeyValuePairs = [
-        "researcher": "研究员", "reviewer": "审稿人", "analyst": "分析员", "theorist": "数学研究员",
-        "skeptic": "数学审稿人", "architect": "架构师", "engineer": "工程师", "auditor": "独立审查员",
-        "experimenter": "实验分析员", "recorder": "研究助手",
-    ]
+    static var roles: KeyValuePairs<String, String> {
+        [
+            "researcher": tr("研究员", "Researcher"), "reviewer": tr("审稿人", "Reviewer"), "analyst": tr("分析员", "Analyst"),
+            "theorist": tr("数学研究员", "Math researcher"),
+            "skeptic": tr("数学审稿人", "Math reviewer"), "architect": tr("架构师", "Architect"),
+            "engineer": tr("工程师", "Engineer"), "auditor": tr("独立审查员", "Independent auditor"),
+            "experimenter": tr("实验分析员", "Experiment analyst"), "recorder": tr("研究助手", "Research assistant"),
+        ]
+    }
 
-    static let planStates = [
-        "planning": "起草中", "draft": "待批准", "running": "执行中", "blocked": "受阻",
-        "cancelled": "已停止", "stopped": "已停止", "failed": "起草失败", "done": "已交付",
-        "pending": "待依赖", "waiting": "上游受阻", "consulting": "咨询中", "claimed": "已领取",
-        "working": "实现中", "testing": "测试中", "review": "审查中", "approved": "已通过",
-        "integrated": "已集成", "replaced": "已拆分", "dropped": "已放弃",
-    ]
+    static var planStates: [String: String] {
+        [
+            "planning": tr("起草中", "Drafting"), "draft": tr("待批准", "Awaiting approval"), "running": tr("执行中", "Running"),
+            "blocked": tr("受阻", "Blocked"),
+            "cancelled": tr("已停止", "Stopped"), "stopped": tr("已停止", "Stopped"), "failed": tr("起草失败", "Draft failed"),
+            "done": tr("已交付", "Delivered"),
+            "pending": tr("待依赖", "Waiting on dependencies"), "waiting": tr("上游受阻", "Dependency blocked"),
+            "consulting": tr("咨询中", "Consulting"), "claimed": tr("已领取", "Claimed"),
+            "working": tr("实现中", "Implementing"), "testing": tr("测试中", "Testing"), "review": tr("审查中", "Reviewing"),
+            "approved": tr("已通过", "Approved"),
+            "integrated": tr("已集成", "Integrated"), "replaced": tr("已拆分", "Split"), "dropped": tr("已放弃", "Dropped"),
+        ]
+    }
 
     static let effortTiers = ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
-    private static let efforts = [
-        "auto": "自动", "default": "模型默认", "low": "低", "medium": "中", "high": "高",
-        "xhigh": "超高", "max": "Max", "ultra": "Ultra", "persistent": "持续",
-    ]
+    private static var efforts: [String: String] {
+        [
+            "auto": tr("自动", "Auto"), "default": tr("模型默认", "Model default"), "low": tr("低", "Low"),
+            "medium": tr("中", "Medium"), "high": tr("高", "High"),
+            "xhigh": tr("超高", "Extra high"), "max": "Max", "ultra": "Ultra", "persistent": tr("持续", "Persistent"),
+        ]
+    }
 
-    private static let events = [
-        "task": "新任务", "question": "研究题目", "claim": "领取", "release": "退回", "submit": "提交",
-        "approve": "通过", "reject": "需修改", "reclaim": "收回", "close": "关闭",
-    ]
+    private static var events: [String: String] {
+        [
+            "task": tr("新任务", "New task"), "question": tr("研究题目", "Research question"), "claim": tr("领取", "Claim"),
+            "release": tr("退回", "Release"), "submit": tr("提交", "Submit"),
+            "approve": tr("通过", "Approve"), "reject": tr("需修改", "Changes requested"), "reclaim": tr("收回", "Reclaim"),
+            "close": tr("关闭", "Close"),
+        ]
+    }
 
     static func phase(_ id: String) -> String { phases[id] ?? id }
     static func role(_ id: String) -> String { roles.first { $0.key == id }?.value ?? id }
@@ -78,21 +98,21 @@ enum Labels {
         let parts = calendar.dateComponents([.month, .day, .hour, .minute], from: date)
         let time = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
         if calendar.isDate(date, inSameDayAs: now) { return time }
-        return "\(parts.month ?? 0)月\(parts.day ?? 0)日 \(time)"
+        return tr("\(parts.month ?? 0)月\(parts.day ?? 0)日 \(time)", "\(parts.month ?? 0)/\(parts.day ?? 0) \(time)")
     }
 }
 
 extension RoomListEntry {
-    var title: String { project?.name ?? (room == "main" ? "无项目讨论" : room) }
+    var title: String { project?.name ?? (room == "main" ? tr("无项目讨论", "No Project") : room) }
 }
 
 extension ContinuationKind {
     var label: String {
         switch self {
-        case .ask: "追问"
-        case .experiment: "补充实验"
-        case .review: "二次审查"
-        case .revise: "修订"
+        case .ask: tr("追问", "Follow-up")
+        case .experiment: tr("补充实验", "Design Experiment")
+        case .review: tr("二次审查", "Review Again")
+        case .revise: tr("修订", "Revise")
         }
     }
 }
@@ -100,29 +120,32 @@ extension ContinuationKind {
 extension WorkspacePermission {
     var label: String {
         switch self {
-        case .read: "只读"
-        case .workspace: "工作区读写"
-        case .full: "完全访问"
+        case .read: tr("只读", "Read-only")
+        case .workspace: tr("工作区读写", "Workspace write")
+        case .full: tr("完全访问", "Full access")
         }
     }
 
     var explanation: String {
         switch self {
-        case .read: "成员不会直接修改项目"
-        case .workspace: "成员可以修改项目目录内的文件"
-        case .full: "成员可以访问整台电脑，后台重启后恢复只读"
+        case .read: tr("成员不会直接修改项目", "Members cannot edit the project directly.")
+        case .workspace: tr("成员可以修改项目目录内的文件", "Members can edit files in the project folder.")
+        case .full:
+            tr("成员可以访问整台电脑，后台重启后恢复只读", "Members can access the entire computer. Restarting restores read-only access.")
         }
     }
 }
 
 extension MemberRecord {
     var statusLabel: String {
-        if paused { return excluded ? "已排除" : "已暂停" }
+        if paused { return excluded ? tr("已排除", "Excluded") : tr("已暂停", "Paused") }
         switch health {
-        case "cooldown": return "冷却中"
-        case "failed": return "调用失败"
-        case "confirm": return "待确认"
-        default: return state.isEmpty ? "正常" : state == "idle" ? "空闲" : state
+        case "cooldown": return tr("冷却中", "Cooling down")
+        case "failed": return tr("调用失败", "Call failed")
+        case "confirm": return tr("待确认", "Pending")
+        default:
+            return state.isEmpty
+                ? tr("正常", "Healthy") : state == "idle" ? tr("空闲", "Idle") : isWorking ? tr("工作中", "Working") : state
         }
     }
 

@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useAsyncResource, useStudio } from '../../app/studio'
 import { Badge, Button, Card, Hint, ResourceStatus, Row } from '../../components/ui'
 import type { McpTargetInfo } from '../../protocol/types'
+import { t } from '../../i18n'
 
 export function McpInstaller() {
   const { bridge, confirm, notify } = useStudio()
@@ -12,38 +13,38 @@ export function McpInstaller() {
 
   const askToInstall = ({ id, label, configPath }: McpTargetInfo) =>
     confirm({
-      message: `把圆桌的 MCP 配置写入 ${configPath}？`,
-      confirmLabel: '写入配置',
+      message: t('把圆桌的 MCP 配置写入 {configPath}？', { configPath }),
+      confirmLabel: t('写入配置'),
       onConfirm: async () => {
         setUpdated((await bridge.request('mcp.install', { target: id })).targets)
-        notify(`已接入 ${label}，重启该工具后生效`)
+        notify(t('已接入 {label}，重启该工具后生效', { label }))
       },
     })
 
   return (
     <Card className="flex flex-col gap-3">
-      <h3 className="text-[17px]">外部 IDE MCP 一键接入</h3>
-      <Hint>接入后可在这些工具里提想法、读结果。批准计划和合并仍只能由你在这里决定。</Hint>
+      <h3 className="text-[17px]">{t('外部 IDE MCP 一键接入')}</h3>
+      <Hint>{t('接入后可在这些工具里提想法、读结果。批准计划和合并仍只能由你在这里决定。')}</Hint>
       {!targets && (
         <ResourceStatus
           failure={detected.failure}
-          loadingText="正在检测本机的编辑器和命令行…"
+          loadingText={t('正在检测本机的编辑器和命令行…')}
           retry={detected.retry}
         />
       )}
-      {targets?.length === 0 && <Hint>没有检测到可接入的工具。</Hint>}
+      {targets?.length === 0 && <Hint>{t('没有检测到可接入的工具。')}</Hint>}
       <ul>
         {targets?.map((target) => (
           <li key={target.id}>
             <Row className="border-t border-line py-2">
               <strong className="font-medium">{target.label}</strong>
               <Badge tone={target.installed ? 'good' : 'neutral'}>
-                {target.installed ? '已接入' : '未接入'}
+                {target.installed ? t('已接入') : t('未接入')}
               </Badge>
               <code className="min-w-0 flex-1 truncate text-xs text-muted" title={target.configPath}>
                 {target.configPath}
               </code>
-              {!target.installed && <Button onPress={() => askToInstall(target)}>一键接入</Button>}
+              {!target.installed && <Button onPress={() => askToInstall(target)}>{t('一键接入')}</Button>}
             </Row>
           </li>
         ))}

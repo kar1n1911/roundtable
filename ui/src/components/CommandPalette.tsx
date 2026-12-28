@@ -1,77 +1,10 @@
-/** Cmd/Ctrl + K: jump to a view or room, change the style, or run a common action. */
+/** Cmd/Ctrl + K: jump to a view or room, change appearance or language, or run a common action. */
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
-import type { Studio } from '../app/create-studio'
 import { useStudio, useStudioState } from '../app/studio'
-import { TAB_LABELS, TAB_ORDER, roomTitle } from '../features/labels'
-import { formTeam } from '../features/members/member-info'
-import type { StudioState } from '../state/store'
-import { VISUAL_STYLES } from '../state/theme'
-import { Icon, type IconName } from './icons'
+import { Icon } from './icons'
 import { Modal } from './Modal'
-
-interface PaletteCommand {
-  id: string
-  group: string
-  label: string
-  /** Shown on the right and searched as well. */
-  hint: string
-  icon: IconName
-  run(): unknown
-}
-
-function listCommands(studio: Studio, state: Readonly<StudioState>): PaletteCommand[] {
-  const pages = TAB_ORDER.map((tab) => ({
-    id: `tab:${tab}`,
-    group: '页面',
-    label: TAB_LABELS[tab],
-    hint: tab === state.activeTab ? '当前页面' : tab,
-    icon: tab,
-    run: () => studio.navigate(tab),
-  }))
-  const rooms = state.rooms.map((entry) => ({
-    id: `room:${entry.room}`,
-    group: '项目',
-    label: roomTitle(entry),
-    hint: entry.room === state.room ? '当前项目' : (entry.project?.path ?? entry.room),
-    icon: entry.project ? ('folder' as const) : ('lounge' as const),
-    run: () => studio.controller.selectRoom(entry.room),
-  }))
-  const styles = VISUAL_STYLES.map((style) => ({
-    id: `style:${style.id}`,
-    group: '界面风格',
-    label: `${style.name} · ${style.englishName}`,
-    hint: style.id === state.style ? '当前风格' : style.id,
-    icon: 'palette' as const,
-    run: () => studio.setStyle(style.id),
-  }))
-  const actions: PaletteCommand[] = [
-    {
-      id: 'action:team',
-      group: '操作',
-      label: '自动组队',
-      hint: 'auto team',
-      icon: 'team',
-      run: () => formTeam(studio),
-    },
-    {
-      id: 'action:refresh',
-      group: '操作',
-      label: '刷新',
-      hint: 'refresh',
-      icon: 'refresh',
-      run: () => studio.controller.refresh(),
-    },
-  ]
-  return [...pages, ...rooms, ...styles, ...actions]
-}
-
-function matches(command: PaletteCommand, query: string): boolean {
-  const text = `${command.group} ${command.label} ${command.hint}`.toLowerCase()
-  return query
-    .toLowerCase()
-    .split(/\s+/)
-    .every((word) => text.includes(word))
-}
+import { type PaletteCommand, listCommands, matchesQuery } from './palette-commands'
+import { t } from '../i18n'
 
 export function CommandPalette({ onClose }: { onClose(): void }) {
   const studio = useStudio()
@@ -79,7 +12,7 @@ export function CommandPalette({ onClose }: { onClose(): void }) {
   const [query, setQuery] = useState('')
   const [selectedIndex, setSelectedIndex] = useState(0)
   const list = useRef<HTMLDivElement>(null)
-  const commands = listCommands(studio, state).filter((command) => matches(command, query.trim()))
+  const commands = listCommands(studio, state).filter((command) => matchesQuery(command, query.trim()))
   const selected = commands[Math.min(selectedIndex, commands.length - 1)]
 
   useEffect(() => {
@@ -107,7 +40,7 @@ export function CommandPalette({ onClose }: { onClose(): void }) {
   }
 
   return (
-    <Modal label="命令面板" onClose={onClose} className="w-[min(560px,94vw)]">
+    <Modal label={t('命令面板')} onClose={onClose} className="w-[min(560px,94vw)]">
       <div className="flex items-center gap-2 border-b border-line px-4">
         <Icon name="search" />
         <input
@@ -117,8 +50,8 @@ export function CommandPalette({ onClose }: { onClose(): void }) {
           aria-expanded="true"
           aria-controls="palette-list"
           aria-activedescendant={selected?.id}
-          aria-label="搜索命令"
-          placeholder="搜索页面、项目、风格或操作"
+          aria-label={t('搜索命令')}
+          placeholder={t('搜索页面、项目、风格或操作')}
           value={query}
           onChange={(event) => {
             setQuery(event.target.value)
@@ -132,7 +65,7 @@ export function CommandPalette({ onClose }: { onClose(): void }) {
         ref={list}
         id="palette-list"
         role="listbox"
-        aria-label="命令"
+        aria-label={t('命令')}
         className="max-h-[52vh] overflow-y-auto p-2"
       >
         {commands.map((command, index) => (
@@ -156,7 +89,7 @@ export function CommandPalette({ onClose }: { onClose(): void }) {
             </div>
           </div>
         ))}
-        {!commands.length && <p className="px-2 py-6 text-center text-muted">没有匹配的命令</p>}
+        {!commands.length && <p className="px-2 py-6 text-center text-muted">{t('没有匹配的命令')}</p>}
       </div>
     </Modal>
   )

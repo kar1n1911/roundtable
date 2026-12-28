@@ -24,6 +24,7 @@ struct ComposerEditor: View {
             .accessibilityHidden(true)
             .overlay {
                 TextEditor(text: $text)
+                    .font(theme.body)
                     .scrollContentBackground(.hidden)
                     .accessibilityLabel(placeholder)
             }

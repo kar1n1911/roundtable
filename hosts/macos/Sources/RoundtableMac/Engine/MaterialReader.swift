@@ -12,11 +12,17 @@ enum MaterialReader {
     static func read(_ file: URL) throws -> StudyMaterial {
         let data = try Data(contentsOf: file)
         guard !data.isEmpty, data.count <= maximumFileSize else {
-            throw UserError("\(file.lastPathComponent) · 请选择非空且不超过 6 MiB 的文件")
+            throw UserError(
+                tr(
+                    "\(file.lastPathComponent) · 请选择非空且不超过 6 MiB 的文件",
+                    "\(file.lastPathComponent) · Choose a nonempty file up to 6 MiB."))
         }
         let text = try plainText(data, type: file.pathExtension.lowercased(), name: file.lastPathComponent)
         guard !text.isEmpty, !text.contains("\0") else {
-            throw UserError("\(file.lastPathComponent) · 未找到可读文字，扫描件请先做 OCR")
+            throw UserError(
+                tr(
+                    "\(file.lastPathComponent) · 未找到可读文字，扫描件请先做 OCR",
+                    "\(file.lastPathComponent) · No readable text. Run OCR on scans first."))
         }
         let (clipped, isClipped) = clip(text)
         return StudyMaterial(name: file.lastPathComponent, text: clipped, clipped: isClipped)
@@ -25,10 +31,14 @@ enum MaterialReader {
     /// Throws the reason the files cannot join the ones already attached.
     static func check(adding new: [StudyMaterial], to existing: [StudyMaterial]) throws {
         let all = existing + new
-        guard all.count <= maximumCount else { throw UserError("最多添加 \(maximumCount) 份材料") }
-        guard Set(all.map(\.name)).count == all.count else { throw UserError("材料中有重名文件") }
+        guard all.count <= maximumCount else {
+            throw UserError(tr("最多添加 \(maximumCount) 份材料", "Attach up to \(maximumCount) files."))
+        }
+        guard Set(all.map(\.name)).count == all.count else {
+            throw UserError(tr("材料中有重名文件", "Duplicate attachment names."))
+        }
         guard try JSONEncoder().encode(all).count <= maximumTotalSize else {
-            throw UserError("材料合计超过 192 KiB")
+            throw UserError(tr("材料合计超过 192 KiB", "Attachments exceed 192 KiB."))
         }
     }
 
@@ -36,7 +46,8 @@ enum MaterialReader {
         let text: String?
         switch type {
         case "pdf", "doc":
-            throw UserError("\(name) · 暂不支持此格式，请另存为 .docx 或文本")
+            throw UserError(
+                tr("\(name) · 暂不支持此格式，请另存为 .docx 或文本", "\(name) · Unsupported format. Save as .docx or text."))
         case "docx":
             text = try? NSAttributedString(
                 data: data, options: [.documentType: NSAttributedString.DocumentType.officeOpenXML],
@@ -45,13 +56,19 @@ enum MaterialReader {
         default:
             text = String(data: data, encoding: .utf8)
         }
-        guard let text else { throw UserError("\(name) · 请使用 UTF-8 文本或 .docx") }
+        guard let text else {
+            throw UserError(tr("\(name) · 请使用 UTF-8 文本或 .docx", "\(name) · Use UTF-8 text or .docx."))
+        }
         return text.replacing("\r\n", with: "\n").replacing("\r", with: "\n").trimmed
     }
 
     private static func clip(_ text: String) -> (String, Bool) {
         guard text.count > maximumCharacters else { return (text, false) }
-        return ("\(text.prefix(headCharacters))\n[导入节选，已省略中段]\n\(text.suffix(tailCharacters))", true)
+        return (
+            tr(
+                "\(text.prefix(headCharacters))\n[导入节选，已省略中段]\n\(text.suffix(tailCharacters))",
+                "\(text.prefix(headCharacters))\n[Excerpt: middle omitted]\n\(text.suffix(tailCharacters))"), true
+        )
     }
 }
 

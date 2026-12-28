@@ -45,7 +45,10 @@ extension UTType {
 extension StudioStore {
     /// The native panel behind `Cmd + O` and the sidebar button.
     func chooseProject() {
-        guard let folder = FilePanels.chooseFolder(title: "选择项目目录", prompt: "打开") else { return }
+        guard
+            let folder = FilePanels.chooseFolder(
+                title: tr("选择项目目录", "Choose a project folder"), prompt: tr("打开", "Open"))
+        else { return }
         perform { try await self.openDirectory(folder) }
     }
 }

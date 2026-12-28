@@ -14,16 +14,16 @@ struct AddSeatForm: View {
         let providers = store.providers.filter { $0.id != Self.unaddableProvider }
         let provider = providers.first { $0.id == selectedID } ?? providers.first
         VStack(alignment: .leading, spacing: 12) {
-            Heading("添加成员")
+            Heading(tr("添加成员", "Add Member"))
             if let provider {
-                Picker("模型入口", selection: Binding(get: { provider.id }, set: { selectedID = $0 })) {
-                    ForEach(providers) { Text($0.label).tag($0.id) }
+                Picker(tr("模型入口", "Provider"), selection: Binding(get: { provider.id }, set: { selectedID = $0 })) {
+                    ForEach(providers) { Text($0.displayName).tag($0.id) }
                 }
                 .frame(maxWidth: 340)
                 // A new identity per provider, so no model list lands on the wrong one.
                 SeatFields(provider: provider, snapshot: snapshot, isLocked: isLocked).id(provider.id)
             } else {
-                Hint("正在读取可用的模型入口…")
+                Hint(tr("正在读取可用的模型入口…", "Loading providers…"))
             }
         }
         .card()
@@ -56,38 +56,55 @@ private struct SeatFields: View {
     var body: some View {
         Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 12) {
             GridRow {
-                Picker("角色", selection: $role) {
+                Picker(tr("角色", "Role"), selection: $role) {
                     ForEach(Labels.roles, id: \.key) { Text($0.value).tag($0.key) }
                 }
-                Picker("思考等级", selection: $effort) {
+                Picker(tr("思考等级", "Reasoning effort"), selection: $effort) {
                     ForEach(Labels.effortKeys(supported: catalog?.efforts?[model.trimmed]), id: \.self) {
                         Text(Labels.effort($0)).tag($0)
                     }
                 }
             }
             GridRow {
-                FormField(label: "模型 ID") {
+                FormField(label: tr("模型 ID", "Model ID")) {
                     HStack {
-                        TextField(isLocal ? "必填" : "留空使用默认模型", text: $model).fieldStyle()
+                        TextField(
+                            isLocal ? tr("必填", "Required") : tr("留空使用默认模型", "Leave blank for default"), text: $model
+                        ).fieldStyle()
                         if let ids = catalog?.ids, !ids.isEmpty {
-                            Menu("选择") { ForEach(ids, id: \.self) { id in Button(id) { model = id } } }.fixedSize()
+                            Menu(tr("选择", "Choose")) { ForEach(ids, id: \.self) { id in Button(id) { model = id } } }
+                                .fixedSize()
                         }
                     }
                 }
-                FormField(label: "成员名（可选）") { TextField(suggestedName, text: $name).fieldStyle() }
+                FormField(label: tr("成员名（可选）", "Member name (optional)")) {
+                    TextField(suggestedName, text: $name).fieldStyle()
+                }
             }
             if isLocal {
-                FormField(label: "127.0.0.1 端口") { TextField("11434", text: $port).fieldStyle().frame(width: 120) }
+                FormField(label: tr("127.0.0.1 端口", "127.0.0.1 port")) {
+                    TextField("11434", text: $port).fieldStyle().frame(width: 120)
+                }
             }
         }
-        Hint("自动档最多用到「高」，更高等级需手动选择。添加后不会立即调用模型。")
+        Hint(
+            tr(
+                "自动档最多用到「高」，更高等级需手动选择。添加后不会立即调用模型。",
+                "Auto uses up to High. Choose higher levels manually. Adding a member makes no calls."))
         HStack {
-            ActionButton("添加成员", symbol: "plus", kind: .primary, action: add).disabled(isLocked)
-            ActionButton("读取模型列表", symbol: "arrow.down.circle") {
+            ActionButton(tr("添加成员", "Add Member"), symbol: "plus", kind: .primary, action: add).disabled(isLocked)
+            ActionButton(tr("读取模型列表", "Load Models"), symbol: "arrow.down.circle") {
                 let portNumber = isLocal ? try parsedPort() : nil
                 catalog = try await store.rpc.models(provider: provider.id, port: portNumber)
             }
-            if let catalog { Hint(catalog.ids.isEmpty ? catalog.source : "\(catalog.ids.count) 个模型 · \(catalog.source)") }
+            if let catalog {
+                Hint(
+                    catalog.ids.isEmpty
+                        ? catalog.displaySource
+                        : tr(
+                            "\(catalog.ids.count) 个模型 · \(catalog.displaySource)",
+                            "\(catalog.ids.count) models · \(catalog.displaySource)"))
+            }
         }
     }
 
@@ -98,12 +115,14 @@ private struct SeatFields: View {
     }
 
     private func parsedPort() throws -> Int {
-        guard let number = UInt16(port.trimmed), number > 0 else { throw UserError("请填写 1–65535 的端口") }
+        guard let number = UInt16(port.trimmed), number > 0 else {
+            throw UserError(tr("请填写 1–65535 的端口", "Enter a port from 1 to 65535."))
+        }
         return Int(number)
     }
 
     private func add() async throws {
-        if isLocal, model.trimmed.isEmpty { throw UserError("请填写本机服务中的模型 ID") }
+        if isLocal, model.trimmed.isEmpty { throw UserError(tr("请填写本机服务中的模型 ID", "Enter the local model ID.")) }
         let member = NewMember(
             room: snapshot.room, who: name.trimmed.isEmpty ? suggestedName : name.trimmed, provider: provider.id,
             role: role, model: model.trimmed, effort: EffortMode(key: effort), port: isLocal ? try parsedPort() : nil)

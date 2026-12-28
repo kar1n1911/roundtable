@@ -68,17 +68,17 @@ private struct EngineStatusView: View {
     var body: some View {
         if case .failed(let reason) = store.supervisor.status {
             ContentUnavailableView {
-                Label("没有连接到圆桌引擎", systemImage: "bolt.horizontal.circle")
+                Label(tr("没有连接到圆桌引擎", "Engine disconnected"), systemImage: "bolt.horizontal.circle")
             } description: {
                 Text(reason).textSelection(.enabled)
             } actions: {
-                ActionButton("重新连接", symbol: "arrow.clockwise", kind: .primary) {
+                ActionButton(tr("重新连接", "Reconnect"), symbol: "arrow.clockwise", kind: .primary) {
                     try await store.supervisor.ensureRunning()
                     try await store.loadAll()
                 }
             }
         } else {
-            ProgressView("正在连接圆桌引擎…")
+            ProgressView(tr("正在连接圆桌引擎…", "Connecting to Roundtable…"))
         }
     }
 }
@@ -94,7 +94,7 @@ private struct ToastView: View {
                     Image(systemName: toast.isError ? "exclamationmark.triangle" : "checkmark.circle")
                         .foregroundStyle(toast.isError ? theme.danger.ink : theme.good.ink)
                     Text(toast.text).lineLimit(5).textSelection(.enabled)
-                    Button("关闭提示", systemImage: "xmark") { store.toast = nil }
+                    Button(tr("关闭提示", "Dismiss"), systemImage: "xmark") { store.toast = nil }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.plain)
                         .foregroundStyle(theme.muted)
@@ -130,7 +130,7 @@ private struct ConfirmationModifier: ViewModifier {
     func body(content: Content) -> some View {
         let isPresented = Binding(get: { request != nil }, set: { if !$0 { request = nil } })
         content.alert(request?.title ?? "", isPresented: isPresented, presenting: request) { request in
-            Button("取消", role: .cancel) {}
+            Button(tr("取消", "Cancel"), role: .cancel) {}
             Button(request.actionLabel, role: request.isDestructive ? .destructive : nil) {
                 store.perform(request.action)
             }

@@ -66,6 +66,16 @@ Check `snapshotVersion` and `navigationVersion` before applying asynchronous res
 
 ### Styles
 
+Open Settings (`⌘,`) → Appearance, the Appearance menu, the toolbar popover or the command palette (`⌘K`). The controls share three `UserDefaults` keys.
+
+| Key | Choices | Behavior |
+|---|---|---|
+| `rt.mac.language` | System Default, Chinese (Simplified), English | `AppLanguage.system` selects 简体中文 when the first preferred language starts with `zh`, otherwise English |
+| `rt.mac.font` | Style Default, Modern Sans, Editorial Serif, Rounded, Monospace | Style Default keeps serif headings for Paper and Minimal, system headings for Obsidian and Glass, and system body text. An explicit family applies to both |
+| `rt.mac.fontScale` | Compact, Default, Large | `AppFontScale` adjusts sizes by −1, 0 or +1.5 points. Default uses `regular` |
+
+`ThemedRoot` observes these settings for windows, the menu bar popover and views using `.themedPopover()`. It updates the locale and derives the palette with `applying(font:scale:)`. Use the palette’s fonts to avoid applying the scale twice. Code and diffs retain monospaced text.
+
 `VisualStyle` lists four styles. `Palettes.swift` defines their colors. Read colors through `@Environment(\.rtTheme)` and avoid hardcoded values. The app saves the selection under `rt.mac.style`.
 
 `ThemedRoot` injects the theme into each window. On a style change it sets `NSApplication.shared.appearance` so system controls and menus follow the light or dark appearance. `AppDelegate` sets the initial appearance before window creation.
@@ -76,7 +86,7 @@ To add a style, follow these steps.
 2. Define its colors in `Palettes.swift`.
 3. Update `ThemeTests`. Body text must have a contrast ratio of at least 4.5:1 against the background.
 
-Settings, toolbar popovers, the Style menu and the command palette list new styles automatically.
+Settings, toolbar popovers, the Appearance menu and the command palette list new styles automatically.
 
 ### Liquid Glass
 
@@ -121,6 +131,16 @@ node ui/build.mjs --watch
 ```
 
 Build output goes to `dist/ui`. The last command rebuilds on source changes. Run `roundtable web` in a second terminal and refresh the browser to see changes.
+
+### Appearance and language
+
+Web, Windows and Orca Studio 2.0 use the top-bar Appearance and language popover (`StylePicker.tsx`) and command palette (`⌘K` or `Ctrl+K`, `palette-commands.tsx`). Both use `state/theme.ts` and the current host’s `HostStorage`.
+
+- `rt-ui-locale` stores System (`system`, default), 简体中文 (`zh`) or English (`en`). System checks `navigator.language` for Chinese and falls back to English.
+- `rt-ui-font` stores `theme`, `sans`, `serif`, `rounded` or `mono`. The labels are Style default, Modern sans, Editorial serif, Humanist rounded and Technical mono. The default keeps each style’s font choices.
+- `rt-ui-font-scale` stores Compact (`compact`), Default (`default`) or Large (`large`).
+
+Orca’s `panel.tsx` starts with `system`. The panel and worker use `sidebarLocale` in `sidebar-panel.ts` to resolve unset preferences through `resolveLocale("system")`. Explicit choices override detection. The worker refreshes sidebar and status bar summaries when the language changes.
 
 ### Web source layout
 
@@ -249,3 +269,5 @@ Paths in `orca-plugin.json` resolve from `dist/orca`. Load the built directory. 
 - `sidebar-panel.ts` imports `ui/src/features/labels.ts` and `ui/src/state/room-views.ts`. Update those imports if you move either file.
 
 The repository root's `orca-plugin.json` belongs to the separate 1.x plugin.
+
+In the 1.x plugin, the left rail (`#prefs`) and Members tab edit the same plugin preferences. Use Members when the rail controls are hidden. The sidebar follows the language, 中文 (简体中文, default) or English. The main page offers the four explicit families above and the same three sizes. Defaults are Modern sans and Default.

@@ -141,6 +141,17 @@ enum RoomStatus: String, Sendable {
     case blocked = "需处理"
     case awaitsMerge = "待合入"
 
+    var label: String {
+        switch self {
+        case .studying: tr(rawValue, "Blind review")
+        case .drafting: tr(rawValue, "Drafting")
+        case .running: tr(rawValue, "Running")
+        case .awaitsApproval: tr(rawValue, "Approval")
+        case .blocked: tr(rawValue, "Action needed")
+        case .awaitsMerge: tr(rawValue, "Ready to merge")
+        }
+    }
+
     var isWorking: Bool { [.studying, .drafting, .running].contains(self) }
 
     init?(_ snapshot: RoomSnapshot) {

@@ -1,5 +1,6 @@
 /** HTTP and SSE client for the local Roundtable daemon, which it starts when needed. */
 import { spawn } from 'node:child_process'
+import { t } from '../../ui/src/i18n'
 
 const DEFAULT_PORT = '4317'
 const START_TIMEOUT_MS = 10_000
@@ -36,10 +37,10 @@ async function startDaemon(): Promise<void> {
   const deadline = Date.now() + START_TIMEOUT_MS
   while (Date.now() < deadline) {
     if (await isHealthy()) return
-    if (launchError) throw new Error('找不到 roundtable 命令，请先安装圆桌命令行')
+    if (launchError) throw new Error(t('找不到 roundtable 命令，请先安装圆桌命令行'))
     await delay(HEALTH_RETRY_MS)
   }
-  throw new Error('圆桌后台启动超时，请在终端运行 roundtable serve 查看原因')
+  throw new Error(t('圆桌后台启动超时，请在终端运行 roundtable serve 查看原因'))
 }
 
 /** Concurrent callers share one start. */
@@ -60,7 +61,7 @@ export async function callDaemon(method: string, params: unknown): Promise<unkno
     body: JSON.stringify({ method, params }),
   })
   const envelope = (await response.json()) as { ok: boolean; result?: unknown; error?: string }
-  if (!envelope.ok) throw new Error(envelope.error || '圆桌后台未能完成请求')
+  if (!envelope.ok) throw new Error(envelope.error || t('圆桌后台未能完成请求'))
   return envelope.result
 }
 

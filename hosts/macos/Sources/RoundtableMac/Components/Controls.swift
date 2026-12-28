@@ -10,7 +10,7 @@ struct RTButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: theme.controlRadius, style: .continuous)
         configuration.label
-            .font(.system(size: theme.bodySize - 0.5, weight: .medium))
+            .font(theme.textFont(theme.baseSize - 0.5, weight: .medium))
             .lineLimit(1)
             .foregroundStyle(ink)
             .padding(.horizontal, kind == .ghost ? 7 : 11)
@@ -83,7 +83,7 @@ struct Badge: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 11, weight: .medium))
+            .font(theme.textFont(11, weight: .medium))
             .monospacedDigit()
             .lineLimit(1)
             .fixedSize()

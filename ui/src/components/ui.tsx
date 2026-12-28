@@ -2,6 +2,7 @@
 import { type ReactNode, useState } from 'react'
 import { useStudio } from '../app/studio'
 import { Icon, type IconName } from './icons'
+import { t } from '../i18n'
 
 export type ButtonVariant = 'primary' | 'outline' | 'ghost' | 'danger' | 'selected'
 export type BadgeTone = 'neutral' | 'good' | 'warn' | 'danger' | 'info'
@@ -136,7 +137,7 @@ export function ResourceStatus(props: { failure: string; loadingText: string; re
     <Row>
       <Warning>{props.failure}</Warning>
       <Button icon="refresh" onPress={props.retry}>
-        重试
+        {t('重试')}
       </Button>
     </Row>
   )

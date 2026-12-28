@@ -3,7 +3,9 @@ import { useStudio, useStudioState } from '../app/studio'
 import { ROLE_LABELS, effortKey, effortLabel } from '../features/labels'
 import { companyLabel, memberStatus } from '../features/members/member-info'
 import type { MemberRecord } from '../protocol/types'
+import { engineText } from '../state/errors'
 import { Badge, Button, Hint, Row } from './ui'
+import { t } from '../i18n'
 
 const NO_MEMBERS: MemberRecord[] = []
 
@@ -23,15 +25,15 @@ function Seat({ member }: { member: MemberRecord }) {
       <Row className="gap-1">
         {company && <Badge tone="info">{company}</Badge>}
         <Badge>{ROLE_LABELS[member.role] ?? member.role}</Badge>
-        <Badge>思考 {effortLabel(effortKey(member.effort))}</Badge>
+        <Badge>{t('思考 {effort}', { effort: effortLabel(effortKey(member.effort)) })}</Badge>
       </Row>
       <div className="flex justify-between gap-2 font-mono text-[11.5px] text-muted tabular-nums">
-        <span className="truncate">{member.model || provider?.label || member.runtime}</span>
-        <span className="shrink-0" title="圆桌调度次数，不是账号额度">
-          剩 {member.credit} 次
+        <span className="truncate">{member.model || engineText(provider?.label ?? member.runtime)}</span>
+        <span className="shrink-0" title={t('圆桌调度次数，不是账号额度')}>
+          {t('剩 {credit} 次', { credit: member.credit })}
         </span>
       </div>
-      {member.reason && <p className="text-xs break-words text-warn">{member.reason}</p>}
+      {member.reason && <p className="text-xs break-words text-warn">{engineText(member.reason)}</p>}
     </li>
   )
 }
@@ -46,13 +48,13 @@ export function SeatInspector({ onNavigate }: { onNavigate(): void }) {
   }
   return (
     <aside
-      aria-label="席位"
+      aria-label={t('席位')}
       className="flex h-full w-[272px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-line bg-rail p-4"
     >
       <div className="flex items-baseline justify-between">
-        <h2 className="text-[15px]">席位</h2>
+        <h2 className="text-[15px]">{t('席位')}</h2>
         <span className="font-mono text-xs text-muted tabular-nums">
-          {enabledCount} / {members.length} 启用
+          {t('{enabledCount} / {count} 启用', { enabledCount, count: members.length })}
         </span>
       </div>
       {members.length ? (
@@ -62,10 +64,10 @@ export function SeatInspector({ onNavigate }: { onNavigate(): void }) {
           ))}
         </ul>
       ) : (
-        <Hint>还没有成员。自动组队会检测本机已登录的模型。</Hint>
+        <Hint>{t('还没有成员。自动组队会检测本机已登录的模型。')}</Hint>
       )}
       <Button icon="members" onPress={manage}>
-        管理成员
+        {t('管理成员')}
       </Button>
     </aside>
   )

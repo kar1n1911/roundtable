@@ -51,7 +51,7 @@ struct HttpTransport: RpcTransport {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            throw UserError("无法连接圆桌引擎，正在重试")
+            throw UserError(tr("无法连接圆桌引擎，正在重试", "Cannot connect to the engine. Retrying…"))
         }
     }
 }
@@ -59,7 +59,7 @@ struct HttpTransport: RpcTransport {
 /// An error the engine reported, already worded for the user.
 struct ServerError: LocalizedError, Equatable {
     var message: String
-    var errorDescription: String? { message }
+    var errorDescription: String? { Labels.diagnostic(message) }
 
     /// An older engine does not know the method.
     var isUnknownMethod: Bool { message.hasPrefix("未知方法") }
@@ -95,11 +95,14 @@ struct RpcClient: Sendable {
         let body = try JSONEncoder().encode(Request(method: method, params: params))
         let data = try await transport.post(body, timeout: timeout)
         guard let status = try? JSONDecoder().decode(Status.self, from: data) else {
-            throw ServerError(message: "圆桌引擎返回了无法识别的内容")
+            throw ServerError(message: tr("圆桌引擎返回了无法识别的内容", "Unrecognized engine response"))
         }
-        guard status.ok else { throw ServerError(message: status.error ?? "圆桌引擎未能完成请求") }
+        guard status.ok else {
+            throw ServerError(message: status.error ?? tr("圆桌引擎未能完成请求", "The engine could not complete the request."))
+        }
         guard let result = try? JSONDecoder().decode(Reply<Result>.self, from: data).result else {
-            throw ServerError(message: "\(method) 的返回内容与此版本不符，请更新圆桌")
+            throw ServerError(
+                message: tr("\(method) 的返回内容与此版本不符，请更新圆桌", "Incompatible response from \(method). Update Roundtable."))
         }
         return result
     }

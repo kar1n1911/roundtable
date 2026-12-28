@@ -150,6 +150,19 @@ Both versions share a data directory. Discussions, tasks and published reports a
 
 ## User guide
 
+### Language, font and text size
+
+In 2.0, choose System (the default), 简体中文 or English. System uses Simplified Chinese for a Chinese language preference and English otherwise. On macOS these choices appear as System Default, Chinese (Simplified) and English.
+
+Choose Style Default to keep the current style’s fonts, or select Modern Sans, Editorial Serif, Rounded or Monospace. The React UI calls the last two Humanist rounded and Technical mono. Text sizes are Compact, Default and Large. Changes take effect immediately.
+
+| Client | Where to change preferences | Where they are saved |
+|---|---|---|
+| Native macOS | Settings (`⌘,`) → Appearance, the Appearance menu, the toolbar or the command palette (`⌘K`) | `UserDefaults` keys `rt.mac.language`, `rt.mac.font`, `rt.mac.fontScale` |
+| Web, Windows and Orca Studio 2.0 | Open Appearance and language in the top bar or use the command palette (`⌘K` or `Ctrl+K`) | Each host’s `HostStorage` keys `rt-ui-locale`, `rt-ui-font`, `rt-ui-font-scale` |
+
+The Orca 2.0 sidebar follows Studio’s language. In the 1.x plugin, use the left rail (`#prefs`) or the Members tab, which stays available in narrow windows. Choose 中文 (简体中文, the default) or English. The sidebar follows that choice. The main page offers the four explicit font families, starting with Modern Sans, and the same three sizes.
+
 ### Open a project
 
 Each directory has its own room. Open an existing directory, create an empty one or create a Git project. The Git option initializes `main` with an empty commit. Without a project, use Project-free Discussion (无项目讨论) for discussion and research. Plans require a project.

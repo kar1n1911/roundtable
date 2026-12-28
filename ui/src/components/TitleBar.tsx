@@ -4,6 +4,7 @@ import { TAB_LABELS, roomTitle } from '../features/labels'
 import { StylePicker } from './StylePicker'
 import { Icon } from './icons'
 import { IconButton } from './ui'
+import { t } from '../i18n'
 
 export const isMac = /Mac/.test(navigator.platform)
 const SHORTCUT_KEY = isMac ? '⌘' : 'Ctrl'
@@ -19,11 +20,11 @@ interface TitleBarProps {
 function ConnectionBadge() {
   const online = useStudioState((state) => state.snapshot?.online === true)
   const submitting = useStudioState((state) => state.submitting.has(state.room))
-  const label = online ? '在线' : '离线'
+  const label = online ? t('在线') : t('离线')
   return (
     <span className={`badge ${online ? 'badge-good' : 'badge-warn'}`} role="status">
       <span className={`size-1.5 rounded-full bg-current ${submitting ? 'pulse' : ''}`} />
-      {submitting ? '处理中' : label}
+      {submitting ? t('处理中') : label}
     </span>
   )
 }
@@ -36,7 +37,7 @@ function Breadcrumb() {
   return (
     <div data-tauri-drag-region className="flex min-w-0 items-center gap-2" title={project?.path}>
       <h1 data-tauri-drag-region className="truncate text-[15px]">
-        {title || 'Roundtable · 圆桌'}
+        {title || t('Roundtable · 圆桌')}
       </h1>
       <span data-tauri-drag-region className="hidden truncate text-muted sm:inline">
         / {TAB_LABELS[activeTab]}
@@ -61,7 +62,7 @@ export function TitleBar(props: TitleBarProps) {
     >
       <IconButton
         icon="panelLeft"
-        label="项目与导航"
+        label={t('项目与导航')}
         pressed={props.railOpen}
         onPress={props.onToggleRail}
       />
@@ -73,20 +74,20 @@ export function TitleBar(props: TitleBarProps) {
           type="button"
           id="open-palette"
           className="btn btn-outline"
-          aria-label="命令面板"
-          title="跳转、切换风格或执行操作"
+          aria-label={t('命令面板')}
+          title={t('跳转、切换风格或执行操作')}
           onClick={props.onOpenPalette}
         >
           <Icon name="search" size={14} />
-          <span className="hidden text-muted md:inline">搜索或跳转</span>
+          <span className="hidden text-muted md:inline">{t('搜索或跳转')}</span>
           <kbd className="keycap hidden sm:inline-block">{SHORTCUT_KEY}</kbd>
           <kbd className="keycap hidden sm:inline-block">K</kbd>
         </button>
-        <IconButton icon="refresh" label="刷新" onPress={() => controller.refresh()} />
+        <IconButton icon="refresh" label={t('刷新')} onPress={() => controller.refresh()} />
         <StylePicker />
         <IconButton
           icon="panelRight"
-          label="席位"
+          label={t('席位')}
           pressed={props.inspectorOpen}
           onPress={props.onToggleInspector}
         />

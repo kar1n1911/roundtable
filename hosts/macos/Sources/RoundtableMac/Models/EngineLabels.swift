@@ -1,0 +1,51 @@
+import Foundation
+
+extension Labels {
+    static func preset(_ name: String) -> String {
+        tr(
+            name,
+            name.replacing("7 人 · ", with: "7 seats · ")
+                .replacing(" 单入口", with: " only")
+                .replacing("混合", with: "Mixed")
+                .replacing("联合研发", with: "Joint development")
+                .replacing("本地助手", with: "Local assistant")
+                .replacing("纯云端", with: "Cloud only"))
+    }
+
+    // Only translate recognized engine diagnostics. Preserve unknown provider details.
+    static func diagnostic(_ message: String) -> String {
+        tr(message, diagnostics[message] ?? message)
+    }
+
+    private static let diagnostics = [
+        "名称无效或重复": "Invalid or duplicate name",
+        "没有可用模型": "No models available",
+        "找不到成员": "Member not found",
+        "成员重名": "Duplicate member name",
+        "房间忙": "Room busy",
+        "没有计划": "No plan",
+        "没有交付": "No delivery",
+        "没有架构师": "No architect available",
+        "没有在研任务": "No active research",
+        "正在研究": "Research in progress",
+        "计划正在运行": "Plan in progress",
+        "请先关联项目": "Open a project first.",
+        "项目不符": "Project mismatch",
+        "不可合入": "Cannot merge",
+        "已合入": "Already merged",
+        "轮次已变化": "The round has changed.",
+        "想法无效": "Invalid idea",
+        "供应商不可用": "Provider unavailable",
+        "未知供应商": "Unknown provider",
+        "成员已移除": "Member removed",
+        "无权操作": "Permission denied",
+        "起草已停止": "Drafting stopped",
+        "起草已停止或被替换": "Drafting stopped or superseded",
+        "材料不足": "More materials required",
+        "研究问题无效": "Invalid research question",
+        "参与者过多": "Too many participants",
+        "额度不足": "Insufficient quota",
+        "成员不存在": "Member not found",
+        "无效房间": "Invalid room",
+    ]
+}

@@ -8,18 +8,27 @@ struct MembersWorkspaceView: View {
     var body: some View {
         let isLocked = store.isRoomLocked || !snapshot.online
         PageLayout {
-            if store.isRoomLocked { Hint("研究或计划进行中，成员配置暂不可改。") }
+            if store.isRoomLocked {
+                Hint(tr("研究或计划进行中，成员配置暂不可改。", "Member settings are locked during research and plans."))
+            }
             HStack {
-                Heading("成员 · \(snapshot.peers.count)", size: 21)
+                Heading(tr("成员 · \(snapshot.peers.count)", "Members · \(snapshot.peers.count)"), size: 21)
                 Spacer()
                 ActionButton(
-                    "自动组队", symbol: "wand.and.stars", kind: snapshot.peers.isEmpty ? .primary : .secondary,
+                    tr("自动组队", "Auto Team"), symbol: "wand.and.stars",
+                    kind: snapshot.peers.isEmpty ? .primary : .secondary,
                     action: store.formTeam
                 )
                 .disabled(isLocked)
-                .help("检测本机已登录的模型并分配角色")
+                .help(tr("检测本机已登录的模型并分配角色", "Find signed-in models and assign roles"))
             }
-            if snapshot.peers.isEmpty { Hint("还没有成员。自动组队会检测本机已登录的模型并分配角色，也可以手动添加。") }
+            if snapshot.peers.isEmpty {
+                Hint(
+                    tr(
+                        "还没有成员。自动组队会检测本机已登录的模型并分配角色，也可以手动添加。",
+                        "No members yet. Auto Team detects signed-in models and assigns roles, or you can add members manually."
+                    ))
+            }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 340), spacing: 14, alignment: .top)], spacing: 14) {
                 ForEach(snapshot.peers) { MemberCard(member: $0, isLocked: isLocked) }
             }
@@ -50,16 +59,18 @@ private struct MemberCard: View {
             if let reason = member.reason { Warning(reason) }
             FlowLayout {
                 if member.session == nil {
-                    Picker("思考", selection: store.effortBinding(for: member)) {
+                    Picker(tr("思考", "Effort"), selection: store.effortBinding(for: member)) {
                         ForEach(Labels.effortKeys(), id: \.self) { Text(Labels.effort($0)).tag($0) }
                     }
                     .fixedSize()
                 }
-                ActionButton(member.paused ? "启用" : "暂停", kind: member.paused ? .primary : .secondary) {
+                ActionButton(
+                    member.paused ? tr("启用", "Enable") : tr("暂停", "Pause"), kind: member.paused ? .primary : .secondary
+                ) {
                     store.setPaused(member, !member.paused)
                 }
-                ActionButton("清空笔记") { store.requestClearNotes(member) }
-                ActionButton("解绑", kind: .danger) { store.requestRemoval(member) }
+                ActionButton(tr("清空笔记", "Clear Notes")) { store.requestClearNotes(member) }
+                ActionButton(tr("解绑", "Remove"), kind: .danger) { store.requestRemoval(member) }
             }
             .disabled(isLocked)
         }
@@ -68,7 +79,9 @@ private struct MemberCard: View {
 
     private var details: String {
         let runtime = member.port.map { "\(member.runtime) :\($0)" } ?? member.runtime
-        let model = member.session != nil ? "沿用已有会话" : member.model.isEmpty ? "默认模型" : member.model
-        return "\(runtime) · \(model) · 剩余 \(member.credit) 次"
+        let model =
+            member.session != nil
+            ? tr("沿用已有会话", "Reuse session") : member.model.isEmpty ? tr("默认模型", "Default model") : member.model
+        return tr("\(runtime) · \(model) · 剩余 \(member.credit) 次", "\(runtime) · \(model) · \(member.credit) left")
     }
 }

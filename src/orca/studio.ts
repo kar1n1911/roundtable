@@ -4,11 +4,12 @@ import type {} from 'orca/frame'
 import {USER} from '../identity.mjs'
 import {roleNames} from '../team/profiles.mjs'
 import {effortLabel} from '../runtime/effort.mjs'
-import {initMembers,membersView,opened as membersOpened,resetMembers,syncOAuth} from './studio-members'
+import {initMembers,membersView,prefOptions,opened as membersOpened,resetMembers,syncOAuth} from './studio-members'
+import {applyPrefs,dayText,FONT_KEY,loadPrefs,LOCALE_KEY,prefs,SCALE_KEY,say,tr,words} from './prefs'
 const bridge=window.orca.plugin
 const styles=document.createElement('style')
 styles.textContent=`
-*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--paper);font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;--paper:#fbfbfa;--rail:#f1f3f2;--ink:#1d2827;--muted:#667370;--line:#dce1df;--accent:#106b59;--tint:#dcefe8;--card:#fff;--warn:#ac4c27;--warn-tint:#f8e6dc;color-scheme:light}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--paper);font:var(--text,14px)/1.6 var(--font,-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif);--paper:#fbfbfa;--rail:#f1f3f2;--ink:#1d2827;--muted:#667370;--line:#dce1df;--accent:#106b59;--tint:#dcefe8;--card:#fff;--warn:#ac4c27;--warn-tint:#f8e6dc;color-scheme:light}
 .dark body,body.dark{--paper:#191c1e;--rail:#141719;--ink:#e7edeb;--muted:#9ba9a6;--line:#32393b;--accent:#83d9bb;--tint:#203e37;--card:#1f2426;--warn:#ffaf85;--warn-tint:#40281d;color-scheme:dark}
 button,select,textarea,input{font:inherit;color:inherit}button,select{cursor:pointer;padding:6px 11px;border:1px solid transparent;border-radius:7px;background:transparent;white-space:nowrap;font-size:13px}button:hover,button.sel{background:var(--tint);color:var(--accent)}button:disabled{opacity:.48;cursor:default}button.primary{color:var(--card);background:var(--accent);font-weight:600}button.primary:hover{filter:brightness(.92)}select,.line{background:var(--card);border-color:var(--line)}button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid var(--accent)}
 html,body{height:100%;overflow:hidden}
@@ -24,12 +25,12 @@ aside{overscroll-behavior:contain}
 aside>*{flex-shrink:0}
 #state{white-space:nowrap;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}#state i{font-style:normal}#state i.on{color:var(--accent)}#state i.off{color:var(--muted)}
 #service{justify-content:flex-end;margin-left:auto;flex:0 1 auto;flex-wrap:nowrap;min-width:0}#service button{flex:none;white-space:nowrap}
-header{border-bottom:1px solid var(--line);padding:15px 26px}h1,h2,h3,p{margin:0}h1{font-size:19px;letter-spacing:-.4px;flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}h2{font-size:20px;line-height:1.45;font-weight:600}h3{font-size:14px}.scroll{overflow:auto;min-height:0;scrollbar-gutter:stable}#content,footer{max-width:1000px;width:100%;margin:auto;padding:24px 30px}section{margin:0 0 22px}.box{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:16px 19px}.copy{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.85}.report .equation{display:block;overflow-x:auto;padding:.45em 0;text-align:center}.report math{color:inherit;font-size:1.08em}.report{font-size:15px;padding:12px 0}.stages{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:20px 0}.stage{border-top:3px solid var(--line);padding-top:8px;font-size:13px}.stage.good{border-color:var(--accent)}.stage small{display:block}.divider{padding:15px 0;border-bottom:1px solid var(--line)}.divider:last-child{border-bottom:0}details summary{cursor:pointer}details[open] summary{margin-bottom:10px}.tabs{border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px}
-.wf-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:9px 0}.wf-grid label{display:block;color:var(--muted);font-size:12px;min-width:0}.wf-grid .wide{grid-column:1/-1;min-width:0}.wf-grid input,.wf-grid select{display:block;color:var(--ink);width:100%;padding:6px 9px;border-radius:7px;border:1px solid var(--line);background:var(--card);margin-top:3px}.wf-grid input:focus{outline:1px solid var(--accent)}.wf-inline{margin-top:3px}.wf-grid .wf-inline input{flex:1;min-width:0;width:auto;margin-top:0}.wf-inline button{flex:none}#wf-editor[open]+#wf-description.muted{display:none}@media(max-width:560px){.wf-grid{grid-template-columns:1fr}.wf-inline{flex-wrap:wrap}.wf-grid .wf-inline input{flex-basis:180px}}#flow{max-width:min(42vw,240px)}#wf-editor,#wf-description{margin-top:5px;font-size:13px}#origin{background:var(--tint);padding:6px 9px;border-radius:7px;margin-bottom:8px}#origin strong{color:var(--accent)}#setup{margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--line)}#actions{margin-left:auto}#options[aria-expanded=true]{background:var(--tint);color:var(--accent)}#setup summary{cursor:pointer;color:var(--accent)}#setup pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 monospace}#materials,#names{max-height:17vh;overflow:auto}#materials .row{align-items:flex-start;margin:5px 0}#materials .grow{min-width:0}#compose.drag{background:var(--tint);border-color:var(--accent)}#drop{color:var(--accent);padding:3px 6px}footer{max-height:62vh;overflow:auto;padding-top:10px;padding-bottom:16px}textarea{width:100%;resize:vertical;min-height:55px;max-height:23vh;background:none;border:0;padding:4px;display:block;margin-bottom:8px}#compose{padding:10px 13px}#compose:focus-within{border-color:var(--accent)}#notice{background:var(--tint);padding:8px 24px;overflow-wrap:anywhere}#notice:empty, [hidden]{display:none!important}.empty{padding:9vh 0 20px;max-width:580px;margin:auto}.empty p{color:var(--muted);margin:10px 0 25px}.empty button{display:block;margin:10px 0;text-align:left;padding:14px;width:100%;white-space:normal}input{accent-color:var(--accent)}.confirm{padding:10px;background:var(--tint);border-radius:8px;margin-bottom:10px}.plan{font-size:13px}#historyItem{width:100%;max-width:100%}#switch{display:flex;flex-direction:column;gap:6px}#switch .row{gap:6px}#switch button{padding:5px 8px}#access{display:flex;flex-direction:column;gap:5px;border:1px solid var(--line);border-radius:9px;padding:7px}#access.perm-workspace{border-color:var(--accent);background:var(--tint)}#access.perm-full{border-color:var(--warn);background:var(--warn-tint)}#access.perm-workspace #permission-note:not(.warn),#access.perm-full #permission-note:not(.warn){color:var(--ink)}#permission-note{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#permission{width:100%}.edit pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:30vh;overflow:auto;font:12px/1.6 ui-monospace,monospace;background:var(--rail);padding:8px;border-radius:6px;margin:6px 0}.members-link{width:100%}textarea.json{font:12px/1.6 ui-monospace,monospace;min-height:200px;max-height:50vh;border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px}.seat{cursor:pointer;border-radius:8px}.seat:hover{background:var(--tint)}.plan-form textarea,.plan-form input{width:100%;border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px;margin:6px 0}.plan-form textarea.json{font:12px/1.6 ui-monospace,monospace;min-height:200px;max-height:50vh}.plan-task{padding:12px 0;border-bottom:1px solid var(--line)}.plan-task:last-child{border-bottom:0}.plan-task details{margin-top:6px}.plan-task pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:12em;overflow:auto;font:12px/1.6 ui-monospace,monospace;background:var(--rail);padding:8px;border-radius:6px;margin:6px 0 0}.taskForm textarea{border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px;margin:8px 0}.task-confirm{padding:10px;background:var(--tint);border-radius:8px;margin-top:8px}.plan-gate p+p{margin-top:6px}.plan-gate .row{margin-top:12px}.member-row{margin-top:4px}.member-row small{flex:1 1 140px;min-width:0;overflow-wrap:anywhere}.member-row button{flex:none;margin-left:auto}#switch input{width:0;flex:1;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 9px}.plan-form details{margin-top:8px}.plan-form .row{margin-bottom:4px}#content>p+.box{margin-top:12px}.command{margin:8px 0;flex-wrap:wrap}.command code{font:13px/1.6 ui-monospace,monospace;background:var(--rail);padding:5px 9px;border-radius:6px;overflow-wrap:anywhere;user-select:all}.file{font:12px/1.8 ui-monospace,monospace}.more>summary{padding:6px 4px;font-size:13px;color:var(--muted)}.more[open]{flex-basis:100%}#refresh{padding:4px 10px;font-size:16px;line-height:1.3}.plan-gate .row button.line{margin-left:0}
-.callout{background:var(--tint);border-color:transparent}.callout.warn{background:var(--warn-tint);color:inherit}.callout p+p,.callout .row{margin-top:8px}.bar{height:4px;border-radius:2px;background:var(--line);overflow:hidden;margin:10px 0 0}.bar i{display:block;height:100%;background:var(--accent)}.plan-task>div,.plan-task>details{margin-top:3px}.plan-task>.callout{margin:9px 0}.talk .report{font-size:14px;padding:0}.talk.mine{background:var(--rail);border-radius:10px;border-bottom:0;padding:11px 15px;margin:12px 0}article>:first-child{margin-top:0!important}article>:last-child{margin-bottom:0}
+header{border-bottom:1px solid var(--line);padding:15px 26px}h1,h2,h3,p{margin:0}h1{font-size:19px;letter-spacing:-.4px;flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}h2{font-size:20px;line-height:1.45;font-weight:600}h3{font-size:14px}.scroll{overflow:auto;min-height:0;scrollbar-gutter:stable}#content,footer{max-width:1000px;width:100%;margin:auto;padding:24px 30px}section{margin:0 0 22px}.box{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:16px 19px}.copy{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.85}.report .equation{display:block;overflow-x:auto;padding:.45em 0;text-align:center}.report math{color:inherit;font-size:1.08em}.report{font-size:calc(var(--text,14px) + 1px);padding:12px 0}.stages{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:20px 0}.stage{border-top:3px solid var(--line);padding-top:8px;font-size:13px}.stage.good{border-color:var(--accent)}.stage small{display:block}.divider{padding:15px 0;border-bottom:1px solid var(--line)}.divider:last-child{border-bottom:0}details summary{cursor:pointer}details[open] summary{margin-bottom:10px}.tabs{border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px}
+.wf-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:9px 0}.wf-grid label{display:block;color:var(--muted);font-size:12px;min-width:0}.wf-grid .wide{grid-column:1/-1;min-width:0}.wf-grid input,.wf-grid select{display:block;color:var(--ink);width:100%;padding:6px 9px;border-radius:7px;border:1px solid var(--line);background:var(--card);margin-top:3px}.wf-grid input:focus{outline:1px solid var(--accent)}.wf-inline{margin-top:3px}.wf-grid .wf-inline input{flex:1;min-width:0;width:auto;margin-top:0}.wf-inline button{flex:none}#wf-editor[open]+#wf-description.muted{display:none}@media(max-width:560px){.wf-grid{grid-template-columns:1fr}.wf-inline{flex-wrap:wrap}.wf-grid .wf-inline input{flex-basis:180px}}#flow{max-width:min(42vw,240px)}#wf-editor,#wf-description{margin-top:5px;font-size:13px}#origin{background:var(--tint);padding:6px 9px;border-radius:7px;margin-bottom:8px}#origin strong{color:var(--accent)}#setup{margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--line)}#actions{margin-left:auto}#options[aria-expanded=true]{background:var(--tint);color:var(--accent)}#setup summary{cursor:pointer;color:var(--accent)}#setup pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 monospace}#materials,#names{max-height:17vh;overflow:auto}#materials .row{align-items:flex-start;margin:5px 0}#materials .grow{min-width:0}#compose.drag{background:var(--tint);border-color:var(--accent)}#drop{color:var(--accent);padding:3px 6px}footer{max-height:62vh;overflow:auto;padding-top:10px;padding-bottom:16px}textarea{width:100%;resize:vertical;min-height:55px;max-height:23vh;background:none;border:0;padding:4px;display:block;margin-bottom:8px}#compose{padding:10px 13px}#compose:focus-within{border-color:var(--accent)}#notice{background:var(--tint);padding:8px 24px;overflow-wrap:anywhere}#notice:empty, [hidden]{display:none!important}.empty{padding:9vh 0 20px;max-width:580px;margin:auto}.empty p{color:var(--muted);margin:10px 0 25px}.empty button{display:block;margin:10px 0;text-align:left;padding:14px;width:100%;white-space:normal}input{accent-color:var(--accent)}.confirm{padding:10px;background:var(--tint);border-radius:8px;margin-bottom:10px}.plan{font-size:13px}#historyItem{width:100%;max-width:100%}#switch{display:flex;flex-direction:column;gap:6px}#switch .row{gap:6px}#switch button{padding:5px 8px}#access{display:flex;flex-direction:column;gap:5px;border:1px solid var(--line);border-radius:9px;padding:7px}#access.perm-workspace{border-color:var(--accent);background:var(--tint)}#access.perm-full{border-color:var(--warn);background:var(--warn-tint)}#access.perm-workspace #permission-note:not(.warn),#access.perm-full #permission-note:not(.warn){color:var(--ink)}#permission-note{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#permission{width:100%}.edit pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:30vh;overflow:auto;font:12px/1.6 ui-monospace,monospace;background:var(--rail);padding:8px;border-radius:6px;margin:6px 0}.members-link{width:100%}textarea.json{font:12px/1.6 ui-monospace,monospace;min-height:200px;max-height:50vh;border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px}.seat{cursor:pointer;border-radius:8px}.seat:hover{background:var(--tint)}.plan-form textarea,.plan-form input{width:100%;border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px;margin:6px 0}.plan-form textarea.json{font:12px/1.6 ui-monospace,monospace;min-height:200px;max-height:50vh}.plan-task{padding:12px 0;border-bottom:1px solid var(--line)}.plan-task:last-child{border-bottom:0}.plan-task details{margin-top:6px}.plan-task pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:12em;overflow:auto;font:12px/1.6 ui-monospace,monospace;background:var(--rail);padding:8px;border-radius:6px;margin:6px 0 0}.taskForm textarea{border:1px solid var(--line);border-radius:7px;background:var(--card);padding:7px;margin:8px 0}.task-confirm{padding:10px;background:var(--tint);border-radius:8px;margin-top:8px}.plan-gate p+p{margin-top:6px}.plan-gate .row{margin-top:12px}.member-row{margin-top:4px}#prefs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;padding-top:9px;border-top:1px solid var(--line)}#prefs select{width:100%;min-width:0;padding:4px 6px;font-size:12px}#pref-font{grid-column:1/-1;order:1}.member-row small{flex:1 1 140px;min-width:0;overflow-wrap:anywhere}.member-row button{flex:none;margin-left:auto}#switch input{width:0;flex:1;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 9px}.plan-form details{margin-top:8px}.plan-form .row{margin-bottom:4px}#content>p+.box{margin-top:12px}.command{margin:8px 0;flex-wrap:wrap}.command code{font:13px/1.6 ui-monospace,monospace;background:var(--rail);padding:5px 9px;border-radius:6px;overflow-wrap:anywhere;user-select:all}.file{font:12px/1.8 ui-monospace,monospace}.more>summary{padding:6px 4px;font-size:13px;color:var(--muted)}.more[open]{flex-basis:100%}#refresh{padding:4px 10px;font-size:16px;line-height:1.3}.plan-gate .row button.line{margin-left:0}
+.callout{background:var(--tint);border-color:transparent}.callout.warn{background:var(--warn-tint);color:inherit}.callout p+p,.callout .row{margin-top:8px}.bar{height:4px;border-radius:2px;background:var(--line);overflow:hidden;margin:10px 0 0}.bar i{display:block;height:100%;background:var(--accent)}.plan-task>div,.plan-task>details{margin-top:3px}.plan-task>.callout{margin:9px 0}.talk .report{font-size:var(--text,14px);padding:0}.talk.mine{background:var(--rail);border-radius:10px;border-bottom:0;padding:11px 15px;margin:12px 0}article>:first-child{margin-top:0!important}article>:last-child{margin-bottom:0}
 article{overflow-wrap:anywhere;line-height:1.85}article h2,article h3{margin:22px 0 8px}article h3{font-size:16px}article p{margin:0 0 10px}article pre,.matrix{overflow:auto}article pre,article code{font:13px/1.6 ui-monospace,monospace;background:var(--rail);padding:3px 5px;border-radius:4px}article pre{padding:14px}article ul,article ol{padding-left:22px}article li{margin:5px 0}article li::marker{color:var(--accent)}article hr{border:0;border-top:1px solid var(--line);margin:24px 0}article blockquote{margin:10px 0;border-left:3px solid var(--accent);padding-left:12px;color:var(--muted)}article table{width:100%;border-collapse:collapse;font-size:13px}article th,article td{padding:7px 10px;text-align:left;border:1px solid var(--line);min-width:85px}article th{background:var(--rail)}
 @media(max-width:850px){#app{grid-template-columns:180px minmax(0,1fr)}aside{padding:14px 10px}#content,footer,header{padding:13px 15px}.stage{font-size:12px}.stages{gap:5px}.brand{font-size:15px}}
-@media(max-width:620px){#app{display:flex;flex-direction:column}main{flex:1}aside{padding:8px;flex-flow:row wrap;gap:6px;border:0;flex:none}nav{display:flex;overflow:auto;order:2;flex:1 0 100%}nav button{justify-content:center;gap:4px;padding:5px}nav i,.brand,#roster,nav small,#permission-note{display:none}nav small.warn{display:block;width:6px;height:6px;margin:0;border-radius:50%;background:var(--warn);font-size:0}#access,#access.perm-full,#access.perm-workspace{flex:1 1 0;min-width:0;border:0;padding:0;background:none}#access.perm-full #permission{border-color:var(--warn);color:var(--warn)}#access.perm-workspace #permission{border-color:var(--accent)}.stages{margin:8px 0}#project{width:auto;flex:1 1 0;min-width:0}#switch{order:1;flex:1 0 100%}}@media(max-width:620px){footer{max-height:55vh}footer:not(.open){padding-top:6px;padding-bottom:8px}footer:not(.open) #compose{display:flex;align-items:center;gap:8px;padding:6px 8px}footer:not(.open) #setup,footer:not(.open) #tools,footer:not(.open) #attached,footer:not(.open) #hint{display:none}footer:not(.open) textarea{flex:1 1 0;min-width:0;min-height:0;height:34px;max-height:34px;margin:0;resize:none;overflow:hidden}footer:not(.open) #compose>.row{flex:none;flex-wrap:nowrap}footer:not(.open) #actions{flex-wrap:nowrap;white-space:nowrap}}
+@media(max-width:620px){#app{display:flex;flex-direction:column}main{flex:1}aside{padding:8px;flex-flow:row wrap;gap:6px;border:0;flex:none}nav{display:flex;overflow:auto;order:2;flex:1 0 100%}nav button{justify-content:center;gap:4px;padding:5px}nav i,.brand,#roster,#prefs,nav small,#permission-note{display:none}nav small.warn{display:block;width:6px;height:6px;margin:0;border-radius:50%;background:var(--warn);font-size:0}#access,#access.perm-full,#access.perm-workspace{flex:1 1 0;min-width:0;border:0;padding:0;background:none}#access.perm-full #permission{border-color:var(--warn);color:var(--warn)}#access.perm-workspace #permission{border-color:var(--accent)}.stages{margin:8px 0}#project{width:auto;flex:1 1 0;min-width:0}#switch{order:1;flex:1 0 100%}}@media(max-width:620px){footer{max-height:55vh}footer:not(.open){padding-top:6px;padding-bottom:8px}footer:not(.open) #compose{display:flex;align-items:center;gap:8px;padding:6px 8px}footer:not(.open) #setup,footer:not(.open) #tools,footer:not(.open) #attached,footer:not(.open) #hint{display:none}footer:not(.open) textarea{flex:1 1 0;min-width:0;min-height:0;height:34px;max-height:34px;margin:0;resize:none;overflow:hidden}footer:not(.open) #compose>.row{flex:none;flex-wrap:nowrap}footer:not(.open) #actions{flex-wrap:nowrap;white-space:nowrap}}
 `
 document.head.append(styles)
 // Only static UI markup. All project, model and user text enters through textContent.
@@ -39,6 +40,7 @@ document.body.innerHTML=`<div id="app"><aside>
 <div id="switch" hidden><div class="row"><input id="path" list="recent" aria-label="项目目录" placeholder="项目目录，如 ~/repos/app"><button id="browse" class="line">浏览…</button></div><datalist id="recent"></datalist><div class="row wrap"><button id="open" class="line">打开</button><button id="folder" class="line">新建空目录</button><button id="create" class="line">新建 Git 项目</button></div><div class="row"><input id="room-name" aria-label="房间名" placeholder="按房间名进入"><button id="enter" class="line">进入</button></div><div class="row wrap"><button id="none" class="line">无项目讨论</button><button id="close-switch" class="line">收起</button></div><small>原生 CLI 会在项目中运行并可能加载项目配置，只打开可信目录。私密资料请用无项目讨论。新建 Git 项目会提交空的初始版本。</small></div>
 <div id="access" hidden><select id="permission" aria-label="项目权限"><option value="read">只读</option><option value="workspace">工作区读写</option><option value="full">完全访问</option></select><small id="permission-note"></small><button id="edit-alert" class="line warn" hidden></button></div>
 <nav></nav><div id="roster" class="grow" style="flex:1 0 auto"></div>
+<div id="prefs" role="group" aria-label="外观与语言"><select id="pref-locale" aria-label="界面语言"></select><select id="pref-scale" aria-label="字号"></select><select id="pref-font" aria-label="字体"></select></div>
 </aside>
 <main><header class="row spread"><h1></h1><div class="row" id="service"><span id="state" class="muted"></span><button id="start" class="primary" hidden>启动后台</button><button id="refresh" class="line" title="刷新" aria-label="刷新">↻</button></div></header>
 <div id="notice" role="status"></div><div class="scroll"><div id="content"></div></div>
@@ -59,34 +61,40 @@ document.body.innerHTML=`<div id="app"><aside>
 <textarea aria-label="输入内容" rows="2" maxlength="4000"></textarea>
 <div class="row spread"><div class="row wrap" id="tools"><input type="file" id="files" multiple hidden><button id="drop" class="line" title="Word、PDF 或 UTF-8 文本，每份最多 6 MiB，可拖入，点击文件名预览">＋ 材料</button><button id="options" class="line" aria-expanded="false" aria-controls="setup">设置</button></div>
 <div id="actions" class="row wrap"></div></div></div><div class="muted" id="hint" style="margin-top:5px"></div></footer></main></div>`
+// The markup above is Chinese. Its texts are kept, so a new language can be applied at any time.
+const fixed:{apply:()=>void}[]=[]
+for(const node of document.querySelectorAll('#app *')){
+ for(const child of Array.from(node.childNodes))if(child instanceof Text&&/[\u4e00-\u9fff]/.test(child.data)){const source=child.data;fixed.push({apply:()=>{child.data=tr(source)}})}
+ for(const name of ['aria-label','placeholder','title']){const source=node.getAttribute(name);if(source)fixed.push({apply:()=>node.setAttribute(name,tr(source))})}
+}
 const $=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!
 const area=$<HTMLTextAreaElement>('textarea'),picker=$<HTMLSelectElement>('#project'),content=$('#content')
 const all=$<HTMLInputElement>('#all'),auto=$<HTMLInputElement>('#auto'),budget=$<HTMLSelectElement>('#budget')
-const phases:Record<string,string>={answer:'独立作答',review:'交叉审查',verify:'分歧复核',summary:'综合报告',done:'已完成',cancelled:'已取消'}
-const accessNote:Record<string,string>={read:'成员不会直接修改项目',workspace:'成员可直接修改项目文件',full:'成员可读写项目外的文件'}
-const states:Record<string,string>={open:'待领取',working:'进行中',review:'待复核',done:'完成',blocked:'受阻',running:'执行中',draft:'待批准',planning:'规划中',cancelled:'取消'}
-const tabs=['想法','讨论','任务','计划','历史','成员']
+const phases:Record<string,string>=words({answer:'独立作答',review:'交叉审查',verify:'分歧复核',summary:'综合报告',done:'已完成',cancelled:'已取消'})
+const accessNote:Record<string,string>=words({read:'成员不会直接修改项目',workspace:'成员可直接修改项目文件',full:'成员可读写项目外的文件'})
+const states:Record<string,string>=words({open:'待领取',working:'进行中',review:'待复核',done:'完成',blocked:'受阻',running:'执行中',draft:'待批准',planning:'规划中',cancelled:'取消'})
+const tabs=words({0:'想法',1:'讨论',2:'任务',3:'计划',4:'历史',5:'成员'} as Record<string,string>)
 // Pages keep their numbers. The rail lists what the user decides on first.
 const railOrder=[0,3,1,2,4,5]
-const planBadge:Record<string,string>={draft:'待批准',blocked:'需处理',running:'执行中',planning:'起草中'}
+const planBadge:Record<string,string>=words({draft:'待批准',blocked:'需处理',running:'执行中',planning:'起草中'})
 // A delivery waits for the user until its branch is merged or deleted.
-const badge=(x?:Room['plan'])=>x?.status==='done'?x.branch?.state==='open'?'待合入':'':planBadge[x?.status??'']
-const taskOps:Record<string,string>={claim:'领取',release:'退回',submit:'提交',approve:'通过',reject:'需修改',reclaim:'收回',close:'关闭'}
-const access:Record<string,string>={read:'只读。切换为工作区读写后，原生 CLI 可直接修改项目并运行沙箱命令。',workspace:'原生 CLI 可直接修改项目。agy 自动运行沙箱内命令。文本接口仍需应用编辑。',full:'原生 CLI 可直接读写项目外文件。文本接口仍需应用编辑。'}
-const planStates:Record<string,string>={consulting:'咨询中',waiting:'上游受阻',draft:'待批准',planning:'拆分中',running:'执行中',blocked:'受阻',cancelled:'已停止',done:'已交付',pending:'待依赖',claimed:'已领取',working:'实现中',testing:'测试中',review:'审查中',approved:'已通过',integrated:'已集成',replaced:'已拆分'}
-const quotaWindows:Record<string,string>={'five-hour':'五小时额度',weekly:'每周额度'}
+const badge=(x?:Room['plan'])=>x?.status==='done'?x.branch?.state==='open'?tr('待合入'):'':planBadge[x?.status??'']
+const taskOps:Record<string,string>=words({claim:'领取',release:'退回',submit:'提交',approve:'通过',reject:'需修改',reclaim:'收回',close:'关闭'})
+const access:Record<string,string>=words({read:'只读。切换为工作区读写后，原生 CLI 可直接修改项目并运行沙箱命令。',workspace:'原生 CLI 可直接修改项目。agy 自动运行沙箱内命令。文本接口仍需应用编辑。',full:'原生 CLI 可直接读写项目外文件。文本接口仍需应用编辑。'})
+const planStates:Record<string,string>=words({consulting:'咨询中',waiting:'上游受阻',draft:'待批准',planning:'拆分中',running:'执行中',blocked:'受阻',cancelled:'已停止',done:'已交付',pending:'待依赖',claimed:'已领取',working:'实现中',testing:'测试中',review:'审查中',approved:'已通过',integrated:'已集成',replaced:'已拆分'})
+const quotaWindows:Record<string,string>=words({'five-hour':'五小时额度',weekly:'每周额度'})
 function quotaTime(until:string){
  const d=new Date(until)
  if(Number.isNaN(d.getTime()))return until
  const now=new Date(),hm=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')
- return d.getFullYear()===now.getFullYear()&&d.getMonth()===now.getMonth()&&d.getDate()===now.getDate()?hm:(d.getMonth()+1)+'月'+d.getDate()+'日 '+hm
+ return d.getFullYear()===now.getFullYear()&&d.getMonth()===now.getMonth()&&d.getDate()===now.getDate()?hm:dayText(d)+' '+hm
 }
 const runners=['','node','python','npm']
 const approval='批准后，成员会把所列源码、改动和测试日志发送给对应模型，并以你的本机权限运行测试，新代码可访问本机和网络。改动只写入隔离副本，完成后提交到新的本地分支，不会自动推送或合并。'
 const approvalMore='批准不改变房间权限，也不改动当前工作目录中的文件。成员可在批准范围内拆分任务、调整依赖并相互咨询，共享模块信息和消息，可能增加调用量。仅在可信环境执行。'
 const fullAccess='本房间所有成员都能读取并向模型发送项目外文件。原生 CLI 可直接写入项目外文件，Codex 将解除命令沙箱，可能访问网络。仅在可信环境开启。后台重启恢复只读。'
 const short=(v:string,n=90)=>v.length>n?v.slice(0,n)+'…':v
-const time=(v=0)=>(v<60?'':Math.floor(v/60)+'分 ')+v%60+'秒'
+const time=(v=0)=>(v<60?'':tr('{0}分 ',Math.floor(v/60)))+v%60+tr('秒')
 const drafts=new Map<string,string>()
 let room='',tab=0,board:Room|null=null,roomGen=0,navGen=0,report='',signature='',historyRound=''
 let pending:{gen:number,id:string|null}|null=null
@@ -99,7 +107,7 @@ function ticket(key:keyof typeof serial){
 }
 function switching(){
  if(!pending)return false
- note('正在切换，未发送')
+ note(tr('正在切换，未发送'))
  return true
 }
 let optionsOpen=false,talkEnd=true
@@ -114,7 +122,7 @@ function el(parent:HTMLElement,tag:string,text='',cls=''){
  const e=document.createElement(tag);e.className=cls;e.textContent=text;parent.append(e);return e
 }
 const box=(p:HTMLElement,cls='')=>el(p,'div','',cls)
-const errorText=(e:unknown)=>e instanceof Error?e.message:String(e)
+const errorText=(e:unknown)=>say(e instanceof Error?e.message:String(e))
 function note(t=''){$('#notice').textContent=t}
 function guard(fn:()=>unknown){return async()=>{
  const gen=roomGen
@@ -138,9 +146,9 @@ let templates:SavedWorkflow[]=[],missing:string[]=[]
 const currentFlow=()=>templates.find(x=>x.id===flow.value)
 function showFlows(items:SavedWorkflow[],id=''){
  templates=items
- flow.replaceChildren(new Option('自由研究',''))
- for(const item of items)flow.add(new Option((item.builtin?'':'我的 · ')+item.name,item.id))
- flow.add(new Option('＋ 新建工作流','new'))
+ flow.replaceChildren(new Option(tr('自由研究'),''))
+ for(const item of items)flow.add(new Option((item.builtin?say(item.name):tr('我的 · {0}',item.name)),item.id))
+ flow.add(new Option(tr('＋ 新建工作流'),'new'))
  flow.value=id
 }
 function workflowValue():Workflow{
@@ -169,12 +177,12 @@ function selectFlow(){
 }
 function renderFlow(n:number){
  const min=Number(field('min').value)
- const stages=mode.value==='quick'?'作答 → 汇总':mode.value==='full'?'作答 → 审查 → 强制复核 → 汇总':'作答 → 审查 → 按分歧复核 → 汇总'
- $('#wf-path').textContent=stages+' · '+(min?'已添加 '+materials.length+' 份，至少需 '+min+' 份':'材料可选')
+ const stages=mode.value==='quick'?tr('作答 → 汇总'):mode.value==='full'?tr('作答 → 审查 → 强制复核 → 汇总'):tr('作答 → 审查 → 按分歧复核 → 汇总')
+ $('#wf-path').textContent=stages+' · '+(min?tr('已添加 {0} 份，至少需 {1} 份',materials.length,min):tr('材料可选'))
  $('#wf-description').hidden=!flow.value
- $('#wf-description').textContent=missing.length?'缺少席位 '+missing.join('、')+'，请重新选席或更换模板。':field('requirement').value
+ $('#wf-description').textContent=missing.length?tr('缺少席位 {0}，请重新选席或更换模板。',missing.join(tr('、'))):say(field('requirement').value)
  $('#wf-description').className=missing.length?'warn':'muted'
- $('#wf-save').textContent=currentFlow()&&!currentFlow()?.builtin&&field('name').value.trim()===currentFlow()?.name?'更新模板':'另存模板'
+ $('#wf-save').textContent=currentFlow()&&!currentFlow()?.builtin&&field('name').value.trim()===currentFlow()?.name?tr('更新模板'):tr('另存模板')
  $('#wf-save').toggleAttribute('disabled',n<2||missing.length>0)
 }
 flow.onchange=selectFlow
@@ -184,7 +192,7 @@ async function changeFlow(action:'save'|'delete'){
  const item=currentFlow(),value=workflowValue(),selection=flow.value,target=room
  if(action==='save'&&item?.builtin&&value.name===item.name){
    field('name').focus();field('name').select()
-   throw Error('请填写新名称，内置模板会保留')
+   throw Error(tr('请填写新名称，内置模板会保留'))
  }
  const id=item&&!item.builtin&&(action==='delete'||item.name===value.name)?item.id:undefined
  const current=ticket('flows')
@@ -194,11 +202,11 @@ async function changeFlow(action:'save'|'delete'){
    flowError=''
    showFlows(items,action==='save'?items[0].id:'')
  }catch(e){if(current())note(errorText(e));return}
- selectFlow();note(action==='save'?'模板已保存到当前房间':'模板已删除')
+ selectFlow();note(action==='save'?tr('模板已保存到当前房间'):tr('模板已删除'))
 }
 $('#wf-save').onclick=guard(()=>changeFlow('save'))
-$('#wf-delete').onclick=()=>confirmAction('删除模板「'+currentFlow()?.name+'」？已生成的报告会保留。',()=>changeFlow('delete'))
-const intents={ask:'追问',experiment:'补充实验',review:'二次审查',revise:'修订'}
+$('#wf-delete').onclick=()=>confirmAction(tr('删除模板「{0}」？已生成的报告会保留。',currentFlow()?.name),()=>changeFlow('delete'))
+const intents=words({ask:'追问',experiment:'补充实验',review:'二次审查',revise:'修订'})
 let continuation:Source|undefined
 function originText(source:Source){
  return intents[source.kind]+' · '+source.round.slice(0,8)+' / '+phases[source.phase]
@@ -209,7 +217,7 @@ function focusReport(id:string,phase=''){
 }
 function startFrom(source:Source){
  if(board?.study&&!['done','cancelled'].includes(board.study.phase)||['running','planning'].includes(board?.plan?.status??'')){
-   note('请先等待当前研究或计划结束');return
+   note(tr('请先等待当前研究或计划结束'));return
  }
  continuation=source
  if(tab!==0)navigate(0)
@@ -223,9 +231,9 @@ function sourceBar(){
  bar.hidden=!ref
  if(!ref)return
  el(bar,'strong',originText(ref))
- el(bar,'small','仅继承原题和此阶段公开稿，按预算节选')
- btn(bar,'查看来源',()=>focusReport(ref.round,ref.phase),'line')
- btn(bar,'移除来源',()=>{continuation=undefined;$('.confirm').hidden=true;rerender()},'line')
+ el(bar,'small',tr('仅继承原题和此阶段公开稿，按预算节选'))
+ btn(bar,tr('查看来源'),()=>focusReport(ref.round,ref.phase),'line')
+ btn(bar,tr('移除来源'),()=>{continuation=undefined;$('.confirm').hidden=true;rerender()},'line')
 }
 function resetSetup(){
  continuation=undefined
@@ -244,11 +252,11 @@ function renderFiles(){fit()
  for(const f of materials){
    const row=box(list,'row')
    const item=el(row,'details','','grow')
-   el(item,'summary',f.name+' · '+f.text.length+' 字符'+(f.clipped?' · 已节选':''),'cut').title='查看将参与研究的文字'
+   el(item,'summary',tr('{0} · {1} 字符{2}',f.name,f.text.length,(f.clipped?tr(' · 已节选'):'')),'cut').title=tr('查看将参与研究的文字')
    el(item,'pre',f.text)
-   btn(row,'移除',()=>{materials=materials.filter(v=>v!==f);$('.confirm').hidden=true;renderFiles();rerender()},'line')
+   btn(row,tr('移除'),()=>{materials=materials.filter(v=>v!==f);$('.confirm').hidden=true;renderFiles();rerender()},'line')
  }
- $('#drop').textContent=reading?'正在提取文字…':materials.length?'＋ 材料 · '+materials.length+'/6':'＋ 材料'
+ $('#drop').textContent=reading?tr('正在提取文字…'):materials.length?tr('＋ 材料 · {0}/6',materials.length):tr('＋ 材料')
 }
 async function addFiles(files:File[]){
  if(switching()||reading||tab!==0||$('#compose').hidden||!files.length)return
@@ -258,10 +266,10 @@ async function addFiles(files:File[]){
  try{
    for(const file of files){
      if(token!==roomGen)return
-     if(materials.length>=6){errors.push('最多添加 6 份材料');break}
+     if(materials.length>=6){errors.push(tr('最多添加 6 份材料'));break}
      try{
-       if(!file.size||file.size>6*1024*1024)throw Error('请选择非空且不超过 6 MiB 的文件')
-       if(materials.some(m=>m.name===file.name))throw Error('文件重名')
+       if(!file.size||file.size>6*1024*1024)throw Error(tr('请选择非空且不超过 6 MiB 的文件'))
+       if(materials.some(m=>m.name===file.name))throw Error(tr('文件重名'))
        const id=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
        const step=48*1024
        for(let offset=0;offset<file.size;offset+=step){
@@ -272,7 +280,7 @@ async function addFiles(files:File[]){
          if(token!==roomGen)return
          if(result.file){
            const next=[...materials,result.file]
-           if(new TextEncoder().encode(JSON.stringify(next)).length>192*1024)throw Error('材料合计超过 192 KiB')
+           if(new TextEncoder().encode(JSON.stringify(next)).length>192*1024)throw Error(tr('材料合计超过 192 KiB'))
            materials=next
          }
        }
@@ -293,7 +301,7 @@ function confirmAction(message:string,fn:()=>unknown){
  if(switching())return
  const c=$('.confirm');c.hidden=false;c.replaceChildren();el(c,'div',message,'copy')
  const close=()=>{c.hidden=true}
- btn(c,'取消',close);btn(c,'确认',()=>{close();return fn()},'primary')
+ btn(c,tr('取消'),close);btn(c,tr('确认'),()=>{close();return fn()},'primary')
 }
 function navigate(n:number){
  drafts.set(room+':'+tab,area.value);tab=n;talkEnd=true;area.value=drafts.get(room+':'+tab)??''
@@ -306,7 +314,7 @@ function localTime(at:string){
  const d=new Date(at.replace(' ','T')+'Z'),two=(n:number)=>String(n).padStart(2,'0')
  if(Number.isNaN(d.getTime()))return at
  const now=new Date(),clock=two(d.getHours())+':'+two(d.getMinutes()),sameYear=d.getFullYear()===now.getFullYear()
- return d.toDateString()===now.toDateString()?clock:(sameYear?'':d.getFullYear()+'年')+(d.getMonth()+1)+'月'+d.getDate()+'日 '+clock
+ return d.toDateString()===now.toDateString()?clock:(sameYear?dayText(d):prefs.locale==='zh'?d.getFullYear()+'年'+dayText(d):dayText(d)+' '+d.getFullYear())+' '+clock
 }
 function heading(){
  const id=pending?.id??room
@@ -321,7 +329,7 @@ function heading(){
  const chosen=picker.selectedOptions[0]
  if(!pending&&chosen?.text===id&&board?.project?.name)chosen.text=board.project.name
  const label=picker.selectedOptions[0]?.text||id
- const title=pending?'切换中→'+(pending.id?label:'…'):tabs[tab]+' · '+(board?.project?.name||label)
+ const title=pending?tr('切换中→{0}',(pending.id?label:'…')):tabs[tab]+' · '+(board?.project?.name||label)
  $('h1').textContent=title;$('h1').title=title
  picker.title=pending?title:board?.project?.path??id
 }
@@ -340,18 +348,18 @@ async function request(id:string|null,project?:ProjectRequest,init=false){
      if(gen!==navGen)return
    }
    if(project){
-     if(['open','folder','create'].includes(project.mode)&&!project.path)throw Error('请填写项目目录')
-     if(project.mode==='room'&&!project.room)throw Error('请填写房间名')
+     if(['open','folder','create'].includes(project.mode)&&!project.path)throw Error(tr('请填写项目目录'))
+     if(project.mode==='room'&&!project.room)throw Error(tr('请填写房间名'))
      const x=await bridge.request('project',project)
      if(gen!==navGen)return
-     if(!x.room)throw Error('未找到房间')
+     if(!x.room)throw Error(tr('未找到房间'))
      id=x.room;pending={gen,id};heading()
    }
    const data=await bridge.request('studio-list',{})
    if(gen!==navGen)return
    picker.replaceChildren()
-   for(const x of data.rooms)picker.add(new Option(x.project?.name??(x.room==='main'?'无项目讨论':x.room),x.room))
-   picker.add(new Option('＋ 打开项目目录…','+'))
+   for(const x of data.rooms)picker.add(new Option(x.project?.name??(x.room==='main'?tr('无项目讨论'):x.room),x.room))
+   picker.add(new Option(tr('＋ 打开项目目录…'),'+'))
    if(project)$<HTMLInputElement>('#path').value=''
    commit(id||data.current||data.rooms[0]?.room||'main',project?.mode==='open'||project?.mode==='create')
  }catch(e){
@@ -373,7 +381,7 @@ function commit(id:string,carry=false){
  $('.confirm').hidden=true;$('#switch').hidden=true;$('#access').hidden=true;$('#edit-alert').hidden=true
  $('#start').hidden=true;$('#state').replaceChildren();$('nav').replaceChildren()
  content.replaceChildren();$('#roster').replaceChildren();$('footer').hidden=true
- note('正在读取圆桌…');showFlows([]);heading()
+ note(tr('正在读取圆桌…'));showFlows([]);heading()
  void bridge.request('studio-focus',{room:id}).catch(()=>{})
  flowError=boardError=''
  void loadFlows(id);void readBoard(id)
@@ -408,7 +416,7 @@ async function readBoard(id:string){
    const next=await bridge.request('room',{room:id,op:'read'})
    if(!current())return
    const message=$('#notice').textContent
-   if(message==='正在读取圆桌…'||message===boardError)note()
+   if(message===tr('正在读取圆桌…')||message===boardError)note()
    boardError='';acceptBoard(next)
  }catch(e){if(current()){boardError=errorText(e);note(boardError)}}
 }
@@ -422,7 +430,7 @@ function refresh(manual=false){
 }
 async function command(action:string,op='read',body='',extra:Record<string,unknown>={},member=''){
  if(switching()||!room)return false
- if(writer?.gen===roomGen){note('正在提交，请稍后再试');return false}
+ if(writer?.gen===roomGen){note(tr('正在提交，请稍后再试'));return false}
  const lock={gen:roomGen},id=room,sentTab=tab
  writer=lock
  // Invalidate even a read that resolves before the write response.
@@ -452,12 +460,12 @@ function post(op:string){
  if(switching())return
  const body=area.value.trim()
  const workflow=op==='research'&&flow.value?workflowValue():null
- if(op==='research'&&continuation?.kind==='ask'&&!body){note('请填写追问内容');area.focus();return}
- if(!body&&!workflow&&!continuation){note('请先输入内容');return}
+ if(op==='research'&&continuation?.kind==='ask'&&!body){note(tr('请填写追问内容'));area.focus();return}
+ if(!body&&!workflow&&!continuation){note(tr('请先输入内容'));return}
  if(workflow){
-   if(missing.length){optionsOpen=true;rerender();throw Error('请先重新选择成员')}
-   if(!workflow.name||!workflow.brief||!workflow.requirement||!workflow.output){optionsOpen=true;editor.open=true;rerender();throw Error('请补全工作流设置')}
-   if(materials.length<workflow.minFiles)throw Error('至少需要 '+workflow.minFiles+' 份材料')
+   if(missing.length){optionsOpen=true;rerender();throw Error(tr('请先重新选择成员'))}
+   if(!workflow.name||!workflow.brief||!workflow.requirement||!workflow.output){optionsOpen=true;editor.open=true;rerender();throw Error(tr('请补全工作流设置'))}
+   if(materials.length<workflow.minFiles)throw Error(tr('至少需要 {0} 份材料',workflow.minFiles))
  }
  area.value=body
  if(op!=='research')return command('',op,body)
@@ -466,14 +474,14 @@ function post(op:string){
  const paused=selected.filter(p=>p.paused).map(p=>p.who)
  const options={...(continuation?{continuation}:{}),...(workflow?{workflow}:{}),...(manual?{all:paused.length>0,participants}:{}),budget:Number(budget.value),recover:auto.checked,...(materials.length?{materials}:{})}
  const start=()=>{
-   if(manual&&selected.some(p=>!board?.peers?.some(x=>x.who===p.who&&x.paused===p.paused&&x.model===p.model)))throw Error('成员配置已变化，请重新确认')
+   if(manual&&selected.some(p=>!board?.peers?.some(x=>x.who===p.who&&x.paused===p.paused&&x.model===p.model)))throw Error(tr('成员配置已变化，请重新确认'))
    return command('research','read',body,options)
  }
- const message=[],receivers=manual?participants.join('、'):'自动选出的 2–3 位成员（从 '+participants.join('、')+' 中选择）'
- if(continuation)message.push(originText(continuation)+'。将上轮题目和此阶段的公开稿发送给 '+receivers+'，可能按预算节选。')
- if(materials.length)message.push('向 '+receivers+' 发送 '+materials.length+' 份材料的提取文字，可能按预算节选。报告在房间内公开。')
- if(paused.length)message.push('恢复 '+paused.join('、')+'，研究后仍保持启用。')
- if(message.length)confirmAction(message.join(' ')+' 确认发起研究？',start)
+ const message=[],receivers=manual?participants.join(tr('、')):tr('自动选出的 2–3 位成员（从 {0} 中选择）',participants.join(tr('、')))
+ if(continuation)message.push(tr('{0}。将上轮题目和此阶段的公开稿发送给 {1}，可能按预算节选。',originText(continuation),receivers))
+ if(materials.length)message.push(tr('向 {0} 发送 {1} 份材料的提取文字，可能按预算节选。报告在房间内公开。',receivers,materials.length))
+ if(paused.length)message.push(tr('恢复 {0}，研究后仍保持启用。',paused.join(tr('、'))))
+ if(message.length)confirmAction(tr('{0} 确认发起研究？',message.join(' ')),start)
  else return start()
 }
 function rerender(){signature='';paint()}
@@ -487,14 +495,14 @@ permissionSelect.onchange=guard(()=>{
  // Show the room's real mode until the change is confirmed and the daemon reports it.
  permissionSelect.value=current
  if(value===current)return
- const cleared=edits?'切换权限将清空 '+edits+' 项待审批编辑。':''
- if(value==='full')return confirmAction(fullAccess+cleared+'确认开启完全访问？',()=>setPermission('full'))
- if(cleared)return confirmAction(cleared+'确认切换为'+({read:'只读',workspace:'工作区读写'}[value]??value)+'？',()=>setPermission(value))
+ const cleared=edits?tr('切换权限将清空 {0} 项待审批编辑。',edits):''
+ if(value==='full')return confirmAction(tr(fullAccess)+cleared+tr('确认开启完全访问？'),()=>setPermission('full'))
+ if(cleared)return confirmAction(tr('{0}确认切换为{1}？',cleared,({read:tr('只读'),workspace:tr('工作区读写')}[value]??value)),()=>setPermission(value))
  return setPermission(value)
 })
 // Long messages arrive in pages; fetch them all into the element on request.
 function fullText(parent:HTMLElement,body:HTMLElement,key:string,show=(text:string)=>{body.textContent=text}){
- btn(parent,'展开全文',async()=>{
+ btn(parent,tr('展开全文'),async()=>{
    const id=room,current=ticket('message')
    let text='',pages=1
    for(let page=0;page<pages;page++){
@@ -509,21 +517,21 @@ function editsView(d:Room,blocked:boolean){
  const edits=d.edits??[]
  if(!edits.length)return
  const section=el(content,'section','','box edit')
- el(section,'h3','待审批编辑 · '+edits.length)
- el(section,'small','文本接口成员提出的修改。应用后才写入项目，文件已变化时需放弃并重新生成。')
+ el(section,'h3',tr('待审批编辑 · {0}',edits.length))
+ el(section,'small',tr('文本接口成员提出的修改。应用后才写入项目，文件已变化时需放弃并重新生成。'))
  for(const e of edits){
    const row=box(section,'divider')
    el(row,'strong',e.who+'  ·  '+e.path,'copy')
    if(e.before){
      const before=el(row,'details') as HTMLDetailsElement
-     el(before,'summary','原文 · '+e.before.length+' 字符');el(before,'pre',e.before)
-   }else el(row,'div','新建文件','muted')
+     el(before,'summary',tr('原文 · {0} 字符',e.before.length));el(before,'pre',e.before)
+   }else el(row,'div',tr('新建文件'),'muted')
    const after=el(row,'details') as HTMLDetailsElement
    after.open=e.after.length<=600
-   el(after,'summary','替换为 · '+e.after.length+' 字符');el(after,'pre',e.after)
+   el(after,'summary',tr('替换为 · {0} 字符',e.after.length));el(after,'pre',e.after)
    const actions=box(row,'row wrap')
-   btn(actions,'应用编辑',()=>command('apply-edit','read','',{editId:e.id}),'primary').disabled=blocked||!d.online
-   btn(actions,'放弃编辑',()=>command('reject-edit','read','',{editId:e.id}),'line').disabled=blocked||!d.online
+   btn(actions,tr('应用编辑'),()=>command('apply-edit','read','',{editId:e.id}),'primary').disabled=blocked||!d.online
+   btn(actions,tr('放弃编辑'),()=>command('reject-edit','read','',{editId:e.id}),'line').disabled=blocked||!d.online
  }
 }
 function advanced(parent:HTMLElement,repo:string){
@@ -531,12 +539,12 @@ function advanced(parent:HTMLElement,repo:string){
  const details=el(parent,'details','','advanced') as HTMLDetailsElement
  details.open=previous?.open??false
  previous?.remove()
- el(details,'summary','高级')
- el(details,'div',repo||'未选择项目','muted copy')
- btn(details,'选择仓库',()=>{picker.value='+';picker.dispatchEvent(new Event('change'))},'line')
+ el(details,'summary',tr('高级'))
+ el(details,'div',repo||tr('未选择项目'),'muted copy')
+ btn(details,tr('选择仓库'),()=>{picker.value='+';picker.dispatchEvent(new Event('change'))},'line')
  const runner=box(details,'row wrap')
- el(runner,'small','测试方式')
- for(const k of runners)btn(runner,k||'自动推断',()=>{
+ el(runner,'small',tr('测试方式'))
+ for(const k of runners)btn(runner,k||tr('自动推断'),()=>{
    planForm.test=k;rerender()
  },planForm.test===k?'sel':'line')
 }
@@ -546,7 +554,7 @@ async function generateGoal(d:Room,goal:string){
    if(tab!==0)navigate(0)
    area.value=waitingGoal=goal
    area.focus();fit()
-   note('请先选择一个干净的 Git 仓库，再点击开始。')
+   note(tr('请先选择一个干净的 Git 仓库，再点击开始。'))
    return
  }
  const gen=roomGen
@@ -558,7 +566,7 @@ async function generateGoal(d:Room,goal:string){
 }
 // The user brings a goal, not a team. An empty room gets the models this machine is signed in to.
 function formTeam(){
- note('正在检测本机可用的模型…')
+ note(tr('正在检测本机可用的模型…'))
  return command('team-auto')
 }
 async function startGoal(){
@@ -566,7 +574,7 @@ async function startGoal(){
  // A continuation, attachments or an explicit research setup already specify intent.
  if(continuation||flow.value||materials.length||excluded.size||all.checked)return post('research')
  const goal=area.value.trim()
- if(!goal){note('先说说你的想法');area.focus();return}
+ if(!goal){note(tr('先说说你的想法'));area.focus();return}
  if(!board.peers?.length){
    if(!await formTeam()||switching()||!board?.peers?.length||area.value.trim()!==goal)return
    return startGoal()
@@ -574,7 +582,7 @@ async function startGoal(){
  const lock={gen:roomGen},d=board
  writer=lock
  serial.board++
- note('正在理解你的想法…')
+ note(tr('正在理解你的想法…'))
  let route:'research'|'plan'
  try{
    route=(await bridge.request('goal-route',{room,goal})).route
@@ -603,79 +611,80 @@ async function savePlan(d:Room,action:'plan-generate'|'plan-draft',goal?:string,
 }
 // Only a starting point that weakens the check is worth the user's attention.
 function checkStart(c:{expect:string,before?:string}){
- return c.before==='timeout'?' · 改动前运行超时，未能确认起点'
-   :c.expect==='new'&&c.before==='pass'?' · 改动前已经通过，不能证明改动有效'
-   :c.expect==='keep'&&c.before==='fail'?' · 改动前就不通过，已跳过，请人工核对':''
+ return c.before==='timeout'?tr(' · 改动前运行超时，未能确认起点')
+   :c.expect==='new'&&c.before==='pass'?tr(' · 改动前已经通过，不能证明改动有效')
+   :c.expect==='keep'&&c.before==='fail'?tr(' · 改动前就不通过，已跳过，请人工核对'):''
 }
 // The result comes first: where the work is, how to take it, and what members flagged for later.
 function deliveryView(x:NonNullable<Room['plan']>,goal:string){
  const card=el(content,'section','','box'),branch=x.branch
+ // Compared with the service's own text, which is always Chinese.
  const suffix=branch?'已提交到分支 '+branch.name+'（未合并）':''
  const text=suffix&&x.summary?.endsWith(suffix)?x.summary.slice(0,-suffix.length).trimEnd():x.summary
  // The goal is already the heading above.
  const summary=text?.startsWith(goal)?text.slice(goal.length).trim():text
- el(card,'h3','交付结果')
+ el(card,'h3',tr('交付结果'))
  if(summary)el(card,'div',summary,'copy')
  if(branch){
    const {state,files,target}=branch,merge='git merge '+branch.name
-   el(card,'p',state==='merged'?'已合入当前代码 · 分支 '+branch.name:state==='deleted'?'分支 '+branch.name+' 已删除，改动没有合入':'已提交到分支 '+branch.name+' · '+branch.commit.slice(0,10)+'（未合并）',state==='deleted'?'warn copy':'good copy')
+   el(card,'p',state==='merged'?tr('已合入当前代码 · 分支 {0}',branch.name):state==='deleted'?tr('分支 {0} 已删除，改动没有合入',branch.name):tr('已提交到分支 {0} · {1}（未合并）',branch.name,branch.commit.slice(0,10)),state==='deleted'?'warn copy':'good copy')
    if(state!=='merged'&&state!=='deleted'){
      // A click covers the usual case. The command is for when the two branches have moved apart.
      if(target&&board?.online){
-       el(card,'p','合入前，新计划仍从当前代码开始。','muted copy')
-       btn(card,'合入当前分支',()=>confirmAction('将 '+branch.name+' 快进合入 '+target.replace('refs/heads/','')+'？只改本地，不推送。',()=>command('plan-merge','read','',{version:x.version,commit:branch.commit,target})),'primary')
+       el(card,'p',tr('合入前，新计划仍从当前代码开始。'),'muted copy')
+       btn(card,tr('合入当前分支'),()=>confirmAction(tr('将 {0} 快进合入 {1}？只改本地，不推送。',branch.name,target.replace('refs/heads/','')),()=>command('plan-merge','read','',{version:x.version,commit:branch.commit,target})),'primary')
      }else{
-       el(card,'p','工作区有未提交改动或当前分支有新提交时，需要在项目目录运行下面的命令合入。合入前，新计划仍从当前代码开始。','muted copy')
+       el(card,'p',tr('工作区有未提交改动或当前分支有新提交时，需要在项目目录运行下面的命令合入。合入前，新计划仍从当前代码开始。'),'muted copy')
        const row=box(card,'row command'),code=el(row,'code',merge,'grow')
-       btn(row,'复制命令',async()=>{
-         try{await navigator.clipboard.writeText(merge);note('已复制 '+merge)}
-         catch{getSelection()?.selectAllChildren(code);note('未能写入剪贴板，命令已选中，请手动复制')}
+       btn(row,tr('复制命令'),async()=>{
+         try{await navigator.clipboard.writeText(merge);note(tr('已复制 {0}',merge))}
+         catch{getSelection()?.selectAllChildren(code);note(tr('未能写入剪贴板，命令已选中，请手动复制'))}
        },'line')
      }
    }
    if(files?.length){
      const sum=(key:'added'|'removed')=>files.reduce((n,f)=>n+f[key],0)
      const list=el(card,'details');list.dataset.key='delivery-files'
-     el(list,'summary','改动 '+files.length+' 个文件 · +'+sum('added')+' −'+sum('removed'),'muted')
-     for(const f of files)el(list,'div',f.path+'　+'+f.added+' −'+f.removed,'copy file')
+     el(list,'summary',tr('改动 {0} 个文件 · +{1} −{2}',files.length,sum('added'),sum('removed')),'muted')
+     for(const f of files)el(list,'div',tr('{0}　+{1} −{2}',f.path,f.added,f.removed),'copy file')
    }
  }
- if(x.branchError)el(card,'p','分支交付失败 · '+x.branchError,'warn copy')
+ if(x.branchError)el(card,'p',tr('分支交付失败 · {0}',x.branchError),'warn copy')
  for(const n of x.gateNotes??[])if(!x.summary?.includes(n))el(card,'div',n,'copy')
  const notes=(x.messages??[]).filter(m=>m.kind==='消息'&&m.to==='全员')
  if(notes.length){
    // Mostly agreements between members. The latest shows in the title, 执行细节 keeps the full text.
    const more=el(card,'details');more.dataset.key='delivery-notes'
-   el(more,'summary','成员留言 '+notes.length+' 条 · '+short(notes.at(-1)!.body.replace(/\s+/g,' '),40),'muted')
-   for(const m of notes.slice(-5))el(more,'div',m.task+' · '+m.from+'　'+short(m.body,140),'copy')
+   el(more,'summary',tr('成员留言 {0} 条 · {1}',notes.length,short(notes.at(-1)!.body.replace(/\s+/g,' '),40)),'muted')
+   for(const m of notes.slice(-5))el(more,'div',tr('{0} · {1}　{2}',m.task,m.from,short(m.body,140)),'copy')
  }
 }
 function planView(d:Room,study:boolean){
  const x=d.plan,s=x?.spec,busy=x?.status==='running'||x?.status==='planning'
  const head=box(content,'row spread wrap')
  head.style.marginBottom='10px'
- el(head,'h2',x?'计划 v'+x.version+'  ·  '+(planStates[x.status]||x.status):'执行计划')
+ el(head,'h2',x?tr('计划 v{0}  ·  {1}',x.version,(planStates[x.status]||x.status)):tr('执行计划'))
  if(!d.project&&!x){
-   el(content,'p','讨论、研究和任务不需要目录。要执行代码计划，请先在左侧打开 Git 项目。','muted')
+   el(content,'p',tr('讨论、研究和任务不需要目录。要执行代码计划，请先在左侧打开 Git 项目。'),'muted')
    return
  }
- if(study&&!busy){el(content,'p','独立研究结束后可生成或修订计划。','muted');return}
- if(x?.error)el(content,'p',x.error,'warn copy')
- if(x?.notice&&['planning','draft'].includes(x.status))el(content,'p',x.notice,'warn copy')
- if(x?.status==='running'&&x.quota)el(content,'p',(x.quota.source==='reserve'?'额度接近上限，暂不开新任务 · 最迟约 ':'额度耗尽 · 约 ')+quotaTime(x.quota.until)+' 自动继续（'+(quotaWindows[x.quota.window]||'额度')+'）','warn copy')
- if(x?.status==='blocked'&&x.raw)el(content,'p','草案没有通过校验。写下希望怎么调整，圆桌会重新起草。','muted copy')
+ if(study&&!busy){el(content,'p',tr('独立研究结束后可生成或修订计划。'),'muted');return}
+ if(x?.error)el(content,'p',say(x.error),'warn copy')
+ if(x?.notice&&['planning','draft'].includes(x.status))el(content,'p',say(x.notice),'warn copy')
+ if(x?.status==='running'&&x.quota)el(content,'p',tr(x.quota.source==='reserve'?'额度接近上限，暂不开新任务 · 最迟约 {0} 自动继续（{1}）':'额度耗尽 · 约 {0} 自动继续（{1}）',quotaTime(x.quota.until),quotaWindows[x.quota.window]||tr('额度')),'warn copy')
+ if(x?.status==='blocked'&&x.raw)el(content,'p',tr('草案没有通过校验。写下希望怎么调整，圆桌会重新起草。'),'muted copy')
  const buttons=box(head,'row')
  // A finished plan is followed by a new goal, not by changes to what was already carried out.
  const change=()=>{planForm.editing=true;rerender();$('#plan-change').focus()}
- if(!busy&&s&&!planForm.editing&&x!.status!=='draft'&&x!.status!=='done')btn(buttons,'提出修改',change,'line')
- if(!busy&&x?.status!=='done'&&(s||planForm.goal))btn(buttons,'改为研究',async()=>{
+ if(!busy&&s&&!planForm.editing&&x!.status!=='draft'&&x!.status!=='done')btn(buttons,tr('提出修改'),change,'line')
+ if(!busy&&x?.status!=='done'&&(s||planForm.goal))btn(buttons,tr('改为研究'),async()=>{
    const goal=s?.plan.goal||planForm.goal
    const gen=roomGen
    if(await command('research','read',goal)&&gen===roomGen)navigate(0)
  },'line').disabled=!d.online
  if(busy){
-   if(x?.status==='planning')el(content,'p',(x.goal?short(x.goal,160)+'\n':'')+'正在根据你的想法整理目标和计划…','muted copy')
-   btn(buttons,'停止执行',()=>confirmAction('停止当前计划？已发出的请求可能继续运行。',()=>planCommand(d,'plan-stop')),'warn').disabled=!d.online
+   if(x?.status==='planning')el(content,'p',tr('{0}正在根据你的想法整理目标和计划…',(x.goal?short(x.goal,160)+'\n':'')),'muted copy')
+   btn(buttons,tr('停止执行'),()=>confirmAction(tr('停止当前计划？已发出的请求可能继续运行。'),()=>planCommand(d,'plan-stop')),'warn').disabled=!d.online
  }
  const people=(d.peers??[]).filter(p=>!p.paused).length
  if(!busy&&(planForm.editing||!s)){
@@ -690,36 +699,36 @@ function planView(d:Room,study:boolean){
    }
    const form=el(content,'section','','box plan-form')
    const repo=d.project?.path||s?.repo||'',editing=planForm.editing||x?.status==='blocked'
-   if(!editing)el(form,'p','还没有计划。在「想法」页说说哪里不方便，圆桌会提出目标和计划。')
+   if(!editing)el(form,'p',tr('还没有计划。在「想法」页说说哪里不方便，圆桌会提出目标和计划。'))
    // An empty room forms its team from the first goal, so only a team that is too small needs fixing.
-   if(!d.online||people<2&&(editing||!!d.peers?.length))el(form,'p',!d.online?'生成和执行计划需要后台在线，请先在右上角启动后台。':'执行与复核需要至少两位已启用的成员，请先在「成员」页启用。','warn')
+   if(!d.online||people<2&&(editing||!!d.peers?.length))el(form,'p',!d.online?tr('生成和执行计划需要后台在线，请先在右上角启动后台。'):tr('执行与复核需要至少两位已启用的成员，请先在「成员」页启用。'),'warn')
    if(editing){
      // Words are enough to change a draft. Without a draft there is only the goal to try again with.
      const words=!!(s||x?.raw)
      const text=el(form,'textarea','') as HTMLTextAreaElement
      text.id=words?'plan-change':'plan-goal';text.rows=3;text.maxLength=4000
      text.value=words?planForm.change:planForm.goal
-     text.placeholder=words&&s?.question?s.question:words?'想怎么改？例如：先不做第二个任务，锁定时间改成五分钟。没提到的部分保持不变。':'原始想法。留空则使用最近一轮研究的题目，草案会参考已完成研究的综合报告。'
+     text.placeholder=words&&s?.question?s.question:words?tr('想怎么改？例如：先不做第二个任务，锁定时间改成五分钟。没提到的部分保持不变。'):tr('原始想法。留空则使用最近一轮研究的题目，草案会参考已完成研究的综合报告。')
      text.oninput=()=>{if(words)planForm.change=text.value;else planForm.goal=text.value}
      const actions=box(form,'row wrap')
-     btn(actions,'重新起草',()=>{
+     btn(actions,tr('重新起草'),()=>{
        const wish=planForm.change.trim()
-       if(words&&!wish){note('请写下想怎么改');text.focus();return}
+       if(words&&!wish){note(tr('请写下想怎么改'));text.focus();return}
        return words?savePlan(d,'plan-generate','',wish):savePlan(d,'plan-generate')
      },'primary').disabled=!d.online||people<2||!repo
-     if(planForm.editing&&s)btn(actions,'取消',()=>{planForm.editing=false;rerender()},'line')
-   }else btn(form,'写下想法',()=>{navigate(0);area.focus()},'primary').style.margin='10px 0'
+     if(planForm.editing&&s)btn(actions,tr('取消'),()=>{planForm.editing=false;rerender()},'line')
+   }else btn(form,tr('写下想法'),()=>{navigate(0);area.focus()},'primary').style.margin='10px 0'
    advanced(form,repo)
    const paste=el(form,'details') as HTMLDetailsElement
    paste.dataset.key='plan-json'
    paste.open=planForm.jsonEdited
-   el(paste,'summary','直接编辑计划 JSON')
+   el(paste,'summary',tr('直接编辑计划 JSON'))
    if(s&&!planForm.jsonEdited)planForm.json=JSON.stringify(s.plan,null,2)
    const json=el(paste,'textarea','','json') as HTMLTextAreaElement
    json.id='plan-json';json.spellcheck=false;json.value=planForm.json
    json.oninput=()=>{planForm.json=json.value;planForm.jsonEdited=true}
-   btn(paste,'校验并保存为新版本',()=>{
-     if(!planForm.json.trim())throw Error('请先粘贴计划 JSON')
+   btn(paste,tr('校验并保存为新版本'),()=>{
+     if(!planForm.json.trim())throw Error(tr('请先粘贴计划 JSON'))
      return savePlan(d,'plan-draft')
    },'primary').disabled=!d.online||people<2||!repo
  }
@@ -729,9 +738,9 @@ function planView(d:Room,study:boolean){
  const repairLog=()=>{
    if(!repairs?.length||clean)return
    const log=el(content,'section','','box')
-   el(log,'h3','自动修复记录')
+   el(log,'h3',tr('自动修复记录'))
    for(const r of repairs){
-     el(log,'div',[r.round?'第 '+r.round+' 轮':'门禁检查',r.action,r.reason].filter(Boolean).join(' · '),'copy')
+     el(log,'div',[r.round?tr('第 {0} 轮',r.round):tr('门禁检查'),r.action,r.reason].filter(Boolean).join(' · '),'copy')
      for(const e of r.errors)el(log,'div',[e.code,e.task,e.detail].filter(Boolean).join(' '),'muted copy')
    }
  }
@@ -741,10 +750,10 @@ function planView(d:Room,study:boolean){
  if(x?.status==='draft'){
    if(x.goal&&x.goal!==s.plan.goal){
      const idea=el(plan,'details');idea.dataset.key='idea'
-     el(idea,'summary','最初的想法 · '+short(x.goal,60),'muted')
+     el(idea,'summary',tr('最初的想法 · {0}',short(x.goal,60)),'muted')
      el(idea,'p',x.goal,'copy')
    }
-   el(plan,'strong','建议目标')
+   el(plan,'strong',tr('建议目标'))
  }
  el(plan,'h3',s.plan.goal,'copy')
  if(x?.status==='draft'&&s.question)el(plan,'p',s.question,'warn copy')
@@ -752,131 +761,131 @@ function planView(d:Room,study:boolean){
  const limits=s.plan.constraints||''
  if(limits.length>160){
    const all=el(plan,'details');all.dataset.key='constraints'
-   el(all,'summary','约束 · '+short(limits.replace(/\s+/g,' '),100),'muted')
+   el(all,'summary',tr('约束 · {0}',short(limits.replace(/\s+/g,' '),100)),'muted')
    el(all,'div',limits,'muted copy')
- }else if(limits)el(plan,'p','约束 · '+limits,'muted copy')
+ }else if(limits)el(plan,'p',tr('约束 · {0}',limits),'muted copy')
  // What the user decides on comes before how the work is arranged.
  if(x?.status==='done'&&!revising)deliveryView(x,s.plan.goal)
  if(x?.status==='draft'&&!revising){
    const gate=el(content,'section','','box plan-gate')
    if(x.forecast){
-     el(gate,'strong',x.forecast.text,'copy')
-     if(x.forecast.wait)el(gate,'p','额度不足以现在开始，批准后约 '+quotaTime(x.forecast.wait)+' 自动开始','warn copy')
-     if(x.forecast.unknown)el(gate,'p',x.forecast.unknown.join('、')+' 的额度读取不到，按充足估算','muted copy')
+     el(gate,'strong',say(x.forecast.text),'copy')
+     if(x.forecast.wait)el(gate,'p',tr('额度不足以现在开始，批准后约 {0} 自动开始',quotaTime(x.forecast.wait)),'warn copy')
+     if(x.forecast.unknown)el(gate,'p',tr('{0} 的额度读取不到，按充足估算',x.forecast.unknown.join(tr('、'))),'muted copy')
    }
-   el(gate,'p',approval,'copy')
+   el(gate,'p',tr(approval),'copy')
    const more=el(gate,'details') as HTMLDetailsElement
-   el(more,'summary','更多说明','muted');el(more,'p',approvalMore,'copy')
+   el(more,'summary',tr('更多说明'),'muted');el(more,'p',tr(approvalMore),'copy')
    const actions=box(gate,'row wrap')
-   btn(actions,'批准并执行 v'+x.version,()=>planCommand(d,'plan-approve'),'primary').disabled=!d.online
-   btn(actions,s.question?'回答或修改':'提出修改',change,'line').disabled=!d.online
+   btn(actions,tr('批准并执行 v{0}',x.version),()=>planCommand(d,'plan-approve'),'primary').disabled=!d.online
+   btn(actions,s.question?tr('回答或修改'):tr('提出修改'),change,'line').disabled=!d.online
  }
  for(const proposal of x?.proposals??[]){
    const card=el(content,'section','','box')
-   el(card,'strong','待修订 · '+proposal.task+' · '+proposal.from)
+   el(card,'strong',tr('待修订 · {0} · {1}',proposal.task,proposal.from))
    el(card,'div',proposal.reason,'copy')
    if(proposal.issue)el(card,'div',proposal.issue,'muted copy')
-   if(proposal.plan)btn(card,'载入修订草案',()=>revise(s,proposal.plan),'line').disabled=busy
+   if(proposal.plan)btn(card,tr('载入修订草案'),()=>revise(s,proposal.plan),'line').disabled=busy
  }
  if(x?.partial&&(x.status==='blocked'||x.status==='cancelled')){
    const partial=el(content,'section','','box')
    const done=x.partialTasks?.length?x.partialTasks:(x.tasks??[]).filter(t=>t.state==='integrated').map(t=>t.id)
-   el(partial,'h3','部分交付补丁','good')
+   el(partial,'h3',tr('部分交付补丁'),'good')
    if(x.summary)el(partial,'div',x.summary,'copy')
    for(const n of x.gateNotes??[])if(!x.summary?.includes(n))el(partial,'div',n,'copy')
    el(partial,'p',x.partial,'good copy')
-   el(partial,'p',(done.length?'已集成 '+done.join('、')+'。':'')+'可先应用这份补丁，再修订计划；修订后的计划从当时的仓库重新开始。','muted copy')
+   el(partial,'p',tr('{0}可先应用这份补丁，再修订计划；修订后的计划从当时的仓库重新开始。',(done.length?tr('已集成 {0}。',done.join(tr('、'))):'')),'muted copy')
  }
  repairLog()
  const list=el(content,'section'),live=x?.tasks,tasks=live??s.plan.tasks
  const finished=live?.filter(t=>t.state==='integrated').length??0,counted=live?.filter(t=>t.state!=='replaced').length??0
  if(live&&x?.status!=='done'){
-   const since=x?.status==='running'&&x.approvedAt?quotaTime(x.approvedAt)+' 开始':''
-   el(list,'div',['已完成 '+finished+' / '+counted+' 个任务',since,x?.status==='running'?x.forecast?.text:''].filter(Boolean).join(' · '),'muted')
+   const since=x?.status==='running'&&x.approvedAt?tr('{0} 开始',quotaTime(x.approvedAt)):''
+   el(list,'div',[tr('已完成 {0} / {1} 个任务',finished,counted),since,x?.status==='running'?say(x.forecast?.text??''):''].filter(Boolean).join(' · '),'muted')
    el(box(list,'bar'),'i').style.width=(counted?100*finished/counted:0)+'%'
  }
  const waiting=(t:{id:string})=>x?.status==='blocked'&&x.tasks?.find(a=>a.id===t.id)?.decide===true
  let into:HTMLElement=list
  if(x?.status==='done'){
    into=el(list,'details','','box');into.dataset.key='plan-finished'
-   el(into,'summary','已完成的任务 · '+finished)
+   el(into,'summary',tr('已完成的任务 · {0}',finished))
  }
  for(const t of [...tasks.filter(waiting),...tasks.filter(t=>!waiting(t))]){
    const r=live?.find(a=>a.id===t.id),deciding=waiting(t)
    const item=box(into,'plan-task')
-   el(item,'strong',t.id+' · '+t.title+(r?.parent?' · 拆自 '+r.parent:''),'copy')
-   if(r)el(item,'div',[planStates[r.state]||r.state,[r.worker,r.reviewer].filter(Boolean).join(' → '),r.commit?.slice(0,10),x?.status==='running'&&r.quota?'等待额度':''].filter(Boolean).join(' · '),r.state==='blocked'?'warn':'good')
-   if(r?.error&&!(deciding&&r.error===r.question))el(item,'div',r.error,'warn copy')
+   el(item,'strong',t.id+' · '+t.title+(r?.parent?tr(' · 拆自 {0}',r.parent):''),'copy')
+   if(r)el(item,'div',[planStates[r.state]||r.state,[r.worker,r.reviewer].filter(Boolean).join(' → '),r.commit?.slice(0,10),x?.status==='running'&&r.quota?tr('等待额度'):''].filter(Boolean).join(' · '),r.state==='blocked'?'warn':'good')
+   if(r?.error&&!(deciding&&r.error===r.question))el(item,'div',say(r.error),'warn copy')
    if(deciding){
      const card=box(item,'box callout warn')
-     el(card,'p',r?.question||'需要你决定是否重试该任务。','copy')
+     el(card,'p',r?.question||tr('需要你决定是否重试该任务。'),'copy')
      const actions=box(card,'row wrap')
      const decide=(choice:'retry'|'drop')=>{
        if(!board?.online||board.plan?.status!=='blocked'||board.plan.version!==x!.version||
-          !board.plan.tasks?.some(task=>task.id===t.id&&task.decide===true))return note('计划状态已变化，请刷新')
+          !board.plan.tasks?.some(task=>task.id===t.id&&task.decide===true))return note(tr('计划状态已变化，请刷新'))
        return command('plan-decide','read','',{version:x!.version,task:t.id,choice})
      }
-     btn(actions,'再试一次',()=>decide('retry'),'primary').disabled=!d.online
-     btn(actions,'放弃该任务',()=>confirmAction('确认放弃任务 '+t.id+'？其余任务会继续执行。',()=>decide('drop')),'line').disabled=!d.online
+     btn(actions,tr('再试一次'),()=>decide('retry'),'primary').disabled=!d.online
+     btn(actions,tr('放弃该任务'),()=>confirmAction(tr('确认放弃任务 {0}？其余任务会继续执行。',t.id),()=>decide('drop')),'line').disabled=!d.online
    }
    // Finished work only needs its title. The requirements stay one click away.
    let detail:HTMLElement=item
    if(r?.state==='integrated'){
      detail=el(item,'details');detail.dataset.key='task:'+t.id
-     el(detail,'summary','查看要求','muted')
+     el(detail,'summary',tr('查看要求'),'muted')
    }
    if(r?.review)el(detail,'div',r.review,'copy')
    el(detail,'div',t.acceptance,'copy')
    if(t.checks?.length){
-     el(detail,'div','自动检查','muted')
-     for(const c of t.checks)el(detail,'div','• '+c.name+(c.expect==='keep'?'（保持不变）':'')+checkStart(c),'copy')
+     el(detail,'div',tr('自动检查'),'muted')
+     for(const c of t.checks)el(detail,'div','• '+c.name+(c.expect==='keep'?tr('（保持不变）'):'')+checkStart(c),'copy')
    }
-   el(detail,'div',['修改 '+t.files.join('、'),t.inputs.length?'参考 '+t.inputs.join('、'):'',t.deps.length?'依赖 '+t.deps.join('、'):'',t.owner&&!r?.worker?'由 '+t.owner+' 执行':''].filter(Boolean).join(' · '),'muted copy')
+   el(detail,'div',[tr('修改 {0}',t.files.join(tr('、'))),t.inputs.length?tr('参考 {0}',t.inputs.join(tr('、'))):'',t.deps.length?tr('依赖 {0}',t.deps.join(tr('、'))):'',t.owner&&!r?.worker?tr('由 {0} 执行',t.owner):''].filter(Boolean).join(' · '),'muted copy')
    if(t.checks?.length){
      const code=el(detail,'details') as HTMLDetailsElement
      code.dataset.key='checks:'+t.id
-     el(code,'summary','查看检查脚本','muted')
+     el(code,'summary',tr('查看检查脚本'),'muted')
      for(const c of t.checks){el(code,'div',c.name,'muted copy');el(code,'pre',c.script)}
    }
    if(r?.feedback&&r.state!=='integrated'&&r.state!=='approved'){
      const fb=el(item,'details') as HTMLDetailsElement
      fb.dataset.key='feedback:'+t.id
-     el(fb,'summary','最近反馈')
+     el(fb,'summary',tr('最近反馈'))
      el(fb,'pre',r.feedback)
    }
  }
  const inner=el(content,'details','','box') as HTMLDetailsElement
  inner.dataset.key='plan-detail'
- el(inner,'summary','执行细节')
- el(inner,'div','项目 · '+s.repo+' · 起点 '+s.base.slice(0,12),'muted copy')
- if(s.plan.coordinator)el(inner,'div','协调者 · '+s.plan.coordinator,'muted copy')
+ el(inner,'summary',tr('执行细节'))
+ el(inner,'div',tr('项目 · {0} · 起点 {1}',s.repo,s.base.slice(0,12)),'muted copy')
+ if(s.plan.coordinator)el(inner,'div',tr('协调者 · {0}',s.plan.coordinator),'muted copy')
  if(clean&&repairs![0].reason)el(inner,'div',repairs![0].reason,'muted copy')
- el(inner,'h3','门禁')
- if(s.gates?.length)for(const g of s.gates)el(inner,'div',[g.required?'必需':'可选',g.name,g.cmd.join(' '),g.timeout/1000+' 秒'].join(' · '),'copy')
- else el(inner,'div',s.command.join(' ')||'未配置门禁','muted copy')
- el(inner,'h3','参与成员')
- for(const p of s.people)el(inner,'div',[p.who,p.runtime+(p.port?' :'+p.port:''),p.model||'默认模型',effortLabel(p.effort),roleNames[p.role as keyof typeof roleNames]||p.role,p.session||''].filter(Boolean).join(' · '),'muted')
+ el(inner,'h3',tr('门禁'))
+ if(s.gates?.length)for(const g of s.gates)el(inner,'div',[g.required?tr('必需'):tr('可选'),g.name,g.cmd.join(' '),tr('{0} 秒',g.timeout/1000)].join(' · '),'copy')
+ else el(inner,'div',s.command.join(' ')||tr('未配置门禁'),'muted copy')
+ el(inner,'h3',tr('参与成员'))
+ for(const p of s.people)el(inner,'div',[p.who,p.runtime+(p.port?' :'+p.port:''),p.model||tr('默认模型'),say(effortLabel(p.effort)),say(roleNames[p.role as keyof typeof roleNames]||p.role),p.session||''].filter(Boolean).join(' · '),'muted')
  if(x?.messages?.length){
-   el(inner,'h3','执行交流 · 最近 '+Math.min(10,x.messages.length)+' 条')
-   for(const m of x.messages.slice(-10))el(inner,'div',m.task+' · '+m.from+' → '+m.to+' · '+m.kind+'　'+m.body,'copy divider')
+   el(inner,'h3',tr('执行交流 · 最近 {0} 条',Math.min(10,x.messages.length)))
+   for(const m of x.messages.slice(-10))el(inner,'div',tr('{0} · {1} → {2} · {3}　{4}',m.task,say(m.from),say(m.to),say(m.kind),m.body),'copy divider')
  }
- if(x?.dir)el(inner,'p','运行目录 · '+x.dir,'muted copy')
- if(x?.patch)el(inner,'p','交付补丁 · '+x.patch,'muted copy')
+ if(x?.dir)el(inner,'p',tr('运行目录 · {0}',x.dir),'muted copy')
+ if(x?.patch)el(inner,'p',tr('交付补丁 · {0}',x.patch),'muted copy')
 }
 function revise(spec:NonNullable<NonNullable<Room['plan']>['spec']>,proposal?:unknown){
  planForm={...planForm,editing:true,json:JSON.stringify(proposal??spec.plan,null,2),test:'',jsonEdited:proposal!==undefined}
  rerender()
 }
-const kit={el,box,btn,confirm:confirmAction,rerender:()=>rerender(),note,command:(action:string,member='',extra:Record<string,unknown>={})=>command(action,'read','',extra,member)}
+const kit={setPref,el,box,btn,confirm:confirmAction,rerender:()=>rerender(),note,command:(action:string,member='',extra:Record<string,unknown>={})=>command(action,'read','',extra,member)}
 function tasksView(d:Room,blocked:boolean){
- if(!d.tasks.length)el(content,'p','没有任务。可在下方发布，也可从讨论开始。','muted')
+ if(!d.tasks.length)el(content,'p',tr('没有任务。可在下方发布，也可从讨论开始。'),'muted')
  for(const t of d.tasks){
    const done=t.state==='done',r=done?el(content,'details','','divider'):box(content,'divider')
    if(done){
      r.dataset.key='board:'+t.id
-     el(r,'summary','#'+t.id+' 完成 · '+short(t.title.replace(/\s+/g,' '),80),'muted')
+     el(r,'summary',tr('#{0} 完成 · {1}',t.id,short(t.title.replace(/\s+/g,' '),80)),'muted')
    }
-   el(r,'small','#'+t.id+'  ·  '+(states[t.state]||t.state)+'  ·  '+(t.owner||'待分配'))
+   el(r,'small','#'+t.id+'  ·  '+(states[t.state]||t.state)+'  ·  '+(t.owner===USER?say(USER):t.owner||tr('待分配')))
    const title=el(r,'h3',t.title,'copy')
    if(t.titleDetail)fullText(r,title,t.titleDetail)
    if(t.result){
@@ -895,24 +904,24 @@ function tasksView(d:Room,blocked:boolean){
      const box_=box(r,'taskForm')
      const input=el(box_,'textarea','') as HTMLTextAreaElement
      input.id='task-note';input.maxLength=4000;input.rows=3;input.value=form.text
-     input.placeholder=form.op==='submit'?'提交证据：完成了什么，如何验证':'需要修改的原因'
+     input.placeholder=form.op==='submit'?tr('提交证据：完成了什么，如何验证'):tr('需要修改的原因')
      input.oninput=()=>{form.text=input.value}
      const row=box(box_,'row wrap')
-     btn(row,form.op==='submit'?'确认提交':'退回修改',async()=>{
-       if(!form.text.trim())throw Error('请填写内容')
+     btn(row,form.op==='submit'?tr('确认提交'):tr('退回修改'),async()=>{
+       if(!form.text.trim())throw Error(tr('请填写内容'))
        const gen=roomGen
        if(await command('',form.op,form.text.trim(),{id:t.id})&&gen===roomGen){taskForm=null;rerender()}
      },'primary')
-     btn(row,'取消',()=>{taskForm=null;rerender()},'line')
+     btn(row,tr('取消'),()=>{taskForm=null;rerender()},'line')
    }else if(confirm){
      const box_=box(r,'task-confirm')
-     el(box_,'div',confirm.op==='reclaim'?'确认收回任务 #'+t.id+'？任务将恢复为待领取，原负责人不再拥有此任务。':'确认关闭任务 #'+t.id+'？关闭后任务标记为已完成。','copy')
+     el(box_,'div',confirm.op==='reclaim'?tr('确认收回任务 #{0}？任务将恢复为待领取，原负责人不再拥有此任务。',t.id):tr('确认关闭任务 #{0}？关闭后任务标记为已完成。',t.id),'copy')
      const row=box(box_,'row wrap')
-     btn(row,'确认',async()=>{
+     btn(row,tr('确认'),async()=>{
        const gen=roomGen
        if(await command('',confirm.op,'',{id:t.id})&&gen===roomGen){taskConfirm=null;rerender()}
      },'primary')
-     btn(row,'取消',()=>{taskConfirm=null;rerender()},'line')
+     btn(row,tr('取消'),()=>{taskConfirm=null;rerender()},'line')
    }else if(ops.length){
      const row=box(r,'row wrap')
      for(const op of ops)btn(row,taskOps[op],()=>{
@@ -1008,12 +1017,12 @@ function reports(parent:HTMLElement,id:string,available:string[],next?:(row:HTML
  if(!available.length)return
  const chosen=available.includes(report)?report:available.at(-1)!
  const source=history.find(x=>x.round===id)?.source??(id===board?.study?.round?board.study.source:undefined)
- if(source)btn(parent,'来源 · '+originText(source),()=>focusReport(source.round,source.phase),'line')
+ if(source)btn(parent,tr('来源 · {0}',originText(source)),()=>focusReport(source.round,source.phase),'line')
  const bar=box(parent,'row wrap tabs')
  for(const phase of available)btn(bar,phases[phase],()=>{report=phase;rerender()},phase===chosen?'sel':'')
  const save=async()=>{
    const r=room,current=ticket('export'),parts=['# '+(history.find(h=>h.round===id)?.question??board?.study?.question??'Roundtable')]
-   if(source)parts.push('来源 · '+originText(source)+' · '+source.round)
+   if(source)parts.push(tr('来源 · {0} · {1}',originText(source),source.round))
    for(const phase of available){
      const x=await bridge.request('report',{room:r,round:id,phase}).catch(e=>{if(current())note(errorText(e))})
      if(!current()||!x)return
@@ -1028,18 +1037,18 @@ function reports(parent:HTMLElement,id:string,available:string[],next?:(row:HTML
  const idle=!board?.study||['done','cancelled'].includes(board.study.phase)
  if(docs?.length&&idle){
    next?.(tools)
-   btn(tools,'追问',()=>startFrom({round:id,phase:chosen,kind:'ask'}),'line')
+   btn(tools,tr('追问'),()=>startFrom({round:id,phase:chosen,kind:'ask'}),'line')
  }
  if(docs?.length){
    const more=el(tools,'details','','more');more.dataset.key='report-more'
-   el(more,'summary','更多')
+   el(more,'summary',tr('更多'))
    const row=box(more,'row wrap')
    if(idle)for(const kind of ['experiment','review','revise'] as const)btn(row,intents[kind],()=>startFrom({round:id,phase:chosen,kind}),'line')
-   if(idle)btn(row,'复用题目',()=>reuse(history.find(h=>h.round===id)?.question??board?.study?.question??''),'line')
-   if(orca.files)btn(row,'导出 Markdown',save,'line')
+   if(idle)btn(row,tr('复用题目'),()=>reuse(history.find(h=>h.round===id)?.question??board?.study?.question??''),'line')
+   if(orca.files)btn(row,tr('导出 Markdown'),save,'line')
  }
  if(!docs){
-   el(parent,'p','正在读取已公开的报告…','muted')
+   el(parent,'p',tr('正在读取已公开的报告…'),'muted')
    const current=ticket('report'),target=room
    void bridge.request('report',{room:target,round:id,phase:chosen}).then(x=>{
      if(!current())return
@@ -1048,7 +1057,7 @@ function reports(parent:HTMLElement,id:string,available:string[],next?:(row:HTML
    return
  }
  for(const d of docs){
-   if(docs.length===1){el(parent,'small','由 '+d.who+' 撰写');reportBody(parent,d.body);continue}
+   if(docs.length===1){el(parent,'small',tr('由 {0} 撰写',d.who));reportBody(parent,d.body);continue}
    const item=el(parent,'details','','divider') as HTMLDetailsElement
    el(item,'summary',d.label+' · '+d.who)
    reportBody(item,d.body)
@@ -1060,14 +1069,14 @@ function studyView(d:Room){
  if(waitingPlan){
    const card=box(content,'box callout row spread'+(d.plan!.status==='blocked'?' warn':''))
    card.style.marginBottom='20px'
-   el(card,'span','计划 v'+d.plan!.version+' '+waitingPlan+(d.plan!.spec?' · '+short(d.plan!.spec.plan.goal,70):''),'copy')
-   btn(card,d.plan!.status==='done'?'查看交付':'查看计划',()=>navigate(3),['draft','blocked','done'].includes(d.plan!.status)?'primary':'line')
+   el(card,'span',tr('计划 v{0} {1}{2}',d.plan!.version,waitingPlan,(d.plan!.spec?' · '+short(d.plan!.spec.plan.goal,70):'')),'copy')
+   btn(card,d.plan!.status==='done'?tr('查看交付'):tr('查看计划'),()=>navigate(3),['draft','blocked','done'].includes(d.plan!.status)?'primary':'line')
  }
  if(!s){
    const empty=box(content,'empty')
-   el(empty,'h2','有什么想法？')
-   el(empty,'p','可以只说一个困扰。圆桌会提出想改善什么、怎么做、怎样算完成。你可以继续修改，确认后再执行。')
-   for(const topic of d.project?['第一次打开这个项目，我不知道该从哪里开始。','说明主要模块如何配合，指出最值得先改进的一处。','给缺少测试的关键功能补上测试。']:['比较两个设计方案的限制、实现成本和验收标准。','检查研究计划中的对照组、统计假设和潜在混杂因素。','审查所附材料中证据最薄弱的三个结论。']){
+   el(empty,'h2',tr('有什么想法？'))
+   el(empty,'p',tr('可以只说一个困扰。圆桌会提出想改善什么、怎么做、怎样算完成。你可以继续修改，确认后再执行。'))
+   for(const topic of d.project?[tr('第一次打开这个项目，我不知道该从哪里开始。'),tr('说明主要模块如何配合，指出最值得先改进的一处。'),tr('给缺少测试的关键功能补上测试。')]:[tr('比较两个设计方案的限制、实现成本和验收标准。'),tr('检查研究计划中的对照组、统计假设和潜在混杂因素。'),tr('审查所附材料中证据最薄弱的三个结论。')]){
      btn(empty,topic,()=>{area.value=topic;area.focus()},'line')
    }
    return
@@ -1079,9 +1088,9 @@ function studyView(d:Room){
  summary.style.fontWeight='600';summary.style.fontSize='17px'
  if(s.question.length>160)el(question,'div',s.question,'copy')
  else question.replaceWith(summary)
- el(top,'div',[phases[s.phase]+(running&&s.total?' '+s.submitted+' / '+s.total+' 已交':''),
-   s.calls===undefined?'历史研究':time(s.elapsed)+' · '+s.calls+' 次调用',s.workflow?'工作流 '+s.workflow.name:'',s.staffing].filter(Boolean).join(' · '),'muted')
- if(s.materialNames?.length)el(top,'small','本轮材料 · '+s.materialNames.join('、'),'muted')
+ el(top,'div',[phases[s.phase]+(running&&s.total?tr(' {0} / {1} 已交',s.submitted,s.total):''),
+   s.calls===undefined?tr('历史研究'):tr('{0} · {1} 次调用',time(s.elapsed),s.calls),s.workflow?tr('工作流 {0}',say(s.workflow.name)):'',say(s.staffing??'')].filter(Boolean).join(' · '),'muted')
+ if(s.materialNames?.length)el(top,'small',tr('本轮材料 · {0}',s.materialNames.join(tr('、'))),'muted')
  if(running){
    const quick=s.workflow?.mode==='quick',track=box(top,'stages')
    if(quick)track.style.gridTemplateColumns='repeat(2,1fr)'
@@ -1090,27 +1099,27 @@ function studyView(d:Room){
      const entry=s.progress?.find(x=>x.phase===phase)
      const part=box(track,'stage'+(published||current?' good':''))
      el(part,'strong',phases[phase])
-     el(part,'small',published?(entry?time(entry.seconds):'已公开'):current?'进行中':phase==='verify'&&s.phase==='summary'?'无需复核':'等待')
+     el(part,'small',published?(entry?time(entry.seconds):tr('已公开')):current?tr('进行中'):phase==='verify'&&s.phase==='summary'?tr('无需复核'):tr('等待'))
    }
    const panel=box(top,'box')
    for(const m of s.status){
      const row=box(panel,'row spread wrap divider')
      el(row,'span',m.who)
-     el(row,'span',[m.state,m.reason,m.retryIn?m.retryIn+'秒后':'',m.attempts?(m.attempts>1?'第 '+m.attempts+' 次 · ':'')+time(m.elapsed):'',m.clipped?m.clipped+' 份节选':''].filter(Boolean).join(' · '),m.reason?'warn':'muted')
+     el(row,'span',[say(m.state),say(m.reason??''),m.retryIn?tr('{0}秒后',m.retryIn):'',m.attempts?(m.attempts>1?tr('第 {0} 次 · ',m.attempts):'')+time(m.elapsed):'',m.clipped?tr('{0} 份节选',m.clipped):''].filter(Boolean).join(' · '),m.reason?'warn':'muted')
      if(m.state==='需重试'&&d.online){
-       btn(row,'重试',()=>command('retry-research','read','',{round:s.round},m.who),'line')
-       if(s.phase!=='summary'&&(s.total??0)>2)btn(row,'跳过',()=>confirmAction('本轮后续阶段将不再包含 '+m.who+'，报告将标注缺席。',()=>command('skip-research','read','',{round:s.round},m.who)),'warn')
+       btn(row,tr('重试'),()=>command('retry-research','read','',{round:s.round},m.who),'line')
+       if(s.phase!=='summary'&&(s.total??0)>2)btn(row,tr('跳过'),()=>confirmAction(tr('本轮后续阶段将不再包含 {0}，报告将标注缺席。',m.who),()=>command('skip-research','read','',{round:s.round},m.who)),'warn')
      }
    }
-   btn(top,'取消研究',()=>confirmAction('取消本轮并丢弃未公开稿件？已发送的请求可能继续运行。',()=>command('cancel-research','read','',{round:s.round},'')),'warn')
+   btn(top,tr('取消研究'),()=>confirmAction(tr('取消本轮并丢弃未公开稿件？已发送的请求可能继续运行。'),()=>command('cancel-research','read','',{round:s.round},'')),'warn')
    reports(content,s.round,s.revealed)
    return
  }
  const next=(row:HTMLElement)=>{
-   btn(row,'据此生成计划',()=>generateGoal(d,s.question),d.project&&!badge(d.plan)?'primary':'line').disabled=!d.online||['planning','running'].includes(d.plan?.status??'')
+   btn(row,tr('据此生成计划'),()=>generateGoal(d,s.question),d.project&&!badge(d.plan)?'primary':'line').disabled=!d.online||['planning','running'].includes(d.plan?.status??'')
  }
  if(s.revealed.length)reports(content,s.round,s.revealed,next)
- else{const row=box(content,'row wrap');next(row);btn(row,'复用题目',()=>reuse(s.question),'line')}
+ else{const row=box(content,'row wrap');next(row);btn(row,tr('复用题目'),()=>reuse(s.question),'line')}
 }
 function paint(){
  const d=board
@@ -1124,26 +1133,26 @@ function paint(){
  signature=sig
  heading()
  const state=$('#state')
- state.replaceChildren();el(state,'i',d.online?'●':'○',d.online?'on':'off');state.append(d.online?' 在线':' 离线')
+ state.replaceChildren();el(state,'i',d.online?'●':'○',d.online?'on':'off');state.append(d.online?tr(' 在线'):tr(' 离线'))
  const rootPath=/^(?:[A-Za-z]:)?[\\/]$/.test(d.project?.path??''),stale=!!d.online&&!d.projectRead
  $('#access').hidden=!d.project
  permissionSelect.value=d.permission??'read'
  permissionSelect.disabled=blocked||rootPath||stale
- const permKey=d.permission==='full'||d.permission==='workspace'?d.permission:'read',noteEl=$('#permission-note'),noteText=rootPath?'不支持系统根目录':stale?'请停止所有房间并重启新版后台。':accessNote[permKey];$('#access').className='perm-'+permKey;noteEl.textContent=noteText;noteEl.title=rootPath||stale?noteText:access[permKey]
+ const permKey=d.permission==='full'||d.permission==='workspace'?d.permission:'read',noteEl=$('#permission-note'),noteText=rootPath?tr('不支持系统根目录'):stale?tr('请停止所有房间并重启新版后台。'):accessNote[permKey];$('#access').className='perm-'+permKey;noteEl.textContent=noteText;noteEl.title=rootPath||stale?noteText:access[permKey]
  $('#permission-note').className=rootPath||stale?'warn':''
  const alert=$('#edit-alert')
  alert.hidden=!d.edits?.length
- alert.textContent=(d.edits?.length??0)+' 项编辑待审批 ↓'
+ alert.textContent=tr('{0} 项编辑待审批 ↓',(d.edits?.length??0))
  const nav=$('nav');nav.replaceChildren()
  for(const i of railOrder){
    const b=btn(nav,'',()=>navigate(i),i===tab?'sel':''),open=d.tasks.filter(t=>t.state!=='done').length,plan=badge(d.plan)
    el(b,'i',['◎','≡','☑','◫','◷','◉'][i]);el(b,'span',tabs[i])
    if(i===2&&open)el(b,'small',String(open))
-   if(i===0&&active)el(b,'small','进行中','good')
+   if(i===0&&active)el(b,'small',tr('进行中'),'good')
    if(i===3&&plan)el(b,'small',plan,['draft','blocked','done'].includes(d.plan!.status)?'warn':'good')
  }
  const roster=$('#roster');roster.replaceChildren()
- el(roster,'div','团队     '+enabled.length+' / '+members.length+' 已启用','caption')
+ el(roster,'div',tr('团队     {0} / {1} 已启用',enabled.length,members.length),'caption')
  for(const m of members){
    const r=box(roster,'row seat'+(m.paused?' off':''))
    r.onclick=()=>navigate(5)
@@ -1151,19 +1160,19 @@ function paint(){
    const desc=box(r,'grow')
    el(desc,'div',m.who,'cut').title=m.who
    const status=active?d.study?.status.find(v=>v.who===m.who)?.state:null
-   const meta=(m.model||m.runtime)+' · '+(m.paused?'暂停':status||m.state)
+   const meta=(m.model||m.runtime)+' · '+(m.paused?tr('暂停'):say(status||m.state))
    el(desc,'div',meta,'muted cut').title=meta
  }
- if(!members.length)el(roster,'p','还没有团队。写下想法后点「开始」会自动组队，也可在「成员」页手动添加。','muted')
+ if(!members.length)el(roster,'p',tr('还没有团队。写下想法后点「开始」会自动组队，也可在「成员」页手动添加。'),'muted')
  $('#start').hidden=!!d.online
  $('footer').hidden=false;fit()
  $('#compose').hidden=blocked||tab>=3
  $('#tools').hidden=$('#attached').hidden=tab!==0
  $('#setup').hidden=tab!==0||!optionsOpen
- const custom=[flow.value?currentFlow()?.name??'新工作流':'',chosen()?n+' 人':'',budget.value!=='0'?budget.value+' KiB':''].filter(Boolean)
- $('#options').textContent=['设置',...custom].join(' · ')
+ const custom=[flow.value?say(currentFlow()?.name??tr('新工作流')):'',chosen()?tr('{0} 人',n):'',budget.value!=='0'?budget.value+' KiB':''].filter(Boolean)
+ $('#options').textContent=[tr('设置'),...custom].join(' · ')
  $('#options').setAttribute('aria-expanded',String(optionsOpen))
- $('#count').textContent=chosen()?'本轮成员 · '+n+' 人':'本轮成员 · 自动选择'
+ $('#count').textContent=chosen()?tr('本轮成员 · {0} 人',n):tr('本轮成员 · 自动选择')
  const names=$('#names');names.replaceChildren()
  for(const m of members){
    const label=el(names,'label','','row')
@@ -1178,20 +1187,20 @@ function paint(){
      else excluded.add(m.who)
      rerender()
    }
-   label.append(m.who+(m.paused?'（暂停）':''))
+   label.append(m.who+(m.paused?tr('（暂停）'):''))
  }
  $('#allLabel').hidden=enabled.length===members.length
  renderFlow(n);sourceBar()
  const actions=$('#actions');actions.replaceChildren()
- area.placeholder=[continuation?(continuation.kind==='ask'?'输入针对上轮材料的问题…':'补充'+intents[continuation.kind]+'要求（可选）…'):flow.value?'补充本轮研究对象或要求（可选）…':'说说你的想法，或者哪里让你觉得不方便…','向团队发言，@ 可指定成员','输入任务说明…'][tab]||''
+ area.placeholder=[continuation?(continuation.kind==='ask'?tr('输入针对上轮材料的问题…'):tr('补充{0}要求（可选）…',intents[continuation.kind])):flow.value?tr('补充本轮研究对象或要求（可选）…'):tr('说说你的想法，或者哪里让你觉得不方便…'),tr('向团队发言，@ 可指定成员'),tr('输入任务说明…')][tab]||''
  if(tab===0){
-   btn(actions,'开始',startGoal,'primary').disabled=reading||!d.online||(members.length?n<2:!!flow.value||materials.length>0||!!continuation)||!!missing.length||materials.length<Number(field('min').value)
+   btn(actions,tr('开始'),startGoal,'primary').disabled=reading||!d.online||(members.length?n<2:!!flow.value||materials.length>0||!!continuation)||!!missing.length||materials.length<Number(field('min').value)
    advanced($('#setup'),d.project?.path??'')
  }
- else if(tab<=2)btn(actions,tab===1?'发送讨论':'发布任务',()=>post(tab===1?'say':'task'),'primary').disabled=!d.online
+ else if(tab<=2)btn(actions,tab===1?tr('发送讨论'):tr('发布任务'),()=>post(tab===1?'say':'task'),'primary').disabled=!d.online
  const count=(least:number,most:number)=>mode.value==='quick'?[least+1,most+1]:mode.value==='full'?[3*least+1,3*most+1]:[2*least+1,3*most+1]
  const estimate=[...new Set(chosen()?count(n,n):count(2,Math.min(3,n)))].join('–')
- $('#hint').textContent=blocked?'当前工作进行中，切换页面不会中止调度。':tab===0?!members.length?'开始后先用本机已登录的模型自动组队。':n<2?'独立研究至少需要两位成员。':'预计 '+estimate+' 次模型调用，重试另计。目标和材料会发送给所选模型的供应商。':tab===1?'圆桌会选择合适的成员回应。写 @成员名 指定，写「大家」请全员回应。⌘ / Ctrl + Enter 发送':tab<3?'⌘ / Ctrl + Enter 发送':''
+ $('#hint').textContent=blocked?tr('当前工作进行中，切换页面不会中止调度。'):tab===0?!members.length?tr('开始后先用本机已登录的模型自动组队。'):n<2?tr('独立研究至少需要两位成员。'):tr('预计 {0} 次模型调用，重试另计。目标和材料会发送给所选模型的供应商。',estimate):tab===1?tr('圆桌会选择合适的成员回应。写 @成员名 指定，写「大家」请全员回应。⌘ / Ctrl + Enter 发送'):tab<3?tr('⌘ / Ctrl + Enter 发送'):''
  const opened=Array.from(content.querySelectorAll('details')).filter(e=>e.open).map(e=>e.dataset.key||e.querySelector('summary')?.textContent)
  // Repaints replace the content. Keep the cursor in whichever note or form field had it.
  const focused=document.activeElement
@@ -1204,13 +1213,13 @@ function paint(){
  editsView(d,blocked)
  if(tab===0)studyView(d)
  if(tab===1){
-   if(!d.events.length)el(content,'p','还没有讨论。','muted')
+   if(!d.events.length)el(content,'p',tr('还没有讨论。'),'muted')
    for(const e of d.events){
      const mine=e.who===USER,row=box(content,'divider talk'+(mine?' mine':'')),h=box(row,'row spread')
-     const kind=e.op==='say'?'':phases[e.op]||({task:'任务',question:'题目',close:'关闭'} as Record<string,string>)[e.op]||taskOps[e.op]||e.op
+     const kind=e.op==='say'?'':phases[e.op]||({task:tr('任务'),question:tr('题目'),close:tr('关闭')} as Record<string,string>)[e.op]||taskOps[e.op]||e.op
      // Published drafts start with their anonymous label, which would hide a Markdown heading.
      const label=phases[e.op]?/^([A-Z]) · /.exec(e.body)?.[1]:''
-     el(h,'strong',e.who+(kind?'  ·  '+kind:'')+(label?' '+label:''))
+     el(h,'strong',(mine?say(USER):e.who)+(kind?'  ·  '+kind:'')+(label?' '+label:''))
      el(h,'small',localTime(e.at))
      const body=el(row,'div','','copy')
      const show=(text:string)=>{
@@ -1221,28 +1230,28 @@ function paint(){
      show(label?e.body.slice(4):e.body)
      if(e.detail)fullText(row,body,e.detail,show)
    }
-   if(!blocked)for(const p of members)if(p.state==='工作中')el(content,'p',p.who+' 正在回复…','muted')
+   if(!blocked)for(const p of members)if(p.state==='工作中')el(content,'p',tr('{0} 正在回复…',p.who),'muted')
  }
  if(tab===2)tasksView(d,blocked)
  if(tab===3)planView(d,active)
  if(tab===5)membersView(content,d,blocked)
  if(tab===4){
    const item=history.find(x=>x.round===historyRound)
-   if(!history.length)el(content,'p','当前房间暂无已公开研究。','muted')
+   if(!history.length)el(content,'p',tr('当前房间暂无已公开研究。'),'muted')
    if(item){
      const bar=box(content,'row spread')
-     btn(bar,'‹ 全部研究',()=>{historyRound='';rerender()})
+     btn(bar,tr('‹ 全部研究'),()=>{historyRound='';rerender()})
      for(const child of history.filter(x=>x.source?.round===item.round)){
-       btn(content,'后续 · '+intents[child.source!.kind]+' · '+child.round.slice(0,8)+' →',()=>focusReport(child.round),'line')
+       btn(content,tr('后续 · {0} · {1} →',intents[child.source!.kind],child.round.slice(0,8)),()=>focusReport(child.round),'line')
      }
      el(content,'p',item.question,'copy divider');reports(content,item.round,item.phases)
    }else for(const h of history){
      const r=box(content,'divider')
      el(r,'p',short(h.question.replace(/\s+/g,' '),160),'copy')
      const row=box(r,'row wrap')
-     btn(row,'查看报告',()=>{historyRound=h.round;report='';rerender()},'line')
-     if(h.source)btn(row,'来源 · '+originText(h.source),()=>focusReport(h.source!.round,h.source!.phase))
-     if(!h.phases.includes('summary'))el(row,'small','没有综合报告，停在'+phases[h.phases.at(-1)??'answer'])
+     btn(row,tr('查看报告'),()=>{historyRound=h.round;report='';rerender()},'line')
+     if(h.source)btn(row,tr('来源 · {0}',originText(h.source)),()=>focusReport(h.source!.round,h.source!.phase))
+     if(!h.phases.includes('summary'))el(row,'small',tr('没有综合报告，停在{0}',phases[h.phases.at(-1)??'answer']))
    }
  }
  for(const item of Array.from(content.querySelectorAll('details')))if(opened.includes(item.dataset.key||item.querySelector('summary')?.textContent))item.open=true
@@ -1294,6 +1303,34 @@ $('#open').onclick=guard(()=>openProject('open',pathValue()))
 foot.addEventListener('focusin',fit);foot.addEventListener('focusout',()=>setTimeout(fit));area.oninput=fit;area.onkeydown=e=>{
  if(!e.isComposing&&(e.metaKey||e.ctrlKey)&&e.key==='Enter'&&!$('#compose').hidden){e.preventDefault();void guard(()=>tab===0?startGoal():post(['','say','task'][tab]))()}
 }
+// Language, font and text size. The rail and the 成员 page offer the same choices.
+function showPrefs(){
+ applyPrefs()
+ for(const item of fixed)item.apply()
+ for(const [key,select] of [['locale','#pref-locale'],['font','#pref-font'],['scale','#pref-scale']] as const){
+   const list=$<HTMLSelectElement>(select)
+   list.replaceChildren(...prefOptions(key).map(o=>new Option(o.label,o.value)))
+   list.value=prefs[key]
+ }
+ showFlows(templates,flow.value);renderFiles()
+ if(board)rerender()
+ else heading()
+}
+async function setPref(key:'locale'|'font'|'scale',value:string){
+ Object.assign(prefs,{[key]:value})
+ note();showPrefs()
+ await window.orca.storage.set({locale:LOCALE_KEY,font:FONT_KEY,scale:SCALE_KEY}[key],value)
+}
+$('#pref-locale').onchange=guard(()=>setPref('locale',$<HTMLSelectElement>('#pref-locale').value))
+$('#pref-font').onchange=guard(()=>setPref('font',$<HTMLSelectElement>('#pref-font').value))
+$('#pref-scale').onchange=guard(()=>setPref('scale',$<HTMLSelectElement>('#pref-scale').value))
+async function readPrefs(){
+ const before=JSON.stringify(prefs)
+ await loadPrefs(window.orca.storage)
+ return before!==JSON.stringify(prefs)
+}
+// Another window of the same plugin may change them.
+window.orca.storage.onDidChange(({key})=>{if([LOCALE_KEY,FONT_KEY,SCALE_KEY].includes(key))void readPrefs().then(changed=>{if(changed)showPrefs()})})
 bridge.on('studio.open',({room:id})=>{void request(id)})
 setInterval(()=>{if(!document.hidden)refresh()},4000)
-void request(null,undefined,true)
+void readPrefs().catch(()=>{}).then(()=>{showPrefs();return request(null,undefined,true)})

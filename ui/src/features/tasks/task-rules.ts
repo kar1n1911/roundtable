@@ -1,14 +1,15 @@
 /** Which board actions the user may take on a task. The engine enforces the same rules. */
 import { type BoardTask, DEFAULT_USER_NAME, type TaskBoardOp } from '../../protocol/types'
+import { localizedLabels } from '../../i18n'
 
-export const TASK_STATE_LABELS: Record<string, string> = {
+export const TASK_STATE_LABELS: Readonly<Record<string, string>> = localizedLabels({
   open: '待领取',
   working: '进行中',
   review: '待复核',
   done: '已完成',
-}
+})
 
-export const TASK_OP_LABELS: Record<TaskBoardOp, string> = {
+export const TASK_OP_LABELS = localizedLabels<TaskBoardOp>({
   claim: '领取',
   release: '退回',
   submit: '提交',
@@ -16,7 +17,7 @@ export const TASK_OP_LABELS: Record<TaskBoardOp, string> = {
   reject: '需修改',
   reclaim: '收回',
   close: '关闭',
-}
+})
 
 export function availableTaskOps(task: BoardTask): TaskBoardOp[] {
   const isMine = task.owner === DEFAULT_USER_NAME

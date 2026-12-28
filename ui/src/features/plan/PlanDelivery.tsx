@@ -3,21 +3,22 @@ import { useAsyncResource, useSnapshot, useStudio } from '../../app/studio'
 import { DiffViewer } from '../../components/DiffViewer'
 import { Button, Card, Hint, Prose, ResourceStatus, Row } from '../../components/ui'
 import type { PlanBranchView, PlanView } from '../../state/room-views'
+import { t } from '../../i18n'
 
 function branchStatus(branch: PlanBranchView): string {
-  if (branch.state === 'merged') return `已合入当前代码 · 分支 ${branch.name}`
-  if (branch.state === 'deleted') return `分支 ${branch.name} 已删除，改动没有合入`
-  return `已提交到分支 ${branch.name}（未合并）`
+  if (branch.state === 'merged') return t('已合入当前代码 · 分支 {name}', { name: branch.name })
+  if (branch.state === 'deleted') return t('分支 {name} 已删除，改动没有合入', { name: branch.name })
+  return t('已提交到分支 {name}（未合并）', { name: branch.name })
 }
 
 function MergeControls({ plan, branch }: { plan: PlanView; branch: PlanBranchView }) {
   const { controller, confirm } = useStudio()
   const { room, online } = useSnapshot()
-  const target = branch.target.replace('refs/heads/', '') || '当前分支'
+  const target = branch.target.replace('refs/heads/', '') || t('当前分支')
   const askToMerge = () =>
     confirm({
-      message: `将 ${branch.name} 快进合入${target}？只改本地，不推送。`,
-      confirmLabel: '合入',
+      message: t('将 {name} 快进合入{target}？只改本地，不推送。', { name: branch.name, target }),
+      confirmLabel: t('合入'),
       onConfirm: () =>
         controller.execute({
           domain: 'plan',
@@ -28,10 +29,10 @@ function MergeControls({ plan, branch }: { plan: PlanView; branch: PlanBranchVie
     <>
       <Row>
         <Button variant="primary" icon="merge" disabled={!online} onPress={askToMerge}>
-          合入当前分支
+          {t('合入当前分支')}
         </Button>
       </Row>
-      <Hint>仅在可以快进时合入。合入前，新计划仍从当前代码开始。</Hint>
+      <Hint>{t('仅在可以快进时合入。合入前，新计划仍从当前代码开始。')}</Hint>
     </>
   )
 }
@@ -45,8 +46,8 @@ function DeliveredDiff({ plan }: { plan: PlanView }) {
   if (data) return <DiffViewer diff={data} projectPath={project?.path ?? null} />
   return (
     <ResourceStatus
-      failure={failure && `未能读取改动 · ${failure}`}
-      loadingText="正在读取改动…"
+      failure={failure && t('未能读取改动 · {failure}', { failure })}
+      loadingText={t('正在读取改动…')}
       retry={retry}
     />
   )
@@ -58,7 +59,7 @@ export function PlanDelivery({ plan }: { plan: PlanView }) {
   return (
     <>
       <Card attention={isOpen} className="flex flex-col gap-2">
-        <h3 className="text-[17px]">交付结果</h3>
+        <h3 className="text-[17px]">{t('交付结果')}</h3>
         {plan.summary && <Prose>{plan.summary}</Prose>}
         {branch && (
           <Prose className={branch.state === 'deleted' ? 'text-warn' : 'text-good'}>

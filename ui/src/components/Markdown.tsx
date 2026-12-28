@@ -1,7 +1,9 @@
 /** Shows model output. It never becomes HTML, a link or an image. */
 import { type ReactNode, memo, useMemo } from 'react'
+import { useStudioState } from '../app/studio'
 import { MathText } from './MathText'
 import { type MarkdownBlock, parseMarkdown } from './markdown-parser'
+import { t } from '../i18n'
 
 /** Code, bold, escaped characters, `$$…$$`, `\(…\)`, `\[…\]`, `$…$` and review verdicts. */
 const INLINE_TOKEN =
@@ -33,7 +35,7 @@ export function VerdictBadge({ verdict }: { verdict: 'ok' | 'dispute' }) {
   const isDispute = verdict === 'dispute'
   return (
     <span className={`badge ${isDispute ? 'badge-danger' : 'badge-good'} font-mono`}>
-      {isDispute ? 'DISPUTE 有争议' : 'OK 无争议'}
+      {isDispute ? t('DISPUTE 有争议') : t('OK 无争议')}
     </span>
   )
 }
@@ -88,6 +90,8 @@ function Block({ block }: { block: MarkdownBlock }) {
 
 /** Reports are long and polling re-renders often, so unchanged text is not parsed again. */
 export const Markdown = memo(function Markdown({ source }: { source: string }) {
+  // The verdict badges are translated, and `memo` stops the render that starts in `App`.
+  useStudioState((state) => state.locale)
   const blocks = useMemo(() => parseMarkdown(source), [source])
   return (
     <article className="markdown">

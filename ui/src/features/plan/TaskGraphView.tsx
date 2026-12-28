@@ -3,6 +3,7 @@ import { useMemo } from 'react'
 import type { PlanView } from '../../state/room-views'
 import { PLAN_STATE_LABELS } from '../labels'
 import { NODE_HEIGHT, NODE_WIDTH, layoutTasks } from './task-graph'
+import { t } from '../../i18n'
 
 export function taskCardId(taskId: string): string {
   return `plan-task-${taskId}`
@@ -20,7 +21,7 @@ export function TaskGraphView({ plan }: { plan: PlanView }) {
   const graph = useMemo(() => layoutTasks(tasks ?? []), [tasks])
   if (!tasks?.length) return null
   return (
-    <div className="overflow-x-auto pb-1" role="group" aria-label="任务依赖图">
+    <div className="overflow-x-auto pb-1" role="group" aria-label={t('任务依赖图')}>
       <div className="relative" style={{ width: graph.width, height: graph.height }}>
         <svg width={graph.width} height={graph.height} className="absolute inset-0" aria-hidden="true">
           <defs>

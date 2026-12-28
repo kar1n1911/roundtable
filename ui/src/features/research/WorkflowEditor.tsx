@@ -7,16 +7,17 @@ import {
   DEFAULT_SETUP,
   MODE_DESCRIPTIONS,
   type StudySetup,
-  WORKFLOW_FIELDS,
   missingWorkflowField,
   setupFromWorkflow,
+  workflowFields,
   workflowFromSetup,
 } from './study-setup'
+import { t } from '../../i18n'
 
-const MODE_OPTIONS: { value: WorkflowMode; label: string }[] = [
-  { value: 'auto', label: '按分歧复核' },
-  { value: 'full', label: '强制复核' },
-  { value: 'quick', label: '快速汇总 · 跳过审查' },
+const modeOptions = (): { value: WorkflowMode; label: string }[] => [
+  { value: 'auto', label: t('按分歧复核') },
+  { value: 'full', label: t('强制复核') },
+  { value: 'quick', label: t('快速汇总 · 跳过审查') },
 ]
 const FILE_COUNTS = ['0', '1', '2', '3', '4', '5', '6'].map((value) => ({ value, label: value }))
 
@@ -35,24 +36,24 @@ export function WorkflowEditor({ setup, workflow, onChange }: WorkflowEditorProp
     const value = workflowFromSetup(setup)
     if (!value) return
     const missing = missingWorkflowField(value)
-    if (missing) throw new Error(`请填写${missing}`)
+    if (missing) throw new Error(t('请填写{missing}', { missing }))
     const name = value.name.trim()
     const nameTaken = store.state.workflows.some(
       (item) => item.name === name && (value.builtin || item.id !== value.id),
     )
-    if (nameTaken) throw new Error('模板名称已存在，请换一个名称')
+    if (nameTaken) throw new Error(t('模板名称已存在，请换一个名称'))
     // Editing a built-in template saves a copy; the original stays available.
     const id = value.builtin ? '' : value.id
     const items = await controller.saveWorkflow({ ...value, id, name, builtin: false })
     const saved = items.find((item) => item.name === name)
     if (saved) onChange(setupFromWorkflow(saved))
-    notify('模板已保存到当前房间')
+    notify(t('模板已保存到当前房间'))
   }
 
   function askToDelete(): void {
     confirm({
-      message: `删除模板「${workflow.name}」？已生成的报告会保留。`,
-      confirmLabel: '删除',
+      message: t('删除模板「{name}」？已生成的报告会保留。', { name: workflow.name }),
+      confirmLabel: t('删除'),
       tone: 'danger',
       onConfirm: async () => {
         await controller.deleteWorkflow(workflow.id)
@@ -66,11 +67,11 @@ export function WorkflowEditor({ setup, workflow, onChange }: WorkflowEditorProp
     // A new template has nothing to show until it is filled in, so it starts open.
     <Disclosure
       key={workflow.id}
-      summary={`${MODE_DESCRIPTIONS[workflow.mode]} · 编辑模板`}
+      summary={t('{label} · 编辑模板', { label: MODE_DESCRIPTIONS[workflow.mode] })}
       defaultOpen={!workflow.id}
     >
       <div className="grid gap-3 sm:grid-cols-2">
-        {WORKFLOW_FIELDS.map((field) => (
+        {workflowFields().map((field) => (
           <TextField
             key={field.key}
             id={`workflow-${field.key}`}
@@ -83,28 +84,28 @@ export function WorkflowEditor({ setup, workflow, onChange }: WorkflowEditorProp
         ))}
         <SelectField
           id="workflow-mode"
-          label="研究阶段"
+          label={t('研究阶段')}
           value={workflow.mode}
-          options={MODE_OPTIONS}
+          options={modeOptions()}
           onChange={(value) => change({ mode: value as WorkflowMode })}
         />
         <SelectField
           id="workflow-min-files"
-          label="最少附件数"
+          label={t('最少附件数')}
           value={String(workflow.minFiles)}
           options={FILE_COUNTS}
           onChange={(value) => change({ minFiles: Number(value) })}
         />
       </div>
       <Row>
-        <Button onPress={save}>{isOwnTemplate ? '保存模板' : '另存为我的模板'}</Button>
+        <Button onPress={save}>{isOwnTemplate ? t('保存模板') : t('另存为我的模板')}</Button>
         {isOwnTemplate && (
           <Button variant="danger" icon="trash" onPress={askToDelete}>
-            删除模板
+            {t('删除模板')}
           </Button>
         )}
       </Row>
-      <Hint>保存选席、预算和恢复设置，不保存附件和输入内容。</Hint>
+      <Hint>{t('保存选席、预算和恢复设置，不保存附件和输入内容。')}</Hint>
     </Disclosure>
   )
 }

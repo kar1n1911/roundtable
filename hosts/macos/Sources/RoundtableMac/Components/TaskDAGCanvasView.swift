@@ -84,7 +84,7 @@ private struct TaskNode: View {
                     HStack {
                         Text(task.id).font(theme.mono).lineLimit(1)
                         Spacer(minLength: 2)
-                        if let state, !state.isEmpty { Text(Labels.planState(state)).font(.system(size: 10.5)) }
+                        if let state, !state.isEmpty { Text(Labels.planState(state)).font(theme.textFont(10.5)) }
                     }
                     .foregroundStyle(state == nil ? theme.muted : tone.ink)
                     Text(task.title).lineLimit(1)

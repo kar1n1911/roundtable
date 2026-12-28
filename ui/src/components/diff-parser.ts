@@ -1,4 +1,5 @@
-/** Splits a unified Git patch into files, hunks and numbered lines. */
+
+import { t } from '../i18n'/** Splits a unified Git patch into files, hunks and numbered lines. */
 export type DiffLineKind = 'added' | 'removed' | 'context' | 'hunk' | 'meta'
 
 export interface DiffLine {
@@ -102,7 +103,7 @@ class PatchReader {
     oldNumber: number | null,
     newNumber: number | null,
   ): void {
-    const file = this.current ?? this.startFile('未命名文件')
+    const file = this.current ?? this.startFile(t('未命名文件'))
     file.lines.push({ kind, text, oldNumber, newNumber })
     if (kind === 'added') file.added += 1
     if (kind === 'removed') file.removed += 1

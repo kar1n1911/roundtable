@@ -2,6 +2,7 @@
 import { useStudio, useStudioState } from '../app/studio'
 import { Modal } from './Modal'
 import { Button, Prose } from './ui'
+import { t } from '../i18n'
 
 export function ConfirmDialog() {
   const { store } = useStudio()
@@ -14,14 +15,14 @@ export function ConfirmDialog() {
     return request.onConfirm()
   }
   return (
-    <Modal label="请确认" role="alertdialog" onClose={close} className="w-[min(440px,92vw)]">
+    <Modal label={t('请确认')} role="alertdialog" onClose={close} className="w-[min(440px,92vw)]">
       <div className="flex flex-col gap-4 p-5">
         <Prose>{request.message}</Prose>
         {/* The safe choice comes first and gets the focus. */}
         <div className="flex justify-end gap-2">
-          <Button onPress={close}>取消</Button>
+          <Button onPress={close}>{t('取消')}</Button>
           <Button variant={request.tone === 'danger' ? 'danger' : 'primary'} onPress={confirm}>
-            {request.confirmLabel ?? '确认'}
+            {request.confirmLabel ?? t('确认')}
           </Button>
         </div>
       </div>

@@ -40,21 +40,24 @@ struct TeamFile: Codable, Hashable, Identifiable, Sendable {
 
     /// Checks the outline for the preview. The engine validates every field on import.
     static func parse(_ json: String) throws -> TeamFile {
-        guard json.count <= maximumLength else { throw UserError("团队配置不能超过 60000 字符") }
+        guard json.count <= maximumLength else {
+            throw UserError(tr("团队配置不能超过 60000 字符", "Team configuration exceeds 60,000 characters."))
+        }
         guard let team = try? JSONDecoder().decode(TeamFile.self, from: Data(json.utf8)) else {
-            throw UserError("团队 JSON 格式错误，需要 version、name 和 members")
+            throw UserError(
+                tr("团队 JSON 格式错误，需要 version、name 和 members", "Invalid team JSON. Include version, name and members."))
         }
         guard team.version == 1, !team.members.isEmpty else {
-            throw UserError("需要 version 1 和非空 members 数组")
+            throw UserError(tr("需要 version 1 和非空 members 数组", "Use version 1 and a nonempty members array."))
         }
-        guard !team.name.trimmed.isEmpty else { throw UserError("请填写团队名") }
+        guard !team.name.trimmed.isEmpty else { throw UserError(tr("请填写团队名", "Enter a team name.")) }
         return team
     }
 
     /// Bound Orca sessions belong to one room and are left out.
     init(exporting members: [MemberRecord], name: String) throws {
         let portable = members.filter { $0.session == nil }
-        guard !portable.isEmpty else { throw UserError("没有可导出的独立模型成员") }
+        guard !portable.isEmpty else { throw UserError(tr("没有可导出的独立模型成员", "No independent members to export.")) }
         self.name = name
         self.members = portable.map {
             Member(

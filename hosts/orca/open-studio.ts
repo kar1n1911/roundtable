@@ -5,6 +5,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { callDaemon } from './daemon-client'
+import { t } from '../../ui/src/i18n'
 
 const ENTRY_TEXT = 'Roundtable · Open with the Orca Roundtable plugin. No discussion data is stored in this file.\n'
 const DEVELOPMENT_PLUGIN = 'local.roundtable'
@@ -26,7 +27,7 @@ function runOrca(args: string[]): Promise<void> {
   const command = process.env.ORCA_CLI_COMMAND || 'orca'
   return new Promise((resolve, reject) => {
     execFile(command, args, { timeout: 15_000, windowsHide: true }, (error) => {
-      if (error) reject(new Error('未能通过 Orca 命令行打开圆桌主页面'))
+      if (error) reject(new Error(t('未能通过 Orca 命令行打开圆桌主页面')))
       else resolve()
     })
   })
@@ -54,5 +55,5 @@ export async function openStudio(orca: OrcaWorker): Promise<string> {
   await mkdir(dirname(entryFile), { recursive: true })
   await writeFile(entryFile, ENTRY_TEXT)
   await runOrca(['plugin', 'open', pluginKey(), '--editor', entryFile, '--json'])
-  return '已打开圆桌主页面'
+  return t('已打开圆桌主页面')
 }

@@ -59,11 +59,16 @@ final class DaemonSupervisor {
         status = .starting
         if let process, process.isRunning { return try await waitUntilHealthy(process) }
         guard let binary else {
-            throw UserError("没有找到圆桌引擎。请先构建 roundtable，或用 ROUNDTABLE_ENGINE_BIN 指定位置")
+            throw UserError(
+                tr(
+                    "没有找到圆桌引擎。请先构建 roundtable，或用 ROUNDTABLE_ENGINE_BIN 指定位置",
+                    "Engine missing. Build roundtable or set ROUNDTABLE_ENGINE_BIN."))
         }
         if !LoopbackPort.isFree(port) {
             // Another program answers there, so the engine gets its own port.
-            guard let free = LoopbackPort.pickFree() else { throw UserError("没有可用的本机端口") }
+            guard let free = LoopbackPort.pickFree() else {
+                throw UserError(tr("没有可用的本机端口", "No local ports available."))
+            }
             port = free
         }
         let deadline = ContinuousClock.now + Self.startTimeout
@@ -72,7 +77,7 @@ final class DaemonSupervisor {
             process = started
             do {
                 return try await waitUntilHealthy(started)
-            } catch where started.isRefusedByLease && ContinuousClock.now < deadline {
+            } catch  where started.isRefusedByLease && ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(500))
             }
         }
@@ -83,13 +88,19 @@ final class DaemonSupervisor {
         while ContinuousClock.now < deadline {
             if await isHealthy() { return }
             guard process.isRunning else {
-                if process.isRefusedByLease { throw UserError("另一个圆桌引擎正在使用同一份数据，请先退出它") }
+                if process.isRefusedByLease {
+                    throw UserError(
+                        tr("另一个圆桌引擎正在使用同一份数据，请先退出它", "Another engine is using this data directory. Quit it first."))
+                }
                 let reason = process.lastError
-                throw UserError(reason.isEmpty ? "圆桌引擎启动后立即退出" : "圆桌引擎未能启动：\(reason)")
+                throw UserError(
+                    reason.isEmpty
+                        ? tr("圆桌引擎启动后立即退出", "The engine exited immediately.")
+                        : tr("圆桌引擎未能启动：\(reason)", "Engine startup failed: \(reason)"))
             }
             try await Task.sleep(for: .milliseconds(150))
         }
-        throw UserError("圆桌引擎启动超时")
+        throw UserError(tr("圆桌引擎启动超时", "Engine startup timed out."))
     }
 
     private func isHealthy() async -> Bool {

@@ -15,6 +15,7 @@ import { ResearchPage } from '../pages/ResearchPage'
 import { TasksPage } from '../pages/TasksPage'
 import type { StudioTab } from '../state/store'
 import { useMediaQuery, useStudio, useStudioState } from './studio'
+import { t } from '../i18n'
 
 const PAGES: Record<StudioTab, () => ReactNode> = {
   research: ResearchPage,
@@ -70,7 +71,7 @@ function NoticeBar() {
           className={`notice flex items-start gap-2 border-b border-line px-5 py-2 ${notice.tone === 'error' ? 'notice-error bg-danger-tint text-danger' : 'bg-info-tint text-info'}`}
         >
           <Prose className="flex-1 self-center">{notice.text}</Prose>
-          <IconButton icon="close" label="关闭提示" onPress={() => store.update({ notice: null })} />
+          <IconButton icon="close" label={t('关闭提示')} onPress={() => store.update({ notice: null })} />
         </div>
       )}
     </div>
@@ -84,7 +85,7 @@ function ActivePage() {
   if (!hasSnapshot) {
     return (
       <div className="p-6">
-        <Hint>正在读取圆桌…</Hint>
+        <Hint>{t('正在读取圆桌…')}</Hint>
       </div>
     )
   }
@@ -99,6 +100,8 @@ function ActivePage() {
 
 export function App() {
   const { controller, run } = useStudio()
+  // Texts are read while rendering, so a new language has to render the whole window again.
+  useStudioState((state) => state.locale)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const rail = useSidePanel('820px')
   const inspector = useSidePanel('1100px')

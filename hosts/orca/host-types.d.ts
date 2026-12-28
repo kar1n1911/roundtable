@@ -9,6 +9,11 @@ interface OrcaWorker {
     handle(name: string, handler: (input: unknown) => unknown): unknown
     post(event: string, payload?: unknown): void
   }
+  /** The plugin's own store. Its panels and editors read and write the same one. */
+  storage: {
+    get(key: string): Promise<unknown>
+    onDidChange(listener: (change: { key: string }) => void): unknown
+  }
   log(message: string): void
 }
 

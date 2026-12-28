@@ -96,7 +96,7 @@ enum InlineMarkdown {
             return result
         case .verdict(let isDispute):
             let tone = isDispute ? theme.danger : theme.good
-            var result = AttributedString(isDispute ? " DISPUTE 有争议 " : " OK 无争议 ")
+            var result = AttributedString(isDispute ? tr(" DISPUTE 有争议 ", " DISPUTE ") : tr(" OK 无争议 ", " OK "))
             result.font = theme.small.weight(.semibold)
             result.foregroundColor = tone.ink
             result.backgroundColor = tone.tint

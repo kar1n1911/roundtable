@@ -1,6 +1,7 @@
 /** Standalone web mode: fetch, server-sent events and localStorage. */
 import type { RpcEnvelope, RpcMethod, RpcParams, RpcResult } from '../protocol/types'
 import type { HostBridge, HostEventListener, HostStorage, Unsubscribe } from './types'
+import { t } from '../i18n'
 
 /** Tauri injects its runtime into every page of the desktop window, including the daemon's. */
 export function hasTauriRuntime(): boolean {
@@ -39,7 +40,7 @@ async function readEnvelope<Result>(response: Response): Promise<RpcEnvelope<Res
   try {
     return (await response.json()) as RpcEnvelope<Result>
   } catch {
-    throw new Error(`圆桌后台返回了无法识别的内容（HTTP ${response.status}）`)
+    throw new Error(t('圆桌后台返回了无法识别的内容（HTTP {status}）', { status: response.status }))
   }
 }
 
@@ -57,10 +58,10 @@ export function createHttpBridge(baseUrl = ''): HostBridge {
         body: JSON.stringify({ method, params }),
       })
     } catch {
-      throw new Error('无法连接圆桌后台，请确认 roundtable 正在运行')
+      throw new Error(t('无法连接圆桌后台，请确认 roundtable 正在运行'))
     }
     const envelope = await readEnvelope<RpcResult<Method>>(response)
-    if (!envelope.ok) throw new Error(envelope.error || '圆桌后台未能完成请求')
+    if (!envelope.ok) throw new Error(envelope.error || t('圆桌后台未能完成请求'))
     return envelope.result
   }
 
@@ -87,7 +88,7 @@ export function createHttpBridge(baseUrl = ''): HostBridge {
     request,
     subscribe,
     async openInEditor() {
-      throw new Error('网页版不能直接打开本机编辑器')
+      throw new Error(t('网页版不能直接打开本机编辑器'))
     },
   }
 }

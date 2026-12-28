@@ -6,6 +6,7 @@ import type {
   WorkflowTemplate,
 } from '../../protocol/types'
 import { joinParts } from '../labels'
+import { localizedLabels, t } from '../../i18n'
 
 export interface StudySetup {
   workflow: WorkflowTemplate | null
@@ -23,19 +24,20 @@ export const DEFAULT_SETUP: StudySetup = {
   manualSeats: null,
 }
 
-export const MODE_DESCRIPTIONS: Record<WorkflowMode, string> = {
+export const MODE_DESCRIPTIONS = localizedLabels<WorkflowMode>({
   quick: '作答 → 汇总',
   auto: '作答 → 审查 → 按分歧复核 → 汇总',
   full: '作答 → 审查 → 强制复核 → 汇总',
-}
+})
 
 type TextKey = 'name' | 'brief' | 'requirement' | 'output'
 
-export const WORKFLOW_FIELDS: { key: TextKey; label: string; hint: string; max: number }[] = [
-  { key: 'name', label: '模板名称', hint: '输入新名称可另存', max: 40 },
-  { key: 'brief', label: '研究目标', hint: '每轮都会附加的研究要求', max: 600 },
-  { key: 'requirement', label: '材料说明', hint: '说明需要哪些文件或项目资料', max: 240 },
-  { key: 'output', label: '交付格式', hint: '报告结构、语言和验收要求', max: 400 },
+/** The limits match the engine. */
+export const workflowFields = (): { key: TextKey; label: string; hint: string; max: number }[] => [
+  { key: 'name', label: t('模板名称'), hint: t('输入新名称可另存'), max: 40 },
+  { key: 'brief', label: t('研究目标'), hint: t('每轮都会附加的研究要求'), max: 600 },
+  { key: 'requirement', label: t('材料说明'), hint: t('说明需要哪些文件或项目资料'), max: 240 },
+  { key: 'output', label: t('交付格式'), hint: t('报告结构、语言和验收要求'), max: 400 },
 ]
 
 export function emptyWorkflow(): WorkflowTemplate {
@@ -71,7 +73,7 @@ export function workflowFromSetup(setup: StudySetup): WorkflowTemplate | null {
 
 /** Names the first empty field, or returns an empty string when the template is complete. */
 export function missingWorkflowField(workflow: WorkflowTemplate): string {
-  return WORKFLOW_FIELDS.find((field) => !workflow[field.key].trim())?.label ?? ''
+  return workflowFields().find((field) => !workflow[field.key].trim())?.label ?? ''
 }
 
 export function unavailableSeats(setup: StudySetup, snapshot: RoomSnapshot): string[] {
@@ -91,16 +93,16 @@ export function studyOptions(
   materialCount: number,
 ): StudyOptions {
   const missingSeats = unavailableSeats(setup, snapshot)
-  if (missingSeats.length) throw new Error(`缺少席位 ${missingSeats.join('、')}，请重新选择`)
+  if (missingSeats.length) throw new Error(t('缺少席位 {names}，请重新选择', { names: missingSeats.join(t('、')) }))
   if (setup.manualSeats && setup.manualSeats.length < 2) {
-    throw new Error('独立研究至少需要两位成员')
+    throw new Error(t('独立研究至少需要两位成员'))
   }
   const workflow = workflowFromSetup(setup)
   if (workflow) {
     const missingField = missingWorkflowField(workflow)
-    if (missingField) throw new Error(`请补全工作流的${missingField}`)
+    if (missingField) throw new Error(t('请补全工作流的{missingField}', { missingField }))
     if (materialCount < workflow.minFiles) {
-      throw new Error(`此工作流至少需要 ${workflow.minFiles} 份材料`)
+      throw new Error(t('此工作流至少需要 {minFiles} 份材料', { minFiles: workflow.minFiles }))
     }
   }
   return {
@@ -113,5 +115,5 @@ export function studyOptions(
 
 /** Short text for the settings button, such as `论文审查 · 3 人`. */
 export function setupSummary({ workflow, manualSeats }: StudySetup): string {
-  return joinParts(workflow && (workflow.name || '新工作流'), manualSeats && `${manualSeats.length} 人`)
+  return joinParts(workflow && (workflow.name || t('新工作流')), manualSeats && t('{count} 人', { count: manualSeats.length }))
 }

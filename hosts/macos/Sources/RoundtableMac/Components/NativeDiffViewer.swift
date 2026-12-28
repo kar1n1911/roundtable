@@ -2,7 +2,11 @@ import SwiftUI
 
 /// Read-only viewer for a delivered plan: a file tree and the changes of the chosen file.
 struct NativeDiffViewer: View {
-    enum Mode: String, CaseIterable { case split = "并排", unified = "合并" }
+    enum Mode: String, CaseIterable {
+        case split = "并排"
+        case unified = "合并"
+        var label: String { tr(rawValue, self == .split ? "Side by side" : "Unified") }
+    }
 
     @Environment(\.rtTheme) private var theme
     var diff: PlanDiff
@@ -22,13 +26,13 @@ struct NativeDiffViewer: View {
         let selected = files.first { $0.path == selectedPath } ?? files.first
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 9) {
-                Text("改动 \(files.count) 个文件").fontWeight(.medium)
+                Text(tr("改动 \(files.count) 个文件", "Files changed: \(files.count)")).fontWeight(.medium)
                 LineCounts(added: files.map(\.added).reduce(0, +), removed: files.map(\.removed).reduce(0, +))
                 Chip(text: diff.branch)
                 Spacer()
                 GlassPills(
-                    "显示方式", selection: $mode, options: Mode.allCases
-                ) { $0.rawValue }
+                    tr("显示方式", "View"), selection: $mode, options: Mode.allCases
+                ) { $0.label }
             }
             .padding(12)
             Divider()
@@ -44,7 +48,7 @@ struct NativeDiffViewer: View {
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
             } else {
-                Hint("没有可显示的改动。").padding(14)
+                Hint(tr("没有可显示的改动。", "No changes to show.")).padding(14)
             }
         }
         .card(padding: 0, isSolid: true)
@@ -77,14 +81,16 @@ private struct DiffFileTree: View {
         let folders = Dictionary(grouping: files) { ($0.path as NSString).deletingLastPathComponent }
         VStack(alignment: .leading, spacing: 2) {
             ForEach(folders.keys.sorted(), id: \.self) { folder in
-                Label(folder.isEmpty ? "项目根目录" : folder, systemImage: "folder")
+                Label(folder.isEmpty ? tr("项目根目录", "Project root") : folder, systemImage: "folder")
                     .font(theme.small)
                     .foregroundStyle(theme.muted)
                     .lineLimit(1)
                     .truncationMode(.head)
                     .padding(.top, 5)
                 ForEach(folders[folder] ?? []) { file in
-                    Button { onSelect(file.path) } label: {
+                    Button {
+                        onSelect(file.path)
+                    } label: {
                         HStack {
                             Text((file.path as NSString).lastPathComponent).font(theme.mono).lineLimit(1)
                             Spacer(minLength: 4)
@@ -92,7 +98,9 @@ private struct DiffFileTree: View {
                         }
                         .padding(.horizontal, 8)
                         .frame(height: 26)
-                        .background(file.path == selected ? theme.accent.opacity(0.13) : .clear, in: .rect(cornerRadius: 5))
+                        .background(
+                            file.path == selected ? theme.accent.opacity(0.13) : .clear, in: .rect(cornerRadius: 5)
+                        )
                         .contentShape(.rect)
                     }
                     .buttonStyle(.plain)

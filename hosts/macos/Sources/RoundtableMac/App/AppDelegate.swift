@@ -56,11 +56,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let working = store.statuses.filter(\.value.isWorking)
         guard store.supervisor.ownsEngine, !working.isEmpty else { return .terminateNow }
         let alert = NSAlert()
-        alert.messageText = "退出会中断正在进行的工作"
-        let lines = working.map { "\(store.roomTitle($0.key)) · \($0.value.rawValue)" }.sorted()
-        alert.informativeText = lines.joined(separator: "\n") + "\n\n只关闭窗口时，工作会在菜单栏中继续。"
-        alert.addButton(withTitle: "继续工作")
-        alert.addButton(withTitle: "仍要退出").hasDestructiveAction = true
+        alert.messageText = tr("退出会中断正在进行的工作", "Quitting will interrupt active work")
+        let lines = working.map { "\(store.roomTitle($0.key)) · \($0.value.label)" }.sorted()
+        alert.informativeText =
+            lines.joined(separator: "\n")
+            + tr("\n\n只关闭窗口时，工作会在菜单栏中继续。", "\n\nClose the window to keep working from the menu bar.")
+        alert.addButton(withTitle: tr("继续工作", "Keep Working"))
+        alert.addButton(withTitle: tr("仍要退出", "Quit Anyway")).hasDestructiveAction = true
         return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
     }
 

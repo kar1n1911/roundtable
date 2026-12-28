@@ -62,10 +62,12 @@ struct StudyView: Hashable, Sendable {
 
     func statusLabel(of stage: String) -> String {
         switch status(of: stage) {
-        case .published: "已公开"
-        case .running: total.map { "\(submitted ?? 0) / \($0) 已交" } ?? "进行中"
-        case .skipped: "无需复核"
-        case .waiting: "等待"
+        case .published: tr("已公开", "Published")
+        case .running:
+            total.map { tr("\(submitted ?? 0) / \($0) 已交", "\(submitted ?? 0) / \($0) submitted") }
+                ?? tr("进行中", "In progress")
+        case .skipped: tr("无需复核", "No verification needed")
+        case .waiting: tr("等待", "Waiting")
         }
     }
 }

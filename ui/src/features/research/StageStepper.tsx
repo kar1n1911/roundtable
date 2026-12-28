@@ -4,6 +4,7 @@ import { Icon } from '../../components/icons'
 import type { StudyPhase } from '../../protocol/types'
 import type { StudyView } from '../../state/room-views'
 import { phaseLabel } from '../labels'
+import { t } from '../../i18n'
 
 const ALL_STAGES: StudyPhase[] = ['answer', 'review', 'verify', 'summary']
 const QUICK_STAGES: StudyPhase[] = ['answer', 'summary']
@@ -11,13 +12,13 @@ const QUICK_STAGES: StudyPhase[] = ['answer', 'summary']
 const firstSeen = new Map<string, number>()
 
 function stageStatus(stage: StudyPhase, study: StudyView): string {
-  if (study.published.includes(stage)) return '已公开'
+  if (study.published.includes(stage)) return t('已公开')
   if (stage === study.phase) {
-    return study.total === null ? '进行中' : `${study.submitted ?? 0} / ${study.total} 已交`
+    return study.total === null ? t('进行中') : t('{submitted} / {total} 已交', { submitted: study.submitted ?? 0, total: study.total })
   }
   // No seat raised a dispute, so the round went straight to the summary.
   const skippedVerify = stage === 'verify' && ['summary', 'done'].includes(study.phase)
-  return skippedVerify ? '无需复核' : '等待'
+  return skippedVerify ? t('无需复核') : t('等待')
 }
 
 function clock(totalSeconds: number): string {
@@ -35,7 +36,7 @@ function ElapsedTimer({ study }: { study: StudyView }) {
   if (!firstSeen.has(study.round)) firstSeen.set(study.round, Date.now())
   const seenSeconds = (now - firstSeen.get(study.round)!) / 1000
   const seconds = Math.max(0, study.elapsedSeconds ?? seenSeconds)
-  const title = study.elapsedSeconds === null ? '从本页首次看到这一轮开始计时' : '本轮用时'
+  const title = study.elapsedSeconds === null ? t('从本页首次看到这一轮开始计时') : t('本轮用时')
   return (
     <span className="font-mono text-muted tabular-nums" title={title}>
       {clock(seconds)}
@@ -48,7 +49,7 @@ export function StageStepper({ study }: { study: StudyView }) {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
-        <h3 className="text-[15px]">研究进度</h3>
+        <h3 className="text-[15px]">{t('研究进度')}</h3>
         {study.active && <ElapsedTimer study={study} />}
       </div>
       <ol className="grid grid-cols-2 gap-3 md:flex md:items-start">

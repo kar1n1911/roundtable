@@ -8,7 +8,9 @@ import type {
   StudyMaterial,
   WorkflowTemplate,
 } from '../protocol/types'
-import { DEFAULT_STYLE, type StyleId } from './theme'
+import type { Locale } from '../i18n'
+import type { RoomStatus } from './room-views'
+import { DEFAULT_PREFERENCES, type Preferences } from './theme'
 
 export type StudioTab = 'research' | 'plan' | 'discussion' | 'tasks' | 'history' | 'members'
 
@@ -32,12 +34,12 @@ export interface ConfirmRequest {
   onConfirm: () => unknown
 }
 
-export interface StudioState {
+export interface StudioState extends Preferences {
   /** Empty until the first room has been chosen. */
   room: string
   rooms: RoomListEntry[]
-  /** What is going on in the rooms that are not open, as a short label. */
-  roomStatuses: ReadonlyMap<string, string>
+  /** What is going on in the rooms that are not open. */
+  roomStatuses: ReadonlyMap<string, RoomStatus | null>
   activeTab: StudioTab
   /** Null while the room is loading. */
   snapshot: RoomSnapshot | null
@@ -49,7 +51,8 @@ export interface StudioState {
   notice: Notice | null
   /** The question the user has to answer before a risky action runs. */
   confirmation: ConfirmRequest | null
-  style: StyleId
+  /** The language `localeSetting` resolves to. */
+  locale: Locale
   forms: Readonly<Record<string, unknown>>
   /** Rooms with a short command on its way; a second one in the same room must wait. */
   submitting: ReadonlySet<string>
@@ -76,7 +79,8 @@ const INITIAL_STATE: StudioState = {
   continuation: null,
   notice: null,
   confirmation: null,
-  style: DEFAULT_STYLE,
+  ...DEFAULT_PREFERENCES,
+  locale: 'zh',
   forms: {},
   submitting: new Set(),
   drafting: new Map(),
@@ -138,8 +142,8 @@ export class StudioStore {
     this.update({ snapshot })
   }
 
-  setRoomStatus(room: string, status: string): void {
-    if ((this.current.roomStatuses.get(room) ?? '') === status) return
+  setRoomStatus(room: string, status: RoomStatus | null): void {
+    if ((this.current.roomStatuses.get(room) ?? null) === status) return
     this.update({ roomStatuses: new Map(this.current.roomStatuses).set(room, status) })
   }
 

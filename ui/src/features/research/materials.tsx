@@ -4,6 +4,7 @@ import { useStudio, useStudioState } from '../../app/studio'
 import { Button, CodeBlock, Disclosure } from '../../components/ui'
 import { MAX_MATERIALS, addMaterial } from '../../materials/extract-material'
 import { errorMessage } from '../../state/errors'
+import { t } from '../../i18n'
 
 export interface MaterialReader {
   /** True while text is being extracted; a study must not start then. */
@@ -44,23 +45,23 @@ export function MaterialButton({ reading, addFiles }: MaterialReader) {
   const { run } = useStudio()
   const input = useRef<HTMLInputElement>(null)
   const count = useStudioState((state) => state.materials.length)
-  const label = count ? `材料 ${count}/${MAX_MATERIALS}` : '材料'
+  const label = count ? t('材料 {count}/{MAX_MATERIALS}', { count, MAX_MATERIALS }) : t('材料')
   return (
     <>
       <Button
         icon="file"
         disabled={reading}
-        title=".docx 或 UTF-8 文本，每份最多 6 MiB，可直接拖入"
+        title={t('.docx 或 UTF-8 文本，每份最多 6 MiB，可直接拖入')}
         onPress={() => input.current?.click()}
       >
-        {reading ? '正在提取文字…' : label}
+        {reading ? t('正在提取文字…') : label}
       </Button>
       <input
         ref={input}
         type="file"
         multiple
         hidden
-        aria-label="添加材料"
+        aria-label={t('添加材料')}
         onChange={(event) => {
           const files = Array.from(event.target.files ?? [])
           // Without this, picking the same file again would not fire a change.
@@ -82,7 +83,7 @@ export function MaterialList() {
         <li key={material.name} className="material flex items-start gap-2">
           <Disclosure
             className="min-w-0 flex-1"
-            summary={`${material.name} · ${material.text.length} 字符${material.clipped ? ' · 已节选' : ''}`}
+            summary={t('{name} · {count} 字符{value}', { name: material.name, count: material.text.length, value: material.clipped ? t(' · 已节选') : '' })}
           >
             <CodeBlock>{material.text}</CodeBlock>
           </Disclosure>
@@ -90,7 +91,7 @@ export function MaterialList() {
             variant="ghost"
             onPress={() => store.update({ materials: materials.filter((item) => item !== material) })}
           >
-            移除
+            {t('移除')}
           </Button>
         </li>
       ))}

@@ -11,6 +11,7 @@ import type {
 import { errorMessage } from './errors'
 import { readPlan, roomStatus } from './room-views'
 import type { StudioStore } from './store'
+import { t } from '../i18n'
 
 /** Safety net for events lost while the machine slept or the stream was reconnecting. */
 const POLL_INTERVAL_MS = 15_000
@@ -202,12 +203,12 @@ export class StudioController {
   private reserve(room: string, kind: CommandKind): void {
     const { submitting, drafting, snapshot } = this.store.state
     if (kind === 'draft') {
-      if (drafting.has(room)) throw new Error('正在起草计划，请等待完成或先停止')
+      if (drafting.has(room)) throw new Error(t('正在起草计划，请等待完成或先停止'))
       this.store.update({ notice: null })
       this.store.setDrafting(room, { previousVersion: planVersion(snapshot), answerLost: false })
     }
     if (kind === 'short') {
-      if (submitting.has(room)) throw new Error('正在提交，请稍后再试')
+      if (submitting.has(room)) throw new Error(t('正在提交，请稍后再试'))
       this.store.setSubmitting(room, true)
     }
   }

@@ -8,8 +8,10 @@ struct LiveIsland: View {
     var body: some View {
         ZStack {
             if store.isDrafting {
-                island("正在起草计划", detail: "可以先切换到其他项目", workspace: .plan) {
-                    ActionButton("停止起草", symbol: "stop.fill", kind: .danger, action: requestStop)
+                island(
+                    tr("正在起草计划", "Drafting plan"), detail: tr("可以先切换到其他项目", "You can switch projects"), workspace: .plan
+                ) {
+                    ActionButton(tr("停止起草", "Stop Drafting"), symbol: "stop.fill", kind: .danger, action: requestStop)
                         .disabled(!store.isOnline)
                 }
             } else if let study = store.study, study.isActive {
@@ -17,7 +19,10 @@ struct LiveIsland: View {
                     ElapsedTime(study: study)
                 }
             } else if let plan = store.plan, plan.status == "running" {
-                island("计划 v\(plan.version) 执行中", detail: plan.goal.shortened(to: 40), workspace: .plan) { EmptyView() }
+                island(
+                    tr("计划 v\(plan.version) 执行中", "Running plan v\(plan.version)"), detail: plan.goal.shortened(to: 40),
+                    workspace: .plan
+                ) { EmptyView() }
             }
         }
         .animation(.spring(duration: 0.4), value: store.isRoomLocked)
@@ -38,7 +43,7 @@ struct LiveIsland: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .help("前往\(workspace.title)")
+            .help(tr("前往\(workspace.title)", "Go to \(workspace.title)"))
             trailing()
         }
         .padding(.horizontal, 16)
@@ -52,7 +57,9 @@ struct LiveIsland: View {
 
     private func requestStop() {
         store.confirmation = ConfirmRequest(
-            title: "停止起草？", message: "本次结果会丢弃，已消耗的额度不会退回。", actionLabel: "停止起草",
+            title: tr("停止起草？", "Stop drafting?"),
+            message: tr("本次结果会丢弃，已消耗的额度不会退回。", "The draft will be discarded. Used quota cannot be refunded."),
+            actionLabel: tr("停止起草", "Stop Drafting"),
             isDestructive: true, action: store.stopDraft)
     }
 }

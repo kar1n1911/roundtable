@@ -9,7 +9,7 @@ struct PlanTasksView: View {
     var body: some View {
         let isWaiting = { (task: PlanView.Task) in plan.progress[task.id]?.awaitsDecision == true }
         HStack {
-            Heading("任务 · \(plan.tasks.count)")
+            Heading(tr("任务 · \(plan.tasks.count)", "Tasks · \(plan.tasks.count)"))
             Spacer()
             if !plan.progress.isEmpty { Text(summary).font(theme.small.monospacedDigit()).foregroundStyle(theme.muted) }
         }
@@ -23,7 +23,9 @@ struct PlanTasksView: View {
     private var summary: String {
         let states = plan.tasks.map { plan.progress[$0.id]?.state ?? "" }
         let counted = states.count { $0 != "replaced" && $0 != "dropped" }
-        return "已完成 \(states.count { $0 == "integrated" }) / \(counted)"
+        return tr(
+            "已完成 \(states.count { $0 == "integrated" }) / \(counted)",
+            "Completed \(states.count { $0 == "integrated" }) / \(counted)")
     }
 }
 
@@ -44,18 +46,21 @@ private struct PlanTaskCard: View {
                 }
             }
             if let progress, progress.awaitsDecision { DecisionPrompt(task: task, progress: progress) }
-            if let error = progress?.error, !error.isEmpty { Warning(error) }
+            if let error = progress?.error, !error.isEmpty { Warning(Labels.diagnostic(error)) }
             if !task.acceptance.isEmpty {
                 Text(task.acceptance).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
             VStack(alignment: .leading, spacing: 6) {
-                boundary("依赖", "arrow.right", task.deps, empty: "无，可并行")
-                boundary("可写", "pencil", task.files, tone: \.good)
-                boundary("只读", "lock", task.inputs)
+                boundary(
+                    tr("依赖", "Dependencies"), "arrow.right", task.deps, empty: tr("无，可并行", "None, can run in parallel"))
+                boundary(tr("可写", "Writable"), "pencil", task.files, tone: \.good)
+                boundary(tr("只读", "Read-only"), "lock", task.inputs)
             }
             if !task.checks.isEmpty { checks }
             if let feedback = progress?.feedback, !feedback.isEmpty, progress?.isFinished == false {
-                DisclosureGroup("最近反馈") { CodeBlock(text: feedback, language: "日志").padding(.top, 6) }
+                DisclosureGroup(tr("最近反馈", "Latest feedback")) {
+                    CodeBlock(text: feedback, language: tr("日志", "Log")).padding(.top, 6)
+                }
             }
         }
         .card(needsAttention: progress?.awaitsDecision == true, isSolid: true)
@@ -68,27 +73,32 @@ private struct PlanTaskCard: View {
 
     private func boundary(
         _ label: String, _ symbol: String, _ values: [String], tone: KeyPath<ThemePalette, Tone> = \.neutral,
-        empty: String = "无"
+        empty: String = tr("无", "None")
     ) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Label(label, systemImage: symbol)
                 .font(theme.small)
                 .foregroundStyle(theme.muted)
                 .frame(width: 62, alignment: .leading)
-            if values.isEmpty { Hint(empty) } else {
+            if values.isEmpty {
+                Hint(empty)
+            } else {
                 FlowLayout(spacing: 5) { ForEach(values, id: \.self) { Chip(text: $0, tone: tone) } }
             }
         }
     }
 
     private var checks: some View {
-        DisclosureGroup("自动检查 · \(task.checks.count) 项") {
+        DisclosureGroup(tr("自动检查 · \(task.checks.count) 项", "Checks · \(task.checks.count)")) {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(Array(task.checks.enumerated()), id: \.offset) { _, check in
                     HStack {
                         Badge(check.mustKeepPassing ? "keep" : "new", check.mustKeepPassing ? \.neutral : \.info)
                         Text(check.name)
-                        Hint(check.mustKeepPassing ? "改动前后都要通过" : "改动前必须失败")
+                        Hint(
+                            check.mustKeepPassing
+                                ? tr("改动前后都要通过", "Must pass before and after")
+                                : tr("改动前必须失败", "Must fail before changes"))
                     }
                     CodeBlock(text: check.script, language: "script")
                 }
@@ -107,12 +117,19 @@ private struct DecisionPrompt: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text(progress.question.isEmpty ? "需要你决定是否重试该任务。" : progress.question).textSelection(.enabled)
+            Text(
+                progress.question.isEmpty
+                    ? tr("需要你决定是否重试该任务。", "Decide whether to retry this task.") : progress.question
+            ).textSelection(.enabled)
             HStack {
-                ActionButton("再试一次", symbol: "arrow.clockwise", kind: .primary) { try await decide(.retry) }
-                ActionButton("放弃该任务", kind: .danger) {
+                ActionButton(tr("再试一次", "Retry"), symbol: "arrow.clockwise", kind: .primary) {
+                    try await decide(.retry)
+                }
+                ActionButton(tr("放弃该任务", "Drop Task"), kind: .danger) {
                     store.confirmation = ConfirmRequest(
-                        title: "放弃任务 \(task.id)？", message: "其余任务会继续执行。", actionLabel: "放弃", isDestructive: true
+                        title: tr("放弃任务 \(task.id)？", "Drop task \(task.id)?"),
+                        message: tr("其余任务会继续执行。", "Other tasks will continue."), actionLabel: tr("放弃", "Drop"),
+                        isDestructive: true
                     ) { try await decide(.drop) }
                 }
             }

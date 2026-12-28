@@ -7,11 +7,12 @@ import type { ContinuationKind } from '../../protocol/types'
 import { readPlan } from '../../state/room-views'
 import { CONTINUATION_LABELS, phaseLabel, shortRound } from '../labels'
 import { ReportDocuments, type ReportLayout } from './ReportDocuments'
+import { t } from '../../i18n'
 
 const CONTINUATION_KINDS: ContinuationKind[] = ['ask', 'experiment', 'review', 'revise']
-const LAYOUTS: { value: ReportLayout; label: string }[] = [
-  { value: 'arena', label: '并排竞技场' },
-  { value: 'reader', label: '单栏精读' },
+const layouts = (): { value: ReportLayout; label: string }[] => [
+  { value: 'arena', label: t('并排竞技场') },
+  { value: 'reader', label: t('单栏精读') },
 ]
 /** The engine refuses longer ideas. */
 const MAX_GOAL_LENGTH = 4000
@@ -32,7 +33,7 @@ async function copyMarkdown({ controller, notify, store }: Studio, report: Publi
     }
   }
   await navigator.clipboard.writeText(sections.join('\n\n'))
-  notify(`已复制 ${shortRound(report.round)} 的 Markdown 报告`)
+  notify(t('已复制 {round} 的 Markdown 报告', { round: shortRound(report.round) }))
 }
 
 /** Fills in the idea, or a change request while a draft waits. The user still sends it. */
@@ -41,7 +42,7 @@ async function planFromReport({ controller, navigate, store }: Studio, report: P
   const phase = report.phases.at(-1) ?? 'summary'
   const documents = await controller.loadReport(room, report.round, phase)
   const conclusion = documents.map((entry) => entry.body).join('\n\n')
-  const goal = `根据研究结论制定计划。\n\n研究题目：${report.question}\n\n研究结论：\n${conclusion}`
+  const goal = t('根据研究结论制定计划。\n\n研究题目：{question}\n\n研究结论：\n{conclusion}', { question: report.question, conclusion })
   const hasDraft = snapshot !== null && readPlan(snapshot)?.status === 'draft'
   store.setForm(room, hasDraft ? 'plan-change' : 'plan', goal.slice(0, MAX_GOAL_LENGTH))
   navigate('plan')
@@ -66,7 +67,7 @@ function ReportActions({ report, phase }: { report: PublishedRound; phase: strin
       ))}
       {hasProject && (
         <Button icon="plan" onPress={() => planFromReport(studio, report)}>
-          据此生成计划
+          {t('据此生成计划')}
         </Button>
       )}
     </Row>
@@ -96,25 +97,25 @@ export function ReportView({ report, canContinue, initialPhase = '' }: ReportVie
     <section className="flex flex-col gap-3">
       <Row className="justify-between">
         <Segmented
-          label="已公开的阶段"
+          label={t('已公开的阶段')}
           value={phase}
           options={phases.map((value) => ({ value, label: phaseLabel(value) }))}
           onChange={choosePhase}
         />
-        <Button icon="copy" title="复制全部已公开阶段" onPress={() => copyMarkdown(studio, report)}>
-          复制 Markdown
+        <Button icon="copy" title={t('复制全部已公开阶段')} onPress={() => copyMarkdown(studio, report)}>
+          {t('复制 Markdown')}
         </Button>
       </Row>
       {data && data.length > 1 && (
         <Row className="justify-between">
-          <Segmented label="阅读方式" value={layout} options={LAYOUTS} onChange={setLayout} />
-          <Checkbox label="显示作者" checked={named} onChange={setNamed} />
+          <Segmented label={t('阅读方式')} value={layout} options={layouts()} onChange={setLayout} />
+          <Checkbox label={t('显示作者')} checked={named} onChange={setNamed} />
         </Row>
       )}
       {data ? (
         <ReportDocuments key={phase} documents={data} layout={layout} named={named} />
       ) : (
-        <ResourceStatus failure={failure} loadingText="正在读取已公开的稿件…" retry={retry} />
+        <ResourceStatus failure={failure} loadingText={t('正在读取已公开的稿件…')} retry={retry} />
       )}
       {canContinue && <ReportActions report={report} phase={phase} />}
     </section>

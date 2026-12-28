@@ -13,6 +13,19 @@
   --rt-bezel: 0px;
 }
 
+/* The fonts a user can choose. The picker shows each name in its own stack. */
+:root {
+  --rt-stack-sans:
+    'Geist', 'Plus Jakarta Sans', 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei UI', sans-serif;
+  --rt-stack-serif:
+    'Newsreader', 'Instrument Serif', 'New York', 'Songti SC', 'STSong', Georgia, serif;
+  --rt-stack-rounded:
+    ui-rounded, 'SF Pro Rounded', 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  --rt-stack-mono:
+    'Geist Mono', 'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'PingFang SC', ui-monospace, monospace;
+}
+
 :root,
 [data-style='paper'] {
   color-scheme: light;
@@ -119,4 +132,44 @@
   --rt-radius-control: 999px;
   --rt-radius-card: 12px;
   --rt-bezel: 4px;
+}
+
+/*
+ * Font and text size on top of a style. They only match the root, so the previews in the picker
+ * keep the fonts of their style, and they come last to win over the style itself.
+ */
+:root[data-font='sans'] {
+  --rt-font-sans: var(--rt-stack-sans);
+  --rt-font-heading: var(--rt-stack-sans);
+}
+
+:root[data-font='serif'] {
+  --rt-font-sans: var(--rt-stack-serif);
+  --rt-font-heading: var(--rt-stack-serif);
+}
+
+:root[data-font='rounded'] {
+  --rt-font-sans: var(--rt-stack-rounded);
+  --rt-font-heading: var(--rt-stack-rounded);
+}
+
+:root[data-font='mono'] {
+  --rt-font-sans: var(--rt-stack-mono);
+  --rt-font-heading: var(--rt-stack-mono);
+}
+
+:root[data-font-scale='compact'] {
+  --rt-text-size: 13px;
+}
+
+:root[data-font-scale='large'] {
+  --rt-text-size: 15.5px;
+}
+
+:root[data-style='obsidian'][data-font-scale='compact'] {
+  --rt-text-size: 12.5px;
+}
+
+:root[data-style='obsidian'][data-font-scale='large'] {
+  --rt-text-size: 14.5px;
 }

@@ -2,6 +2,7 @@
 import type { RpcMethod, RpcParams, RpcResult } from '../protocol/types'
 import { browserStorage, createHttpBridge, roomFromEventData } from './http-bridge'
 import type { HostBridge, HostEventListener, OpenFileRequest, Unsubscribe } from './types'
+import { t } from '../i18n'
 
 interface TauriInternals {
   invoke<Result>(command: string, args?: Record<string, unknown>): Promise<Result>
@@ -72,7 +73,7 @@ function subscribeToShell(internals: TauriInternals, listener: HostEventListener
  */
 export async function createTauriBridge(): Promise<HostBridge> {
   const internals = window.__TAURI_INTERNALS__
-  if (!internals) throw new Error('当前页面不在圆桌桌面版中')
+  if (!internals) throw new Error(t('当前页面不在圆桌桌面版中'))
   const hasShellAccess = await internals.invoke('desktop_info').then(
     () => true,
     () => false,

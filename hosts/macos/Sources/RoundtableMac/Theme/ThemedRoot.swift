@@ -1,6 +1,7 @@
 import SwiftUI
 
 extension EnvironmentValues {
+    @Entry var rtLanguage: ResolvedLanguage = .zh
     @Entry var rtTheme = ThemePalette.paper
 }
 
@@ -19,11 +20,18 @@ extension VisualStyle {
 }
 
 private struct ThemedRoot: ViewModifier {
+    @AppStorage(AppLanguage.storageKey) private var language = AppLanguage.system
+    @AppStorage(AppFont.storageKey) private var family = AppFont.theme
+    @AppStorage(AppFontScale.storageKey) private var scale = AppFontScale.regular
     @AppStorage(VisualStyle.storageKey) private var style = VisualStyle.paper
 
     func body(content: Content) -> some View {
-        let theme = style.palette
+        let theme = style.palette.applying(font: family, scale: scale)
+        let resolved = language.resolve()
         content
+            .environment(\.rtLanguage, resolved)
+            .environment(\.locale, resolved.locale)
+            .onChange(of: language, initial: true) { L10n.shared.select(language) }
             .environment(\.rtTheme, theme)
             .environment(\.colorScheme, theme.colorScheme)
             .tint(theme.accent)
@@ -86,7 +94,8 @@ struct CardModifier: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous)
         let border = needsAttention ? theme.warn.ink.opacity(0.55) : theme.line
-        let card = content
+        let card =
+            content
             .padding(padding ?? theme.spacing)
             .frame(maxWidth: .infinity, alignment: .leading)
         if theme.isLiquid, !isSolid {

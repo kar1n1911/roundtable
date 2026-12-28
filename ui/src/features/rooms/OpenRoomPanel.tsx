@@ -5,6 +5,7 @@ import { TextField } from '../../components/fields'
 import { Icon } from '../../components/icons'
 import { Button, Hint } from '../../components/ui'
 import type { DirectoryOpenMode } from '../../protocol/types'
+import { t } from '../../i18n'
 
 const LOUNGE_ROOM = 'main'
 /** The engine accepts the same names. */
@@ -25,13 +26,13 @@ export function OpenRoomPanel({ onNavigate }: { onNavigate(): void }) {
 
   async function openDirectory(mode: DirectoryOpenMode): Promise<void> {
     const directory = path.trim()
-    if (!directory) throw new Error('请填写项目目录')
+    if (!directory) throw new Error(t('请填写项目目录'))
     await controller.openDirectory(directory, mode)
     finish()
   }
 
   async function enterRoom(room: string): Promise<void> {
-    if (!ROOM_NAME.test(room)) throw new Error('房间名只能包含文字、数字、下划线和连字符，最多 48 个字符')
+    if (!ROOM_NAME.test(room)) throw new Error(t('房间名只能包含文字、数字、下划线和连字符，最多 48 个字符'))
     await controller.selectRoom(room)
     finish()
   }
@@ -46,39 +47,39 @@ export function OpenRoomPanel({ onNavigate }: { onNavigate(): void }) {
         onClick={() => setOpen(!open)}
       >
         <Icon name="plus" />
-        打开项目或房间
+        {t('打开项目或房间')}
       </button>
       {open && (
         <div className="flex flex-col gap-2 rounded-card border border-line bg-surface p-2.5">
           <TextField
             id="project-path"
-            label="项目目录"
+            label={t('项目目录')}
             value={path}
-            placeholder="绝对路径"
+            placeholder={t('绝对路径')}
             onChange={setPath}
           />
           <Button icon="folder" variant="primary" onPress={() => openDirectory('existing')}>
-            打开现有目录
+            {t('打开现有目录')}
           </Button>
           <Button icon="folderPlus" onPress={() => openDirectory('create_empty_folder')}>
-            新建空目录
+            {t('新建空目录')}
           </Button>
           <Button icon="branch" onPress={() => openDirectory('init_git_repo')}>
-            新建 Git 项目
+            {t('新建 Git 项目')}
           </Button>
-          <Hint>命令行成员会加载项目配置，只打开可信目录。</Hint>
+          <Hint>{t('命令行成员会加载项目配置，只打开可信目录。')}</Hint>
           <TextField
             id="room-name"
-            label="按名称进入房间"
+            label={t('按名称进入房间')}
             value={roomName}
             maxLength={48}
             onChange={setRoomName}
           />
           <Button icon="enter" onPress={() => enterRoom(roomName.trim())}>
-            进入房间
+            {t('进入房间')}
           </Button>
           <Button icon="lounge" onPress={() => enterRoom(LOUNGE_ROOM)}>
-            无项目讨论
+            {t('无项目讨论')}
           </Button>
         </div>
       )}

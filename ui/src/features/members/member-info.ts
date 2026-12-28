@@ -1,17 +1,22 @@
 import type { MemberHealth, MemberRecord, ProviderInfo } from '../../protocol/types'
 import type { Studio } from '../../app/create-studio'
+import { localizedLabels, t } from '../../i18n'
 
-const HEALTH_LABELS: Record<MemberHealth, string> = {
+const HEALTH_LABELS = localizedLabels<MemberHealth>({
   ok: '正常',
   cooldown: '冷却中',
   failed: '调用失败',
   confirm: '待确认',
-}
+})
 /** The engine stores a few states in English. */
-const STATE_LABELS: Record<string, string> = { idle: '空闲' }
+const STATE_LABELS: Readonly<Record<string, string>> = localizedLabels({
+  idle: '空闲',
+  空闲: '空闲',
+  工作中: '工作中',
+})
 
 export function memberStatus(member: MemberRecord): { label: string; tone: 'neutral' | 'good' | 'warn' } {
-  if (member.paused) return { label: member.excluded ? '已排除' : '已暂停', tone: 'neutral' }
+  if (member.paused) return { label: member.excluded ? t('已排除') : t('已暂停'), tone: 'neutral' }
   if (member.health !== 'ok') return { label: HEALTH_LABELS[member.health], tone: 'warn' }
   return { label: STATE_LABELS[member.state] ?? (member.state || HEALTH_LABELS.ok), tone: 'good' }
 }
@@ -26,7 +31,7 @@ export function companyLabel(member: MemberRecord, providers: ProviderInfo[]): s
 }
 
 export async function formTeam({ controller, notify, store }: Studio): Promise<void> {
-  notify('正在检测本机可用的模型…')
+  notify(t('正在检测本机可用的模型…'))
   const payload = { action: 'auto_form_team', room: store.state.room } as const
   await controller.execute({ domain: 'member', payload })
 }

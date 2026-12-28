@@ -11,8 +11,8 @@ enum ProjectApp: String, CaseIterable, Identifiable {
         case .cursor: "Cursor"
         case .vscode: "VS Code"
         case .orca: "Orca"
-        case .finder: "访达"
-        case .terminal: "终端"
+        case .finder: tr("访达", "Finder")
+        case .terminal: tr("终端", "Terminal")
         }
     }
 
@@ -37,9 +37,12 @@ enum ProjectApp: String, CaseIterable, Identifiable {
 
     @MainActor
     func open(_ url: URL) async throws {
-        guard let applicationURL else { throw UserError("没有找到 \(label)") }
+        guard let applicationURL else { throw UserError(tr("没有找到 \(label)", "Could not find \(label)")) }
         guard FileManager.default.fileExists(atPath: url.path) else {
-            throw UserError("\(url.lastPathComponent) 不在当前工作区中，合入后才能打开")
+            throw UserError(
+                tr(
+                    "\(url.lastPathComponent) 不在当前工作区中，合入后才能打开",
+                    "\(url.lastPathComponent) is outside the current workspace. Merge before opening."))
         }
         _ = try await NSWorkspace.shared.open(
             [url], withApplicationAt: applicationURL, configuration: NSWorkspace.OpenConfiguration())

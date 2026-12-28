@@ -19,10 +19,16 @@ struct StudyComposerView: View {
             if !draft.materials.isEmpty { MaterialChips() }
             ComposerEditor(
                 text: $store.draft.question,
-                placeholder: draft.continuation == nil ? "说说你的想法，或者哪里让你觉得不方便…" : "补充要求或问题…")
-            HStack {
-                ActionButton(isReading ? "正在提取文字…" : "材料", symbol: "plus") {
-                    await add(FilePanels.chooseFiles(message: "选择 .docx 或 UTF-8 文本，每份最多 6 MiB", allowsMany: true))
+                placeholder: draft.continuation == nil
+                    ? tr("说说你的想法，或者哪里让你觉得不方便…", "Describe an idea or a problem…")
+                    : tr("补充要求或问题…", "Add requirements or questions…"))
+            FlowLayout(spacing: 8) {
+                ActionButton(isReading ? tr("正在提取文字…", "Extracting text…") : tr("材料", "Materials"), symbol: "plus") {
+                    await add(
+                        FilePanels.chooseFiles(
+                            message: tr(
+                                "选择 .docx 或 UTF-8 文本，每份最多 6 MiB", "Choose .docx or UTF-8 text files, up to 6 MiB each"),
+                            allowsMany: true))
                 }
                 .disabled(isReading)
                 ActionButton(workflowLabel, symbol: "slider.horizontal.3") { isSettingsOpen.toggle() }
@@ -30,19 +36,21 @@ struct StudyComposerView: View {
                         StudySettingsView(snapshot: snapshot).themedPopover()
                     }
                 GlassPills(
-                    "输入预算", selection: $store.draft.setup.budget, options: [0, 32, 64, 96]
-                ) { $0 == 0 ? "自动" : $0 == 96 ? "96 KiB" : "\($0)" }
-                .help("每次调用的输入预算")
-                Spacer()
-                ActionButton("开始研究", symbol: "arrow.up", kind: .primary) { try store.startStudy() }
-                    .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(!canStart)
-                    .help("⌘↩")
+                    tr("输入预算", "Input budget"), selection: $store.draft.setup.budget, options: [0, 32, 64, 96]
+                ) { $0 == 0 ? tr("自动", "Auto") : $0 == 96 ? "96 KiB" : "\($0)" }
+                .help(tr("每次调用的输入预算", "Input budget per call"))
+
+                ActionButton(tr("开始研究", "Start Research"), symbol: "arrow.up", kind: .primary) {
+                    try store.startStudy()
+                }
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(!canStart)
+                .help("⌘↩")
             }
             if snapshot.enabledMembers.count < 2 {
                 HStack {
-                    Hint("独立研究至少需要两位成员。")
-                    ActionButton("去组队", kind: .ghost) { store.workspace = .members }
+                    Hint(tr("独立研究至少需要两位成员。", "Research requires at least two members."))
+                    ActionButton(tr("去组队", "Form Team"), kind: .ghost) { store.workspace = .members }
                 }
             }
         }
@@ -61,16 +69,17 @@ struct StudyComposerView: View {
 
     private var workflowLabel: String {
         let setup = store.draft.setup
-        let seats = setup.manualSeats.map { "\($0.count) 人" }
-        return [setup.workflow?.name ?? "自由研究", seats].compactMap { $0 }.joined(separator: " · ")
+        let seats = setup.manualSeats.map { tr("\($0.count) 人", "Seats: \($0.count)") }
+        return [setup.workflow?.displayCopy.name ?? tr("自由研究", "Open research"), seats].compactMap { $0 }.joined(
+            separator: " · ")
     }
 
     private func origin(_ source: ContinuationSource) -> some View {
         HStack {
             Label(Labels.source(source), systemImage: "link").fontWeight(.medium)
-            Hint("仅继承原题和此阶段的公开稿")
+            Hint(tr("仅继承原题和此阶段的公开稿", "Includes only the original question and published drafts from this phase"))
             Spacer()
-            ActionButton("移除来源", kind: .ghost) { store.draft.continuation = nil }
+            ActionButton(tr("移除来源", "Remove Source"), kind: .ghost) { store.draft.continuation = nil }
         }
         .padding(.horizontal, 9)
         .background(theme.accent.opacity(0.09), in: .rect(cornerRadius: theme.controlRadius))
@@ -107,8 +116,8 @@ private struct MaterialChips: View {
                 HStack(spacing: 5) {
                     Button(material.name, systemImage: "doc.text") { previewed = material.name }
                         .popover(isPresented: isPreviewed(material.name)) { preview(material).themedPopover() }
-                    if material.clipped { Badge("节选", \.warn) }
-                    Button("移除 \(material.name)", systemImage: "xmark") {
+                    if material.clipped { Badge(tr("节选", "Excerpt"), \.warn) }
+                    Button(tr("移除 \(material.name)", "Remove \(material.name)"), systemImage: "xmark") {
                         store.draft.materials.removeAll { $0.name == material.name }
                     }
                     .labelStyle(.iconOnly)

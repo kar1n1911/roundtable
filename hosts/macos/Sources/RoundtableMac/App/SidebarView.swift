@@ -6,7 +6,7 @@ struct SidebarView: View {
 
     var body: some View {
         List {
-            Section("工作区") {
+            Section(tr("工作区", "Workspaces")) {
                 ForEach(Workspace.allCases) { workspace in
                     SidebarRow(
                         title: workspace.title, symbol: workspace.symbol, isSelected: store.workspace == workspace
@@ -17,7 +17,7 @@ struct SidebarView: View {
                     }
                 }
             }
-            Section("项目") {
+            Section(tr("项目", "Projects")) {
                 ForEach(store.rooms) { entry in
                     SidebarRow(
                         title: entry.title, symbol: entry.project == nil ? "bubble.left" : "folder",
@@ -31,16 +31,20 @@ struct SidebarView: View {
                     .contextMenu {
                         if let project = entry.project {
                             ForEach(ProjectApp.installed) { app in
-                                Button("用\(app.label)打开") { store.perform { try await app.open(project.url) } }
+                                Button(tr("用\(app.label)打开", "Open in \(app.label)")) {
+                                    store.perform { try await app.open(project.url) }
+                                }
                             }
                         }
                     }
                 }
             }
             Section {
-                SidebarRow(title: "打开目录…", symbol: "folder.badge.plus", action: store.chooseProject)
-                SidebarRow(title: "新建 Git 项目…", symbol: "plus.square.on.square") { store.isCreatingProject = true }
-                SidebarRow(title: "无项目讨论室", symbol: "cup.and.saucer") {
+                SidebarRow(title: tr("打开目录…", "Open Folder…"), symbol: "folder.badge.plus", action: store.chooseProject)
+                SidebarRow(title: tr("新建 Git 项目…", "New Git Project…"), symbol: "plus.square.on.square") {
+                    store.isCreatingProject = true
+                }
+                SidebarRow(title: tr("无项目讨论室", "No Project"), symbol: "cup.and.saucer") {
                     store.perform { try await store.selectRoom("main") }
                 }
             }
@@ -68,7 +72,7 @@ private struct SidebarRow<Trailing: View>: View {
                 Image(systemName: symbol)
                     .foregroundStyle(isSelected ? theme.accent : theme.muted)
                     .frame(width: 18)
-                Text(title).lineLimit(1)
+                Text(title).font(theme.body).lineLimit(2)
                 Spacer(minLength: 4)
                 trailing
             }
@@ -80,7 +84,8 @@ private struct SidebarRow<Trailing: View>: View {
         .listRowBackground(
             RoundedRectangle(cornerRadius: 7)
                 .fill(isSelected ? theme.accent.opacity(0.13) : .clear)
-                .padding(.horizontal, 8))
+                .padding(.horizontal, 8)
+        )
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
@@ -93,7 +98,7 @@ extension SidebarRow where Trailing == EmptyView {
 
 struct StatusBadge: View {
     var status: RoomStatus
-    var body: some View { Badge(status.rawValue, status.isWorking ? \.good : \.warn) }
+    var body: some View { Badge(status.label, status.isWorking ? \.good : \.warn) }
 }
 
 private struct WorkspaceBadge: View {
@@ -132,7 +137,7 @@ private struct PermissionPicker: View {
             Picker(selection: selection) {
                 ForEach(WorkspacePermission.allCases, id: \.self) { Text($0.label).tag($0) }
             } label: {
-                Label("项目权限", systemImage: "lock.shield")
+                Label(tr("项目权限", "Project access"), systemImage: "lock.shield")
             }
             Hint(snapshot.permission.explanation)
         }

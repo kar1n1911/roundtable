@@ -1,7 +1,16 @@
 /** Read-only status model behind Orca's sidebar panel and status bar item. */
-import { PHASE_LABELS, PLAN_STATE_LABELS } from '../../ui/src/features/labels'
+import { PHASE_LABELS, PLAN_STATE_LABELS, ROOM_STATUS_LABELS } from '../../ui/src/features/labels'
 import { DEFAULT_USER_NAME, type RoomSnapshot } from '../../ui/src/protocol/types'
 import { planAttention, readPlan, readStudy } from '../../ui/src/state/room-views'
+import { type Locale, resolveLocale, t } from '../../ui/src/i18n'
+
+/** The Studio saves its language here, in the plugin's own store. */
+export const LOCALE_KEY = 'rt-ui-locale'
+
+/** Match Studio's system default for missing, unreadable or outdated preferences. */
+export function sidebarLocale(stored: unknown): Locale {
+  return stored === 'en' || stored === 'zh' ? stored : resolveLocale('system')
+}
 
 export interface SidebarSummary {
   online: boolean
@@ -42,13 +51,13 @@ function pendingDecisions(snapshot: RoomSnapshot): string[] {
   const pending: string[] = []
   const plan = readPlan(snapshot)
   const attention = planAttention(plan)
-  if (plan && attention) pending.push(`计划 v${plan.version} ${attention}`)
+  if (plan && attention) pending.push(t('计划 v{version} {label}', { version: plan.version, label: ROOM_STATUS_LABELS[attention] }))
   const reviews = snapshot.tasks.filter(
     (task) => task.state === 'review' && task.owner !== DEFAULT_USER_NAME,
   )
-  if (reviews.length) pending.push(`${reviews.length} 项任务待复核`)
+  if (reviews.length) pending.push(t('{count} 项任务待复核', { count: reviews.length }))
   if (readStudy(snapshot)?.seats.some((seat) => seat.needsRetry)) {
-    pending.push('研究有成员需要重试')
+    pending.push(t('研究有成员需要重试'))
   }
   return pending
 }
@@ -57,7 +66,7 @@ export function summarizeRoom(snapshot: RoomSnapshot): SidebarSummary {
   const plan = readPlan(snapshot)
   return {
     online: snapshot.online,
-    projectName: snapshot.project?.name ?? '无项目讨论',
+    projectName: snapshot.project?.name ?? t('无项目讨论'),
     enabledMembers: snapshot.peers.filter((member) => !member.paused).length,
     totalMembers: snapshot.peers.length,
     study: studyLabel(snapshot),
@@ -69,8 +78,8 @@ export function summarizeRoom(snapshot: RoomSnapshot): SidebarSummary {
 export function statusBarSummary(summary: SidebarSummary): StatusBarSummary {
   const count = summary.pending.length
   return {
-    text: count ? `圆桌 · ${count} 项待处理` : '圆桌',
+    text: count ? t('圆桌 · {count} 项待处理', { count }) : t('圆桌'),
     tone: count ? 'warning' : 'neutral',
-    tooltip: count ? summary.pending.join('、') : '打开圆桌主页面',
+    tooltip: count ? summary.pending.join(t('、')) : t('打开圆桌主页面'),
   }
 }

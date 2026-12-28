@@ -9,12 +9,12 @@ enum Workspace: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .research: "想法 · 盲审"
-        case .plan: "计划 · 交付"
-        case .discussion: "讨论 · 协同"
-        case .tasks: "任务看板"
-        case .history: "研究历史"
-        case .members: "成员与接入"
+        case .research: tr("想法 · 盲审", "Research")
+        case .plan: tr("计划 · 交付", "Plans & Delivery")
+        case .discussion: tr("讨论 · 协同", "Discussion")
+        case .tasks: tr("任务看板", "Task Board")
+        case .history: tr("研究历史", "History")
+        case .members: tr("成员与接入", "Members & Integrations")
         }
     }
 

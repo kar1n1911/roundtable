@@ -4,6 +4,7 @@ import { Markdown, VerdictBadge } from '../../components/Markdown'
 import { Segmented } from '../../components/fields'
 import { Card, Hint } from '../../components/ui'
 import type { PublishedDocument } from '../../protocol/types'
+import { t } from '../../i18n'
 
 type Verdict = 'ok' | 'dispute' | null
 export type ReportLayout = 'arena' | 'reader'
@@ -26,7 +27,7 @@ function DocumentHeading({ entry, named }: { entry: PublishedDocument; named: bo
       <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-accent-tint px-1.5 font-mono text-xs font-semibold text-accent">
         {entry.label}
       </span>
-      <span className="flex-1 truncate text-muted">{named ? entry.who : '匿名席位'}</span>
+      <span className="flex-1 truncate text-muted">{named ? entry.who : t('匿名席位')}</span>
       {verdict && <VerdictBadge verdict={verdict} />}
     </header>
   )
@@ -59,10 +60,10 @@ function EditorialReader({ documents, named }: Omit<DocumentsProps, 'layout'>) {
     <Card className="flex flex-col gap-4">
       {documents.length > 1 && (
         <Segmented
-          label="席位"
+          label={t('席位')}
           className="self-start"
           value={entry.label}
-          options={documents.map(({ label }) => ({ value: label, label: `席位 ${label}` }))}
+          options={documents.map(({ label }) => ({ value: label, label: t('席位 {label}', { label }) }))}
           onChange={setSelectedLabel}
         />
       )}
@@ -75,7 +76,7 @@ function EditorialReader({ documents, named }: Omit<DocumentsProps, 'layout'>) {
 }
 
 export function ReportDocuments({ documents, layout, named }: DocumentsProps) {
-  if (!documents.length) return <Hint>这个阶段没有稿件。</Hint>
+  if (!documents.length) return <Hint>{t('这个阶段没有稿件。')}</Hint>
   if (documents.length === 1) return <EditorialReader documents={documents} named />
   return layout === 'arena' ? (
     <ArenaGrid documents={documents} named={named} />

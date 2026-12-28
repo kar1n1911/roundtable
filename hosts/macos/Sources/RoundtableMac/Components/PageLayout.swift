@@ -76,7 +76,7 @@ struct Loaded<Value, Content: View>: View {
             case .failure(let error):
                 HStack {
                     Warning(error.localizedDescription)
-                    Button("重试") { attempt += 1 }.rtButton()
+                    Button(tr("重试", "Retry")) { attempt += 1 }.rtButton()
                 }
             case nil:
                 HStack(spacing: 8) {

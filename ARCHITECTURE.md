@@ -100,6 +100,18 @@ Ordinary commands run serially within each room. Rooms proceed independently. Dr
 
 ### Styles
 
+The web app, Windows desktop app and Orca Studio 2.0 share the top-bar Appearance and language popover and the command palette (`⌘K` or `Ctrl+K`). Both update preferences through `state/theme.ts`. On macOS, use Settings (`⌘,`) → Appearance, the Appearance menu, toolbar or `⌘K` command palette.
+
+| Preference | 2.0 choices in default-first order | React `HostStorage` | macOS `UserDefaults` |
+|---|---|---|---|
+| Language | System, 简体中文, English | `rt-ui-locale` | `rt.mac.language` |
+| Font | Style Default, Modern Sans, Editorial Serif, Rounded, Monospace | `rt-ui-font` | `rt.mac.font` |
+| Text size | Default, Compact, Large | `rt-ui-font-scale` | `rt.mac.fontScale` |
+
+React applies the resolved language to `lang` and the typography choices to `data-font` and `data-font-scale`. Orca’s panel and worker read the Studio language key. A missing or invalid value takes the same `resolveLocale("system")` path as System. On macOS, `ThemedRoot` supplies the locale and adjusted `ThemePalette` to each scene and themed popover.
+
+The 1.x plugin keeps its own defaults in `src/orca/prefs.ts`. The left rail (`#prefs`) and Members tab share the same controls. The sidebar reads the saved language, 中文 by default or English. Typography applies to the main page, with Modern Sans as the default and no style-based option.
+
 Choose `paper` (default), `minimal`, `obsidian` or `glass` in the title bar or command palette (Cmd/Ctrl + K). `HostBridge.storage` saves the choice under `rt-ui-style`. The root element applies it through `data-style`.
 
 Use variable-backed classes such as `bg-surface` and `text-muted`. Avoid literal colors in components. To add a style, make two changes.

@@ -3,9 +3,11 @@ import { useSnapshot, useStudio } from '../../app/studio'
 import { Icon } from '../../components/icons'
 import { Badge, Button, Card, CodeBlock, Disclosure, Prose, Row, Warning } from '../../components/ui'
 import type { PlanTaskDecision, PlanTaskSpec } from '../../protocol/types'
+import { engineText } from '../../state/errors'
 import type { PlanTaskProgress, PlanView } from '../../state/room-views'
 import { PLAN_STATE_LABELS, joinParts } from '../labels'
 import { TaskGraphView, taskCardId } from './TaskGraphView'
+import { t } from '../../i18n'
 
 const FINISHED_STATES = new Set(['integrated', 'approved', 'dropped'])
 /** Tasks that no longer count towards the total. */
@@ -21,7 +23,7 @@ interface FileChipsProps {
 function Boundary({ label, values, emptyText, icon }: FileChipsProps) {
   return (
     <div className="flex items-baseline gap-3">
-      <dt className="flex w-14 shrink-0 items-center gap-1 text-xs text-muted">
+      <dt className="flex w-20 shrink-0 items-center gap-1 text-xs text-muted">
         <Icon name={icon} size={12} />
         {label}
       </dt>
@@ -42,19 +44,19 @@ function TaskDetails({ task }: { task: PlanTaskSpec }) {
     <>
       <Prose>{task.acceptance}</Prose>
       <dl className="flex flex-col gap-1.5">
-        <Boundary label="依赖" values={task.deps} emptyText="无，可并行" icon="arrowRight" />
-        <Boundary label="写入" values={task.files} emptyText="无" icon="pencil" />
-        <Boundary label="只读" values={task.inputs} emptyText="无" icon="lock" />
+        <Boundary label={t('依赖')} values={task.deps} emptyText={t('无，可并行')} icon="arrowRight" />
+        <Boundary label={t('写入')} values={task.files} emptyText={t('无')} icon="pencil" />
+        <Boundary label={t('只读')} values={task.inputs} emptyText={t('无')} icon="lock" />
       </dl>
       {task.checks.length > 0 && (
-        <Disclosure summary={`自动检查 · ${task.checks.length} 项`}>
+        <Disclosure summary={t('自动检查 · {count} 项', { count: task.checks.length })}>
           {task.checks.map((check, index) => (
             <div key={index} className="flex flex-col gap-1.5">
               <Row>
                 <Badge tone={check.expect === 'new' ? 'info' : 'neutral'}>{check.expect}</Badge>
                 {check.name}
                 <span className="text-xs text-muted">
-                  {check.expect === 'keep' ? '改动前后都要通过' : '改动前必须失败'}
+                  {check.expect === 'keep' ? t('改动前后都要通过') : t('改动前必须失败')}
                 </span>
               </Row>
               <CodeBlock>{check.script}</CodeBlock>
@@ -76,20 +78,20 @@ function Decision({ task, progress }: { task: PlanTaskSpec; progress: PlanTaskPr
     })
   const askToDrop = () =>
     confirm({
-      message: `确认放弃任务 ${task.id}？其余任务会继续执行。`,
-      confirmLabel: '放弃',
+      message: t('确认放弃任务 {id}？其余任务会继续执行。', { id: task.id }),
+      confirmLabel: t('放弃'),
       tone: 'danger',
       onConfirm: () => decide('drop'),
     })
   return (
     <div className="flex flex-col gap-2 rounded-card bg-warn-tint p-3">
-      <Prose>{progress.decisionQuestion || '需要你决定是否重试该任务。'}</Prose>
+      <Prose>{progress.decisionQuestion || t('需要你决定是否重试该任务。')}</Prose>
       <Row>
         <Button variant="primary" icon="refresh" onPress={() => decide('retry')}>
-          再试一次
+          {t('再试一次')}
         </Button>
         <Button variant="danger" onPress={askToDrop}>
-          放弃该任务
+          {t('放弃该任务')}
         </Button>
       </Row>
     </div>
@@ -118,16 +120,16 @@ function TaskCard({ task, progress }: { task: PlanTaskSpec; progress?: PlanTaskP
         )}
       </Row>
       {progress?.awaitingDecision && <Decision task={task} progress={progress} />}
-      {progress?.error && <Warning>{progress.error}</Warning>}
+      {progress?.error && <Warning>{engineText(progress.error)}</Warning>}
       {isFinished ? (
-        <Disclosure summary="查看要求">
+        <Disclosure summary={t('查看要求')}>
           <TaskDetails task={task} />
         </Disclosure>
       ) : (
         <TaskDetails task={task} />
       )}
       {progress?.feedback && !isFinished && (
-        <Disclosure summary="最近反馈">
+        <Disclosure summary={t('最近反馈')}>
           <CodeBlock>{progress.feedback}</CodeBlock>
         </Disclosure>
       )}
@@ -142,7 +144,7 @@ function ProgressSummary({ plan, tasks }: { plan: PlanView; tasks: PlanTaskSpec[
   const finishedCount = states.filter((state) => state === 'integrated').length
   return (
     <span className="font-mono text-xs text-muted tabular-nums">
-      {joinParts(`已完成 ${finishedCount} / ${countedCount}`, plan.forecast)}
+      {joinParts(t('已完成 {finishedCount} / {countedCount}', { finishedCount, countedCount }), engineText(plan.forecast))}
     </span>
   )
 }
@@ -155,7 +157,7 @@ export function PlanTasks({ plan }: { plan: PlanView }) {
   return (
     <section className="flex flex-col gap-3">
       <Row className="justify-between">
-        <h3 className="text-[17px]">任务 · {tasks.length}</h3>
+        <h3 className="text-[17px]">{t('任务 · {count}', { count: tasks.length })}</h3>
         <ProgressSummary plan={plan} tasks={tasks} />
       </Row>
       <TaskGraphView plan={plan} />

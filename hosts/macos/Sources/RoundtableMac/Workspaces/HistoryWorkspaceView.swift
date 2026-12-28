@@ -24,7 +24,8 @@ struct HistoryWorkspaceView: View {
                 }
             } else {
                 ContentUnavailableView(
-                    "还没有已公开的研究", systemImage: "clock.arrow.circlepath", description: Text("研究公开稿件后会出现在这里。"))
+                    tr("还没有已公开的研究", "No published research"), systemImage: "clock.arrow.circlepath",
+                    description: Text(tr("研究公开稿件后会出现在这里。", "Published drafts will appear here.")))
             }
         }
         // A finished stage changes the list as well.
@@ -40,11 +41,17 @@ struct HistoryWorkspaceView: View {
             Heading(item.question, size: 21).textSelection(.enabled)
             FlowLayout {
                 if let source = item.source {
-                    Button("来源 · \(Labels.source(source))") { open(source.round, phase: source.phase) }
-                        .disabled(!store.history.contains { $0.round == source.round })
+                    Button(tr("来源 · \(Labels.source(source))", "Source · \(Labels.source(source))")) {
+                        open(source.round, phase: source.phase)
+                    }
+                    .disabled(!store.history.contains { $0.round == source.round })
                 }
                 ForEach(followUps) { next in
-                    Button("后续 · \(next.source?.kind.label ?? "") · \(Labels.shortRound(next.round))") { open(next.round) }
+                    Button(
+                        tr(
+                            "后续 · \(next.source?.kind.label ?? "") · \(Labels.shortRound(next.round))",
+                            "Follow-up · \(next.source?.kind.label ?? "") · \(Labels.shortRound(next.round))")
+                    ) { open(next.round) }
                 }
             }
             .rtButton()
@@ -74,7 +81,9 @@ private struct RoundRow: View {
                     Text(Labels.shortRound(item.round)).font(theme.mono).foregroundStyle(theme.muted)
                     if let source = item.source { Badge(source.kind.label, \.info) }
                     if !item.phases.contains("summary") {
-                        Badge(item.phases.last.map { "停在\(Labels.phase($0))" } ?? "没有公开稿件", \.warn)
+                        Badge(
+                            item.phases.last.map { tr("停在\(Labels.phase($0))", "Stopped at \(Labels.phase($0))") }
+                                ?? tr("没有公开稿件", "No published drafts"), \.warn)
                     }
                 }
             }

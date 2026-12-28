@@ -5,13 +5,14 @@ import { errorMessage } from '../state/errors'
 import { isPlanning, isRoomBusy } from '../state/room-views'
 import type { StudioState } from '../state/store'
 import type { Studio } from './create-studio'
+import { t } from '../i18n'
 
 const StudioContext = createContext<Studio | null>(null)
 export const StudioProvider = StudioContext.Provider
 
 export function useStudio(): Studio {
   const studio = useContext(StudioContext)
-  if (!studio) throw new Error('缺少 StudioProvider')
+  if (!studio) throw new Error(t('缺少 StudioProvider'))
   return studio
 }
 
@@ -24,7 +25,7 @@ export function useStudioState<Value>(selector: (state: Readonly<StudioState>) =
 /** The open room. Pages are only mounted once it has loaded. */
 export function useSnapshot(): RoomSnapshot {
   const snapshot = useStudioState((state) => state.snapshot)
-  if (!snapshot) throw new Error('房间尚未载入')
+  if (!snapshot) throw new Error(t('房间尚未载入'))
   return snapshot
 }
 

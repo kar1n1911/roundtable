@@ -12,6 +12,7 @@ import {
 } from '../features/labels'
 import { ReportView } from '../features/research/ReportView'
 import type { StudyHistoryItem } from '../protocol/types'
+import { t } from '../i18n'
 
 interface LineageProps {
   item: StudyHistoryItem
@@ -32,7 +33,7 @@ function Lineage({ item, history, onOpen }: LineageProps) {
           disabled={!history.some((candidate) => candidate.round === source.round)}
           onPress={() => onOpen(source.round, source.phase)}
         >
-          来源 · {sourceLabel(source)}
+          {t('来源 · {source}', { source: sourceLabel(source) })}
         </Button>
       )}
       {followUps.map((followUp) => (
@@ -42,8 +43,7 @@ function Lineage({ item, history, onOpen }: LineageProps) {
           icon="arrowRight"
           onPress={() => onOpen(followUp.round)}
         >
-          后续 · {followUp.source && CONTINUATION_LABELS[followUp.source.kind]} ·{' '}
-          {shortRound(followUp.round)}
+          {t('后续 · {source} · {round}', { source: followUp.source && CONTINUATION_LABELS[followUp.source.kind], round: shortRound(followUp.round) })}
         </Button>
       ))}
     </>
@@ -59,14 +59,14 @@ function RoundRow({ item, history, onOpen }: LineageProps) {
         {shortRound(item.round)}
         {!isComplete && (
           <Badge tone="warn">
-            {lastPhase ? `没有综合报告，停在${phaseLabel(lastPhase)}` : '没有公开稿件'}
+            {lastPhase ? t('没有综合报告，停在{phase}', { phase: phaseLabel(lastPhase) }) : t('没有公开稿件')}
           </Badge>
         )}
       </Row>
       <Prose className="font-heading text-[17px]">{shorten(item.question, 160)}</Prose>
       <Row>
         <Button disabled={!lastPhase} onPress={() => onOpen(item.round)}>
-          查看报告
+          {t('查看报告')}
         </Button>
         <Lineage item={item} history={history} onOpen={onOpen} />
       </Row>
@@ -88,7 +88,7 @@ export function HistoryPage() {
   if (!item) {
     return (
       <PageFrame>
-        {!history.length && <Hint>当前房间还没有已公开的研究。</Hint>}
+        {!history.length && <Hint>{t('当前房间还没有已公开的研究。')}</Hint>}
         <ul>
           {history.map((entry) => (
             <RoundRow key={entry.round} item={entry} history={history} onOpen={open} />
@@ -101,7 +101,7 @@ export function HistoryPage() {
     <PageFrame wide>
       <Row>
         <Button icon="chevronLeft" onPress={() => open('')}>
-          全部研究
+          {t('全部研究')}
         </Button>
         <Lineage item={item} history={history} onOpen={open} />
       </Row>

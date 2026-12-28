@@ -1,4 +1,4 @@
-/** Connects to the host, restores the visual style and mounts the Studio. */
+/** Connects to the host, restores appearance and language, and mounts the Studio. */
 import { createRoot } from 'react-dom/client'
 import { App } from './app/App'
 import { createStudio } from './app/create-studio'
@@ -8,7 +8,8 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import { StudioController } from './state/controller'
 import { errorMessage } from './state/errors'
 import { StudioStore } from './state/store'
-import { applyStyle, loadStyle } from './state/theme'
+import { applyPreferences, loadPreferences } from './state/theme'
+import { t } from './i18n'
 
 function findOrCreateRoot(): HTMLElement {
   const existing = document.getElementById('app')
@@ -22,11 +23,13 @@ function findOrCreateRoot(): HTMLElement {
 
 async function start(root: HTMLElement): Promise<void> {
   const bridge = await createHostBridge()
-  const style = await loadStyle(bridge.storage)
-  applyStyle(style)
+  const preferences = await loadPreferences(bridge.storage)
+  const locale = applyPreferences(preferences)
   const store = new StudioStore()
-  store.update({ style })
+  store.update({ ...preferences, locale })
   const studio = createStudio(bridge, store, new StudioController(bridge, store))
+  // Follows a change of the system language while the page is open.
+  window.addEventListener('languagechange', () => store.update({ locale: applyPreferences(store.state) }))
   createRoot(root).render(
     <StudioProvider value={studio}>
       <ErrorBoundary>
@@ -38,5 +41,5 @@ async function start(root: HTMLElement): Promise<void> {
 
 const root = findOrCreateRoot()
 start(root).catch((error: unknown) => {
-  root.textContent = `圆桌未能启动 · ${errorMessage(error)}`
+  root.textContent = t('圆桌未能启动 · {error}', { error: errorMessage(error) })
 })

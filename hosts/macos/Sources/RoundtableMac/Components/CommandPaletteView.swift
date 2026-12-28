@@ -20,6 +20,9 @@ struct PaletteCommand: Identifiable {
 struct CommandPaletteView: View {
     @Environment(StudioStore.self) private var store
     @Environment(\.rtTheme) private var theme
+    @AppStorage(AppLanguage.storageKey) private var language = AppLanguage.system
+    @AppStorage(AppFont.storageKey) private var family = AppFont.theme
+    @AppStorage(AppFontScale.storageKey) private var scale = AppFontScale.regular
     @AppStorage(VisualStyle.storageKey) private var style = VisualStyle.paper
     @State private var query = ""
     @State private var selection = 0
@@ -53,9 +56,9 @@ struct CommandPaletteView: View {
     private func searchField(_ matching: [PaletteCommand]) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").foregroundStyle(theme.muted)
-            TextField("搜索工作区、项目、风格或操作", text: $query)
+            TextField(tr("搜索工作区、项目、风格或操作", "Search workspaces, projects, appearance or actions"), text: $query)
                 .textFieldStyle(.plain)
-                .font(.system(size: 17))
+                .font(theme.textFont(17))
                 .focused($isFocused)
                 .onSubmit { run(matching) }
                 .onKeyPress(.downArrow) { move(1, in: matching) }
@@ -79,7 +82,9 @@ struct CommandPaletteView: View {
                             .onHover { if $0 { selection = index } }
                             .onTapGesture { run([command]) }
                     }
-                    if matching.isEmpty { Hint("没有匹配的命令").padding(20).frame(maxWidth: .infinity) }
+                    if matching.isEmpty {
+                        Hint(tr("没有匹配的命令", "No matching commands")).padding(20).frame(maxWidth: .infinity)
+                    }
                 }
                 .padding(8)
             }
@@ -124,33 +129,63 @@ struct CommandPaletteView: View {
     private var commands: [PaletteCommand] {
         let workspaces = Workspace.allCases.enumerated().map { index, workspace in
             PaletteCommand(
-                id: "workspace.\(workspace.id)", group: "工作区", title: workspace.title, detail: "⌘\(index + 1)",
+                id: "workspace.\(workspace.id)", group: tr("工作区", "Workspaces"), title: workspace.title,
+                detail: "⌘\(index + 1)",
                 symbol: workspace.symbol
             ) { store.workspace = workspace }
         }
         let rooms = store.rooms.map { entry in
             PaletteCommand(
-                id: "room.\(entry.room)", group: "项目", title: entry.title,
-                detail: entry.room == store.room ? "当前项目" : entry.project?.path ?? entry.room, symbol: "folder"
+                id: "room.\(entry.room)", group: tr("项目", "Projects"), title: entry.title,
+                detail: entry.room == store.room ? tr("当前项目", "Current project") : entry.project?.path ?? entry.room,
+                symbol: "folder"
             ) { store.perform { try await store.selectRoom(entry.room) } }
         }
         let styles = VisualStyle.allCases.map { option in
             PaletteCommand(
-                id: "style.\(option.id)", group: "风格", title: option.name,
-                detail: option == style ? "当前风格" : option.englishName, symbol: "paintpalette"
+                id: "style.\(option.id)", group: tr("风格", "Style"), title: option.name,
+                detail: option == style ? tr("当前风格", "Current style") : tr(option.englishName, ""),
+                symbol: "paintpalette"
             ) { withAnimation(.spring(duration: 0.4)) { style = option } }
         }
         let actions = [
-            PaletteCommand(id: "action.team", group: "操作", title: "自动组队", detail: "Auto-Team", symbol: "wand.and.stars") {
+            PaletteCommand(
+                id: "action.team", group: tr("操作", "Actions"), title: tr("自动组队", "Auto Team"), detail: "Auto-Team",
+                symbol: "wand.and.stars"
+            ) {
                 store.perform(store.formTeam)
             },
-            PaletteCommand(id: "action.open", group: "操作", title: "打开目录…", detail: "⌘O", symbol: "folder.badge.plus") {
+            PaletteCommand(
+                id: "action.open", group: tr("操作", "Actions"), title: tr("打开目录…", "Open Folder…"), detail: "⌘O",
+                symbol: "folder.badge.plus"
+            ) {
                 store.chooseProject()
             },
-            PaletteCommand(id: "action.refresh", group: "操作", title: "刷新当前房间", detail: "⇧⌘R", symbol: "arrow.clockwise") {
+            PaletteCommand(
+                id: "action.refresh", group: tr("操作", "Actions"), title: tr("刷新当前房间", "Refresh Room"), detail: "⇧⌘R",
+                symbol: "arrow.clockwise"
+            ) {
                 store.perform(store.refresh)
             },
         ]
-        return workspaces + rooms + styles + actions
+        let languages = AppLanguage.allCases.map { option in
+            PaletteCommand(
+                id: "language." + option.id, group: tr("语言", "Language"), title: option.name,
+                detail: option == .zh ? "简体中文" : option.id, symbol: "globe"
+            ) { language = option }
+        }
+        let fonts = AppFont.allCases.map { option in
+            PaletteCommand(
+                id: "font." + option.id, group: tr("字体", "Font Family"), title: option.name,
+                detail: option == family ? "✓" : "", symbol: "textformat"
+            ) { family = option }
+        }
+        let sizes = AppFontScale.allCases.map { option in
+            PaletteCommand(
+                id: "size." + option.id, group: tr("字号", "Text Size"), title: option.name,
+                detail: option == scale ? "✓" : "", symbol: "textformat.size"
+            ) { scale = option }
+        }
+        return workspaces + rooms + styles + languages + fonts + sizes + actions
     }
 }

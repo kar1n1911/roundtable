@@ -8,12 +8,14 @@ struct StudyProgressCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Heading("研究进度")
+                Heading(tr("研究进度", "Research progress"))
                 Spacer()
                 if study.isActive {
                     ElapsedTime(study: study)
-                    ActionButton("取消研究", symbol: "stop.fill", kind: .danger, action: requestCancel)
-                        .disabled(study.round.isEmpty || !store.isOnline)
+                    ActionButton(
+                        tr("取消研究", "Cancel Research"), symbol: "stop.fill", kind: .danger, action: requestCancel
+                    )
+                    .disabled(study.round.isEmpty || !store.isOnline)
                 } else {
                     Badge(Labels.phase(study.phase), study.phase == "done" ? \.good : \.neutral)
                 }
@@ -36,7 +38,9 @@ struct StudyProgressCard: View {
     private func requestCancel() {
         let command = ResearchCommand.cancel(room: store.room, round: study.round)
         store.confirmation = ConfirmRequest(
-            title: "取消本轮研究？", message: "未公开的稿件会丢弃，已发送的请求可能继续运行。", actionLabel: "取消研究",
+            title: tr("取消本轮研究？", "Cancel this round?"),
+            message: tr("未公开的稿件会丢弃，已发送的请求可能继续运行。", "Unpublished drafts will be lost. Sent requests may keep running."),
+            actionLabel: tr("取消研究", "Cancel Research"),
             isDestructive: true
         ) { try await store.execute(.research(command)) }
     }
@@ -53,7 +57,9 @@ struct ElapsedTime: View {
             Text(Labels.clock(study.elapsedSeconds ?? seen)).font(theme.mono).monospacedDigit()
         }
         .foregroundStyle(theme.muted)
-        .help(study.elapsedSeconds == nil ? "从本应用首次看到这一轮开始计时" : "本轮用时")
+        .help(
+            study.elapsedSeconds == nil
+                ? tr("从本应用首次看到这一轮开始计时", "Timed from when this app first saw the round") : tr("本轮用时", "Elapsed time"))
     }
 }
 
@@ -96,17 +102,19 @@ private struct SeatStatus: View {
                 Text(seat.who).fontWeight(.medium).lineLimit(1)
                 Spacer()
                 if !seat.needsRetry { WorkingDot() }
-                Badge(seat.needsRetry ? "需重试" : Labels.phase(seat.state), seat.needsRetry ? \.warn : \.info)
+                Badge(
+                    seat.needsRetry ? tr("需重试", "Retry needed") : Labels.phase(seat.state),
+                    seat.needsRetry ? \.warn : \.info)
             }
-            if seat.attempts > 1 { Hint("第 \(seat.attempts) 次") }
+            if seat.attempts > 1 { Hint(tr("第 \(seat.attempts) 次", "Attempt \(seat.attempts)")) }
             if !seat.reason.isEmpty { Warning(seat.reason) }
             if seat.needsRetry {
                 HStack {
-                    ActionButton("重试", symbol: "arrow.clockwise") {
+                    ActionButton(tr("重试", "Retry"), symbol: "arrow.clockwise") {
                         try await store.execute(
                             .research(.retrySeat(room: store.room, round: study.round, member: seat.who)))
                     }
-                    if study.canSkipSeat { ActionButton("跳过", kind: .danger, action: requestSkip) }
+                    if study.canSkipSeat { ActionButton(tr("跳过", "Skip"), kind: .danger, action: requestSkip) }
                 }
             }
         }
@@ -117,7 +125,10 @@ private struct SeatStatus: View {
     private func requestSkip() {
         let command = ResearchCommand.skipSeat(room: store.room, round: study.round, member: seat.who)
         store.confirmation = ConfirmRequest(
-            title: "跳过 \(seat.who)？", message: "本轮后续阶段不再包含此席位，报告会标注缺席。", actionLabel: "跳过",
+            title: tr("跳过 \(seat.who)？", "Skip \(seat.who)?"),
+            message: tr(
+                "本轮后续阶段不再包含此席位，报告会标注缺席。", "Later phases will exclude this seat. The report will note its absence."),
+            actionLabel: tr("跳过", "Skip"),
             isDestructive: true
         ) { try await store.execute(.research(command)) }
     }

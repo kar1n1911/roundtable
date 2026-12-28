@@ -8,17 +8,22 @@ struct MainToolbar: ToolbarContent {
         ToolbarItem(placement: .navigation) { Breadcrumb() }
         ToolbarItem { Spacer() }
         ToolbarItemGroup(placement: .primaryAction) {
-            Button("命令面板", systemImage: "magnifyingglass") { store.isPaletteOpen.toggle() }
-                .help("搜索或跳转 ⌘K")
-            Button("刷新", systemImage: "arrow.clockwise") { store.perform(store.refresh) }
-                .help("刷新当前房间 ⇧⌘R")
-            Button("界面风格", systemImage: "paintpalette") { isStyleOpen.toggle() }
-                .help("切换界面风格")
+            Button(tr("命令面板", "Command Palette"), systemImage: "magnifyingglass") { store.isPaletteOpen.toggle() }
+                .help(tr("搜索或跳转 ⌘K", "Search or jump ⌘K"))
+            Button(tr("刷新", "Refresh"), systemImage: "arrow.clockwise") { store.perform(store.refresh) }
+                .help(tr("刷新当前房间 ⇧⌘R", "Refresh room ⇧⌘R"))
+            Button(tr("外观", "Appearance"), systemImage: "paintpalette") { isStyleOpen.toggle() }
+                .help(tr("切换外观", "Change appearance"))
                 .popover(isPresented: $isStyleOpen, arrowEdge: .bottom) {
-                    StyleGallery().padding(16).frame(width: 460).themedPopover()
+                    ScrollView {
+                        VStack(spacing: 12) {
+                            StyleGallery()
+                            AppearanceControls()
+                        }.padding(16)
+                    }.frame(width: 520, height: 480).themedPopover()
                 }
-            Button("席位栏", systemImage: "sidebar.trailing") { store.isInspectorOpen.toggle() }
-                .help("显示或隐藏席位栏 ⌥⌘I")
+            Button(tr("席位栏", "Seats"), systemImage: "sidebar.trailing") { store.isInspectorOpen.toggle() }
+                .help(tr("显示或隐藏席位栏 ⌥⌘I", "Show or hide seats ⌥⌘I"))
         }
     }
 }
@@ -36,7 +41,7 @@ private struct Breadcrumb: View {
             ConnectionBadge()
         }
         .padding(.horizontal, 6)
-        .help(store.project?.path ?? "无项目讨论室")
+        .help(store.project?.path ?? tr("无项目讨论室", "No Project"))
     }
 }
 
@@ -45,11 +50,11 @@ private struct ConnectionBadge: View {
 
     var body: some View {
         if store.submitting.contains(store.room) {
-            Badge("处理中", \.info)
+            Badge(tr("处理中", "Sending"), \.info)
         } else if store.isOnline {
-            Badge("在线", \.good)
+            Badge(tr("在线", "Online"), \.good)
         } else {
-            Badge("离线", \.warn)
+            Badge(tr("离线", "Offline"), \.warn)
         }
     }
 }

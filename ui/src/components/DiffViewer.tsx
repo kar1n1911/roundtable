@@ -8,15 +8,16 @@ import { SplitDiff, UnifiedDiff } from './DiffTables'
 import { Segmented } from './fields'
 import { Icon } from './icons'
 import { Button, Card, Hint, Row } from './ui'
+import { t } from '../i18n'
 
 /** Longer files start collapsed, and very long ones are cut to keep the page responsive. */
 const AUTO_OPEN_LINES = 200
 const MAX_RENDERED_LINES = 2000
 
 type DiffLayout = 'split' | 'unified'
-const LAYOUTS: { value: DiffLayout; label: string }[] = [
-  { value: 'split', label: '并排' },
-  { value: 'unified', label: '合并' },
+const layouts = (): { value: DiffLayout; label: string }[] => [
+  { value: 'split', label: t('并排') },
+  { value: 'unified', label: t('合并') },
 ]
 const EDITORS: { id: ExternalEditorId; label: string }[] = [
   { id: 'cursor', label: 'Cursor' },
@@ -81,7 +82,7 @@ function FileDiff({ file, layout, projectPath }: FileDiffProps) {
         <>
           <EditorButtons projectPath={projectPath} filePath={file.path} />
           {layout === 'split' ? <SplitDiff lines={lines} /> : <UnifiedDiff lines={lines} />}
-          {hiddenCount > 0 && <Hint>另有 {hiddenCount} 行未显示，请在编辑器中查看。</Hint>}
+          {hiddenCount > 0 && <Hint>{t('另有 {hiddenCount} 行未显示，请在编辑器中查看。', { hiddenCount })}</Hint>}
         </>
       )}
     </details>
@@ -101,7 +102,7 @@ export function DiffViewer({ diff, projectPath }: { diff: PlanDiffView; projectP
   const defaultLayout = fitsTwoColumns ? 'split' : 'unified'
   const [layout, setLayout] = useRoomForm<DiffLayout>('diff-layout', defaultLayout)
   const summary: PlanDiffFile[] = diff.files.length ? diff.files : files
-  if (!summary.length) return <Hint>没有可显示的改动。</Hint>
+  if (!summary.length) return <Hint>{t('没有可显示的改动。')}</Hint>
   const totals = {
     added: summary.reduce((sum, file) => sum + file.added, 0),
     removed: summary.reduce((sum, file) => sum + file.removed, 0),
@@ -109,11 +110,11 @@ export function DiffViewer({ diff, projectPath }: { diff: PlanDiffView; projectP
   return (
     <Card className="overflow-hidden p-0!">
       <Row className="px-3 py-2.5">
-        <strong className="font-medium">改动 {summary.length} 个文件</strong>
+        <strong className="font-medium">{t('改动 {count} 个文件', { count: summary.length })}</strong>
         <LineCounts file={totals} />
         <code className="chip">{diff.branch}</code>
         <span className="flex-1" />
-        <Segmented label="改动的显示方式" value={layout} options={LAYOUTS} onChange={setLayout} />
+        <Segmented label={t('改动的显示方式')} value={layout} options={layouts()} onChange={setLayout} />
       </Row>
       {summary.length > 1 && (
         <Row className="gap-1 px-3 pb-2.5">

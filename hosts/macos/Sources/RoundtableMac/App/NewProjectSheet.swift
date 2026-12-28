@@ -11,13 +11,17 @@ struct NewProjectSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Heading("新建 Git 项目", size: 18)
-            FormField(label: "项目名称") { TextField("my-project", text: $name).fieldStyle() }
-            FormField(label: "位置") {
+            Heading(tr("新建 Git 项目", "New Git Project"), size: 18)
+            FormField(label: tr("项目名称", "Project name")) { TextField("my-project", text: $name).fieldStyle() }
+            FormField(label: tr("位置", "Location")) {
                 HStack {
                     Chip(text: parent.path)
-                    Button("选择…") {
-                        if let folder = FilePanels.chooseFolder(title: "选择存放位置", prompt: "选择") { parent = folder }
+                    Button(tr("选择…", "Choose…")) {
+                        if let folder = FilePanels.chooseFolder(
+                            title: tr("选择存放位置", "Choose a location"), prompt: tr("选择", "Choose"))
+                        {
+                            parent = folder
+                        }
                     }
                     .rtButton()
                 }
@@ -25,10 +29,10 @@ struct NewProjectSheet: View {
             if let failure { Warning(failure) }
             HStack {
                 Spacer()
-                Button("取消", role: .cancel) { dismiss() }
+                Button(tr("取消", "Cancel"), role: .cancel) { dismiss() }
                     .rtButton()
                     .keyboardShortcut(.cancelAction)
-                Button("创建并打开", action: create)
+                Button(tr("创建并打开", "Create and Open"), action: create)
                     .rtButton(.primary)
                     .keyboardShortcut(.defaultAction)
                     .disabled(name.trimmed.isEmpty || isCreating)
@@ -41,7 +45,7 @@ struct NewProjectSheet: View {
     private func create() {
         let folderName = name.trimmed
         guard !folderName.contains("/"), !folderName.hasPrefix(".") else {
-            failure = "名称不能包含斜杠或以点开头"
+            failure = tr("名称不能包含斜杠或以点开头", "Names cannot contain slashes or start with a dot.")
             return
         }
         isCreating = true

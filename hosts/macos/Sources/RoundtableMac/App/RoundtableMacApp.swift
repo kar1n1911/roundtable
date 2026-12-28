@@ -7,6 +7,11 @@ struct RoundtableMacApp: App {
 
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 
+    init() {
+        let saved = UserDefaults.standard.string(forKey: AppLanguage.storageKey)
+        L10n.shared.select(saved.flatMap(AppLanguage.init(rawValue:)) ?? .system)
+    }
+
     var body: some Scene {
         Window("Roundtable", id: Self.mainWindow) {
             MainWindowView()

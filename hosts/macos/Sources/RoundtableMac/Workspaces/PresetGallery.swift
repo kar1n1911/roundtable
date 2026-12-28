@@ -11,14 +11,19 @@ struct PresetGallery: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Heading("团队预设")
+                Heading(tr("团队预设", "Team Presets"))
                 Spacer()
-                ActionButton("导入 JSON…", symbol: "square.and.arrow.down", action: importFile)
-                ActionButton("导出当前团队…", symbol: "square.and.arrow.up", action: exportTeam)
+                ActionButton(tr("导入 JSON…", "Import JSON…"), symbol: "square.and.arrow.down", action: importFile)
+                ActionButton(tr("导出当前团队…", "Export Team…"), symbol: "square.and.arrow.up", action: exportTeam)
                     .disabled(snapshot.peers.isEmpty)
             }
-            Loaded(key: "presets/\(snapshot.online)", loadingText: "正在读取预设…", load: store.rpc.presets) { presets in
-                if presets.isEmpty { Hint("没有找到内置预设，可以导入 JSON 文件。") }
+            Loaded(
+                key: "presets/\(snapshot.online)", loadingText: tr("正在读取预设…", "Loading presets…"),
+                load: store.rpc.presets
+            ) { presets in
+                if presets.isEmpty {
+                    Hint(tr("没有找到内置预设，可以导入 JSON 文件。", "No built-in presets found. Import a JSON file instead."))
+                }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 10)], spacing: 10) {
                     ForEach(presets) { team in PresetCard(team: team) { previewed = team } }
                 }
@@ -29,13 +34,20 @@ struct PresetGallery: View {
     }
 
     private func importFile() throws {
-        guard let file = FilePanels.chooseFiles(message: "选择团队 JSON 文件", types: [.json]).first else { return }
+        guard
+            let file = FilePanels.chooseFiles(message: tr("选择团队 JSON 文件", "Choose a team JSON file"), types: [.json])
+                .first
+        else { return }
         previewed = try TeamFile.parse(String(contentsOf: file, encoding: .utf8))
     }
 
     private func exportTeam() throws {
-        let team = try TeamFile(exporting: snapshot.peers, name: "\(store.roomTitle(snapshot.room)) 团队")
-        if try FilePanels.save(team.json(), name: "\(team.name).json", type: .json) { store.notify("已导出当前团队") }
+        let team = try TeamFile(
+            exporting: snapshot.peers,
+            name: tr("\(store.roomTitle(snapshot.room)) 团队", "\(store.roomTitle(snapshot.room)) Team"))
+        if try FilePanels.save(team.json(), name: "\(team.name).json", type: .json) {
+            store.notify(tr("已导出当前团队", "Team exported"))
+        }
     }
 }
 
@@ -48,9 +60,10 @@ private struct PresetCard: View {
         let shape = RoundedRectangle(cornerRadius: theme.controlRadius + 2)
         Button(action: action) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(team.name).fontWeight(.medium).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
+                Text(Labels.preset(team.name)).fontWeight(.medium).lineLimit(2, reservesSpace: true)
+                    .multilineTextAlignment(.leading)
                 HStack {
-                    Badge("\(team.members.count) 人")
+                    Badge(tr("\(team.members.count) 人", "Members: \(team.members.count)"))
                     Text(Set(team.members.map(\.provider)).sorted().joined(separator: " · "))
                         .font(theme.small)
                         .foregroundStyle(theme.muted)
@@ -88,22 +101,29 @@ private struct TeamPreviewSheet: View {
                         HStack {
                             Text(member.who).fontWeight(.medium)
                             Badge(Labels.role(member.role))
-                            if conflicts.contains(member.who) { Badge("已有同名成员", \.warn) }
+                            if conflicts.contains(member.who) { Badge(tr("已有同名成员", "Name in use"), \.warn) }
                             Spacer()
-                            Text(details(member)).font(theme.small.monospacedDigit()).foregroundStyle(theme.muted).lineLimit(1)
+                            Text(details(member)).font(theme.small.monospacedDigit()).foregroundStyle(theme.muted)
+                                .lineLimit(1)
                         }
                     }
                 }
             }
             .frame(maxHeight: 280)
-            if !conflicts.isEmpty { Warning("有重名成员，请先解绑原成员，或在 JSON 中改名。") }
-            Toggle("仅启用这支团队，暂停其他成员", isOn: $onlyImported).toggleStyle(.checkbox)
-            Hint("成员回应时会消耗对应账号的额度。")
+            if !conflicts.isEmpty {
+                Warning(
+                    tr(
+                        "有重名成员，请先解绑原成员，或在 JSON 中改名。",
+                        "Remove existing members with duplicate names or rename them in JSON."))
+            }
+            Toggle(tr("仅启用这支团队，暂停其他成员", "Enable only this team and pause other members"), isOn: $onlyImported)
+                .toggleStyle(.checkbox)
+            Hint(tr("成员回应时会消耗对应账号的额度。", "Replies use the corresponding account quota."))
             if let failure { Warning(failure) }
             HStack {
                 Spacer()
-                Button("取消") { dismiss() }.rtButton().keyboardShortcut(.cancelAction)
-                Button("导入 \(team.members.count) 位成员", action: importTeam)
+                Button(tr("取消", "Cancel")) { dismiss() }.rtButton().keyboardShortcut(.cancelAction)
+                Button(tr("导入 \(team.members.count) 位成员", "Import Members (\(team.members.count))"), action: importTeam)
                     .rtButton(.primary)
                     .keyboardShortcut(.defaultAction)
                     .disabled(isLocked || isImporting || !conflicts.isEmpty)
@@ -114,7 +134,7 @@ private struct TeamPreviewSheet: View {
     }
 
     private func details(_ member: TeamFile.Member) -> String {
-        let model = member.model.isEmpty ? "默认模型" : member.model
+        let model = member.model.isEmpty ? tr("默认模型", "Default model") : member.model
         return "\(member.provider) · \(model) · \(Labels.effort(member.effort))"
     }
 
@@ -126,7 +146,7 @@ private struct TeamPreviewSheet: View {
                 let command = MemberCommand.importPreset(
                     room: snapshot.room, json: try team.json(), activateOnlyImported: onlyImported)
                 try await store.execute(.member(command))
-                store.notify("已导入「\(team.name)」")
+                store.notify(tr("已导入「\(team.name)」", "Imported \(team.name)"))
                 dismiss()
             } catch { failure = error.localizedDescription }
         }

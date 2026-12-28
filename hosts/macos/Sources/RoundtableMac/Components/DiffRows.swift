@@ -26,7 +26,13 @@ struct DiffRows: View {
             } else {
                 ForEach(unified.indices, id: \.self) { unifiedRow(unified[$0]) }
             }
-            if hiddenCount > 0 { Hint("另有 \(hiddenCount) 行未显示，请在编辑器中查看。").padding(10) }
+            if hiddenCount > 0 {
+                Hint(
+                    tr(
+                        "另有 \(hiddenCount) 行未显示，请在编辑器中查看。",
+                        "Open in an editor to see the remaining \(hiddenCount) lines.")
+                ).padding(10)
+            }
         }
         .font(theme.mono)
         .textSelection(.enabled)

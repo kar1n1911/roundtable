@@ -3,6 +3,7 @@ import type { Studio } from '../../app/create-studio'
 import type { PlanCommand } from '../../protocol/types'
 import { errorMessage } from '../../state/errors'
 import { roomTitle } from '../labels'
+import { t } from '../../i18n'
 
 type DraftCommand = Extract<PlanCommand, { action: 'generate_draft' | 'revise_draft' }>
 
@@ -13,7 +14,7 @@ const stopping = new Set<string>()
 function addressed({ store }: Studio, room: string, text: string): string {
   if (room === store.state.room) return text
   const entry = store.state.rooms.find((candidate) => candidate.room === room)
-  return `${entry ? roomTitle(entry) : room}：${text}`
+  return t('{room}：{text}', { room: entry ? roomTitle(entry) : room, text })
 }
 
 /** Resolves to true when a draft was produced and to false when the user stopped it. */
@@ -24,12 +25,12 @@ export async function runDraft(studio: Studio, payload: DraftCommand): Promise<b
     await controller.execute({ domain: 'plan', payload })
   } catch (error) {
     if (!stopping.has(room)) throw new Error(addressed(studio, room, errorMessage(error)))
-    notify(addressed(studio, room, '已停止起草'))
+    notify(addressed(studio, room, t('已停止起草')))
     return false
   } finally {
     stopping.delete(room)
   }
-  if (room !== store.state.room) notify(addressed(studio, room, '草案已生成，等待批准'))
+  if (room !== store.state.room) notify(addressed(studio, room, t('草案已生成，等待批准')))
   return true
 }
 

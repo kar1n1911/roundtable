@@ -2,7 +2,11 @@ import SwiftUI
 
 /// 「任务看板」: the room's shared tasks, as a board or as a list.
 struct TasksBoardView: View {
-    enum Layout: String, CaseIterable { case board = "看板", list = "列表" }
+    enum Layout: String, CaseIterable {
+        case board = "看板"
+        case list = "列表"
+        var label: String { tr(rawValue, self == .board ? "Board" : "List") }
+    }
 
     @Environment(StudioStore.self) private var store
     @Environment(\.rtTheme) private var theme
@@ -15,11 +19,15 @@ struct TasksBoardView: View {
         PageLayout(maxWidth: 1280) {
             HStack {
                 GlassPills(
-                    "显示方式", selection: $layout, options: Layout.allCases
-                ) { $0.rawValue }
-                Toggle("只看我负责的", isOn: $onlyMine).toggleStyle(.checkbox)
+                    tr("显示方式", "View"), selection: $layout, options: Layout.allCases
+                ) { $0.label }
+                Toggle(tr("只看我负责的", "Only my tasks"), isOn: $onlyMine).toggleStyle(.checkbox)
                 Spacer()
-                if tasks.isEmpty { Hint(snapshot.tasks.isEmpty ? "还没有任务。" : "没有你负责的任务。") }
+                if tasks.isEmpty {
+                    Hint(
+                        snapshot.tasks.isEmpty
+                            ? tr("还没有任务。", "No tasks yet.") : tr("没有你负责的任务。", "No tasks assigned to you."))
+                }
             }
             if layout == .board {
                 HStack(alignment: .top, spacing: 14) {
@@ -32,7 +40,11 @@ struct TasksBoardView: View {
                 ForEach(BoardColumn.allCases) { section($0, tasks) }
             }
         } footer: {
-            if store.isRoomBusy { Hint("研究或计划进行中，任务暂不可改。").floatingNote() } else { TaskComposer() }
+            if store.isRoomBusy {
+                Hint(tr("研究或计划进行中，任务暂不可改。", "Tasks are locked during research and plans.")).floatingNote()
+            } else {
+                TaskComposer()
+            }
         }
     }
 
@@ -62,7 +74,7 @@ private struct TaskCard: View {
             HStack {
                 Text("#\(task.id)")
                 Spacer()
-                Text(task.isMine ? "我" : task.owner ?? "待分配").lineLimit(1)
+                Text(task.isMine ? tr("我", "Me") : task.owner ?? tr("待分配", "Unassigned")).lineLimit(1)
             }
             .font(theme.mono)
             .foregroundStyle(theme.muted)
@@ -71,8 +83,9 @@ private struct TaskCard: View {
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
             if let result = task.result, !result.isEmpty {
-                DisclosureGroup("提交说明", isExpanded: $showsResult) {
-                    Text(result).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 5)
+                DisclosureGroup(tr("提交说明", "Submission notes"), isExpanded: $showsResult) {
+                    Text(result).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(
+                        .top, 5)
                 }
                 .onAppear { showsResult = task.state == "review" }
             }
@@ -97,7 +110,8 @@ private struct TaskCard: View {
             noteOperation = operation
         } else if let warning = operation.warning {
             store.confirmation = ConfirmRequest(
-                title: "\(operation.label)任务 #\(task.id)？", message: warning, actionLabel: operation.label,
+                title: tr("\(operation.label)任务 #\(task.id)？", "\(operation.label) task #\(task.id)?"),
+                message: warning, actionLabel: operation.label,
                 isDestructive: true
             ) { try await store.execute(command) }
         } else {
@@ -131,7 +145,7 @@ private struct TaskNoteSheet: View {
             if let failure { Warning(failure) }
             HStack {
                 Spacer()
-                Button("取消") { dismiss() }.rtButton().keyboardShortcut(.cancelAction)
+                Button(tr("取消", "Cancel")) { dismiss() }.rtButton().keyboardShortcut(.cancelAction)
                 Button(operation.label, action: submit)
                     .rtButton(.primary)
                     .keyboardShortcut(.return, modifiers: .command)
@@ -160,11 +174,12 @@ private struct TaskComposer: View {
     var body: some View {
         @Bindable var store = store
         HStack(alignment: .bottom) {
-            ComposerEditor(text: $store.draft.taskTitle, placeholder: "输入任务说明…", minHeight: 26)
-            ActionButton("发布任务", symbol: "plus", kind: .primary) {
+            ComposerEditor(
+                text: $store.draft.taskTitle, placeholder: tr("输入任务说明…", "Describe the task…"), minHeight: 26)
+            ActionButton(tr("发布任务", "Post Task"), symbol: "plus", kind: .primary) {
                 let room = store.room
                 let title = store.draft.taskTitle.trimmed
-                guard !title.isEmpty else { throw UserError("请先输入任务说明") }
+                guard !title.isEmpty else { throw UserError(tr("请先输入任务说明", "Enter a task description.")) }
                 try await store.execute(.discussion(.createTask(room: room, title: title)))
                 store.clearSent(\.taskTitle, title, in: room)
             }

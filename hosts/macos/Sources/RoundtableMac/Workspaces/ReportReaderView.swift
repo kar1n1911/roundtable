@@ -3,7 +3,11 @@ import UniformTypeIdentifiers
 
 /// Published stages of one round and the actions that build on them. Used by 想法 and 历史.
 struct ReportReaderView: View {
-    enum Mode: String, CaseIterable { case arena = "并排盲审竞技场", reader = "单栏沉浸精读" }
+    enum Mode: String, CaseIterable {
+        case arena = "并排盲审竞技场"
+        case reader = "单栏沉浸精读"
+        var label: String { tr(rawValue, self == .arena ? "Side by side" : "Single column") }
+    }
 
     @Environment(StudioStore.self) private var store
     var item: StudyHistoryItem
@@ -20,27 +24,32 @@ struct ReportReaderView: View {
     var body: some View {
         let phase = chosenPhase.flatMap { item.phases.contains($0) ? $0 : nil } ?? item.phases.last ?? ""
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            FlowLayout(spacing: 8) {
                 GlassPills(
-                    "阶段", selection: Binding(get: { phase }, set: { chosenPhase = $0 }), options: item.phases
+                    tr("阶段", "Phase"), selection: Binding(get: { phase }, set: { chosenPhase = $0 }),
+                    options: item.phases
                 ) { Labels.phase($0) }
-                Spacer()
-                ActionButton("复制 Markdown", symbol: "doc.on.doc") {
+                ActionButton(tr("复制 Markdown", "Copy Markdown"), symbol: "doc.on.doc") {
                     FilePanels.copy(try await store.markdown(of: item))
-                    store.notify("已复制 \(Labels.shortRound(item.round)) 的全部公开阶段")
+                    store.notify(
+                        tr(
+                            "已复制 \(Labels.shortRound(item.round)) 的全部公开阶段",
+                            "Copied all published phases of \(Labels.shortRound(item.round))"))
                 }
-                ActionButton("导出 Markdown 文件…", symbol: "square.and.arrow.down", action: export)
+                ActionButton(tr("导出 Markdown 文件…", "Export Markdown…"), symbol: "square.and.arrow.down", action: export)
             }
-            Loaded(key: "\(store.room)/\(item.round)/\(phase)", loadingText: "正在读取已公开的稿件…") {
+            Loaded(
+                key: "\(store.room)/\(item.round)/\(phase)", loadingText: tr("正在读取已公开的稿件…", "Loading published drafts…")
+            ) {
                 try await store.loadReport(round: item.round, phase: phase)
             } content: { documents in
                 if documents.count > 1 {
                     HStack {
                         GlassPills(
-                            "阅读方式", selection: $mode, options: Mode.allCases
-                        ) { $0.rawValue }
+                            tr("阅读方式", "Reading mode"), selection: $mode, options: Mode.allCases
+                        ) { $0.label }
                         Spacer()
-                        Toggle("显示作者", isOn: $showsAuthors).toggleStyle(.checkbox)
+                        Toggle(tr("显示作者", "Show authors"), isOn: $showsAuthors).toggleStyle(.checkbox)
                     }
                 }
                 ReportDocuments(
@@ -52,21 +61,25 @@ struct ReportReaderView: View {
     }
 
     private func continuation(from phase: String) -> some View {
-        HStack {
+        FlowLayout(spacing: 8) {
             ForEach(ContinuationKind.allCases, id: \.self) { kind in
                 ActionButton(kind.label) { store.continueStudy(round: item.round, phase: phase, kind: kind) }
             }
-            Spacer()
             if store.project != nil {
-                ActionButton("据此生成计划", symbol: "arrow.right", kind: .primary) { try await store.planFromReport(item) }
+                ActionButton(tr("据此生成计划", "Draft Plan from Report"), symbol: "arrow.right", kind: .primary) {
+                    try await store.planFromReport(item)
+                }
             }
         }
     }
 
     private func export() async throws {
         let text = try await store.markdown(of: item)
-        let name = item.question.isEmpty ? "圆桌报告" : String(item.question.shortened(to: 40).prefix(40))
-        if try FilePanels.save(text, name: "\(name).md", type: .markdown) { store.notify("已导出报告") }
+        let name =
+            item.question.isEmpty ? tr("圆桌报告", "Roundtable Report") : String(item.question.shortened(to: 40).prefix(40))
+        if try FilePanels.save(text, name: "\(name).md", type: .markdown) {
+            store.notify(tr("已导出报告", "Report exported"))
+        }
     }
 }
 
@@ -80,7 +93,7 @@ private struct ReportDocuments: View {
 
     var body: some View {
         if documents.isEmpty {
-            Hint("这个阶段没有稿件。")
+            Hint(tr("这个阶段没有稿件。", "No drafts in this phase."))
         } else if isArena {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14, alignment: .top)], spacing: 14) {
                 ForEach(documents) { DocumentCard(document: $0, showsAuthor: showsAuthors) }
@@ -90,8 +103,9 @@ private struct ReportDocuments: View {
             VStack(alignment: .leading, spacing: 12) {
                 if documents.count > 1 {
                     GlassPills(
-                        "席位", selection: Binding(get: { document.label }, set: { selected = $0 }), options: documents.map(\.label)
-                    ) { "席位 \($0)" }
+                        tr("席位", "Seats"), selection: Binding(get: { document.label }, set: { selected = $0 }),
+                        options: documents.map(\.label)
+                    ) { tr("席位 \($0)", "Seat \($0)") }
                 }
                 DocumentCard(document: document, showsAuthor: showsAuthors)
             }
@@ -114,10 +128,12 @@ private struct DocumentCard: View {
                     .padding(.horizontal, 7)
                     .frame(minWidth: 24, minHeight: 24)
                     .background(theme.accent.opacity(0.13), in: .capsule)
-                Text(showsAuthor ? document.who : "匿名席位").foregroundStyle(theme.muted).lineLimit(1)
+                Text(showsAuthor ? document.who : tr("匿名席位", "Anonymous")).foregroundStyle(theme.muted).lineLimit(1)
                 Spacer()
                 if let verdict {
-                    Badge(verdict == .dispute ? "DISPUTE 有争议" : "OK 无争议", verdict == .dispute ? \.danger : \.good)
+                    Badge(
+                        verdict == .dispute ? tr("DISPUTE 有争议", "DISPUTE") : tr("OK 无争议", "OK"),
+                        verdict == .dispute ? \.danger : \.good)
                 }
             }
             Divider()

@@ -51,7 +51,7 @@ struct GlassPills<Value: Hashable>: View {
 
     private func pill(_ option: Value, ink: Color) -> some View {
         Text(label(option))
-            .font(.system(size: theme.bodySize - 1, weight: .medium))
+            .font(theme.textFont(theme.baseSize - 1, weight: .medium))
             .foregroundStyle(ink)
             .padding(.horizontal, 11)
             .frame(height: 24)
