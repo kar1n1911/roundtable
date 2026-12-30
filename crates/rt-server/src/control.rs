@@ -45,7 +45,7 @@ impl AppService {
             "control.snapshot" => {
                 let mut run = plane.snapshot(params["runId"].as_str())?;
                 if run.run_id.is_empty() {
-                    run.nodes = self.control_settings(room)?.resolve(None)?;
+                    run.nodes = plane.resolve_nodes(&self.control_settings(room)?, None)?;
                 }
                 Ok(json!(run))
             }

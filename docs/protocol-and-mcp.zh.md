@@ -17,7 +17,7 @@ English: [protocol-and-mcp.md](protocol-and-mcp.md)
 
 | 请求 | 返回 |
 |---|---|
-| `GET /api/health` | `{"ok":true,"online":true,"version":"2.0.0-alpha.3"}` |
+| `GET /api/health` | `{"ok":true,"online":true,"version":"2.0.0-alpha.4"}` |
 | `POST /api/rpc` | 见 [RPC 方法](#rpc-方法) |
 | `GET /api/events` | SSE 事件流 |
 | `GET /`、`/app.js`、`/app.css`、`/assets/*` | 网页文件，来自 `--ui-dir`，默认为当前目录的 `dist/ui`。文件不存在时返回 404 |
@@ -64,7 +64,7 @@ curl -s http://127.0.0.1:4317/api/rpc \
 {"ok":false,"error":"未知方法 nope"}
 ```
 
-共 14 个方法。省略 `room` 时使用 `main`。
+共 21 个方法。省略 `room` 时使用 `main`。
 
 | 方法 | 参数 | 结果 |
 |---|---|---|
@@ -77,6 +77,9 @@ curl -s http://127.0.0.1:4317/api/rpc \
 | `studio.history` | `room` | `items[]`（`round`、`question`、`phases`、`source`），新的在前 |
 | `studio.report` | `room`、`round`、`phase` | `documents[]`（`label`、`who`、`body`） |
 | `providers.list` | 无 | `providers[]` |
+| `providers.status` | 无 | `{providers: ProviderStatus[]}` |
+| `providers.configure` | `id` 和要修改的字段 | `{provider: ProviderStatus}` |
+| `providers.test` | `id`，可选 `model`（字符串或 null） | `{ok, latencyMs, model, reply, error}` |
 | `providers.models` | `provider`，本地 HTTP 可带 `port` | `ids`、`source`、`efforts`（目前为空对象） |
 | `workflows.list` | `room` | `items[]`，内置工作流在前 |
 | `workflows.save` | `room`、`workflow` | 更新后的 `items[]`。`id` 为空时新建 |
@@ -86,6 +89,18 @@ curl -s http://127.0.0.1:4317/api/rpc \
 | `templates.presets` | 无 | `presets[]`（`version`、`name`、`members`、`json`） |
 | `mcp.targets` | 无 | `targets[]`（`id`、`label`、`configPath`、`installed`、`binaryPath`），只读取配置 |
 | `mcp.install` | `target`：`claude`、`codex` 或 `cursor`；可选 `binaryPath` | 与 `mcp.targets` 相同，并写入配置 |
+
+### 入口诊断
+
+各房间共用引擎数据目录中的配置。`providers.status` 接受 `{}`，并发检查 `claude`、`codex`、`agy`、`local` 和 `chatgpt`。每个 `ProviderStatus` 包含 `id`、`label`、`company`、`kind`、`enabled`、`installed`、`authenticated` 及 `state`（`connected`、`needs_auth`、`not_installed`、`unreachable` 或 `disabled`）。诊断信息包括 `binaryPath`、`version`、`authMethod`、`account`、`expiresAt`、`endpoint`、`loginCommand`、`installHint` 和 `diagnostic`。密钥只返回 `hasApiKey` 和 `maskedApiKey`。可见性控件使用 `defaultModel`、`models` 和 `disabledModels`，模型选择器使用过滤后的 `providers.models` 列表。
+
+`providers.configure` 必填 `id`，未修改的字段可以省略。可选字段包括 `enabled`（布尔值）、`binaryPath`、`defaultModel`、`baseUrl`、`apiKey`（字符串）、`clearApiKey`（布尔值）和 `disabledModels`（字符串数组）。发送 `clearApiKey: true` 可清除密钥。引擎保存后重新探测并返回最新状态。
+
+```json
+{"method":"providers.configure","params":{"id":"local","baseUrl":"http://127.0.0.1:11434/v1","enabled":true}}
+```
+
+`providers.test` 使用指定模型或默认模型。两者都没有时，本地 HTTP 尝试 `/models` 返回的第一个模型。接口可达但列表为空时，测试成功并报告模型数为零。即使 HTTP 返回 200 且外层 RPC 成功，也要检查 `result.ok`。失败时 `result.error` 包含诊断信息，成功时为 null。
 
 ### 收敛快照
 
@@ -129,7 +144,7 @@ curl -s http://127.0.0.1:4317/api/rpc \
 `providers.models` 查询 Claude 时返回：
 
 ```json
-{"ok":true,"result":{"efforts":{},"ids":["fable","opus","sonnet","haiku"],"source":"claude"}}
+{"ok":true,"result":{"efforts":{},"ids":["claude-opus-5-6","opus","sonnet","haiku","fable"],"source":"claude"}}
 ```
 
 `mcp.install` 的写入规则：已有 `roundtable` 条目时不改动；拒绝符号链接；写入前核对文件没有被其他程序修改。省略 `binaryPath` 时使用当前程序。由 macOS 应用的主程序调用时，使用同目录的 `roundtable`。

@@ -66,6 +66,7 @@ struct ConvergenceWorkspaceView: View {
                 }
                 .labelsHidden().frame(maxWidth: 270)
                 Spacer()
+                ProviderLink()
                 if let run { Badge(controlLabel(run.charter.status.phase), run.running ? \.info : \.neutral) }
             }
             FlowLayout(spacing: 6) {

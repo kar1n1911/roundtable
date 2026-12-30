@@ -26,7 +26,11 @@ pub fn profile(runtime: &str) -> SkillProfile {
         _ => ([0.4, 0.3, 0.5, 0.4], [4, 6, 3, 2], [0; 4]),
     };
     let map = |values: [f64; 4]| TaskKind::ALL.into_iter().zip(values).collect();
-    SkillProfile { skill: map(skill), minutes: map(minutes.map(f64::from)), cost: map(cost.map(f64::from)) }
+    SkillProfile {
+        skill: map(skill),
+        minutes: map(minutes.map(f64::from)),
+        cost: map(cost.map(f64::from)),
+    }
 }
 pub fn company(runtime: &str, model: &str) -> CompanyId {
     use CompanyId::*;
@@ -78,6 +82,9 @@ pub struct Invocation {
 }
 pub type Pending<'a, Output> = Pin<Box<dyn Future<Output = Result<Output>> + Send + 'a>>;
 pub trait ProviderAdapter: Send + Sync {
+    fn config(&self) -> Result<crate::config::ProviderConfig> {
+        Ok(Default::default())
+    }
     fn metadata(&self) -> ProviderMetadata;
     fn resolve_company(&self, model: &str) -> CompanyId {
         company(&self.metadata().id, model)

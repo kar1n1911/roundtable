@@ -14,8 +14,23 @@ pub async fn run(
     timeout: Duration,
     cancel: &CancellationToken,
 ) -> Result<Output> {
+    run_with_key(program, args, cwd, input, timeout, cancel, None).await
+}
+
+pub async fn run_with_key(
+    program: &str,
+    args: &[String],
+    cwd: &Path,
+    input: &str,
+    timeout: Duration,
+    cancel: &CancellationToken,
+    key: Option<(&str, &str)>,
+) -> Result<Output> {
     let mut command = Command::new(program);
     crate::platform::clean_env(&mut command);
+    if let Some((name, value)) = key {
+        command.env(name, value);
+    }
     ensure!(!cancel.is_cancelled(), "已取消");
     let mut child = command
         .args(args)
@@ -56,9 +71,15 @@ mod tests {
     async fn passes_text_without_shell_expansion() -> Result<()> {
         let raw = "$(echo test) && quote ' 🎯";
         let args = ["-e".into(), "process.stdin.pipe(process.stdout)".into()];
-        let output =
-            run("node", &args, &std::env::temp_dir(), raw, Duration::from_secs(5), &Default::default())
-                .await?;
+        let output = run(
+            "node",
+            &args,
+            &std::env::temp_dir(),
+            raw,
+            Duration::from_secs(5),
+            &Default::default(),
+        )
+        .await?;
         assert_eq!(output.stdout, raw.as_bytes());
         Ok(())
     }

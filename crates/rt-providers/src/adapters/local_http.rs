@@ -1,8 +1,23 @@
 use super::*;
+use crate::config::ProviderConfig;
 use rt_infra::Context;
 use serde_json::{Value, json};
-pub fn endpoint(port: Option<u16>, path: &str) -> String {
-    format!("http://127.0.0.1:{}/v1/{path}", port.unwrap_or(1234))
+pub fn endpoint(cfg: &ProviderConfig, port: Option<u16>, path: &str) -> Result<String> {
+    let mut url = reqwest::Url::parse(
+        cfg.base_url
+            .as_deref()
+            .unwrap_or("http://127.0.0.1:1234/v1"),
+    )?;
+    if let Some(port) = port {
+        url.set_port(Some(port)).ok().context("端口无效")?
+    }
+    Ok(format!("{}/{}", url.as_str().trim_end_matches('/'), path))
+}
+fn authorize(builder: reqwest::RequestBuilder, cfg: &ProviderConfig) -> reqwest::RequestBuilder {
+    match &cfg.api_key {
+        Some(k) => builder.bearer_auth(k),
+        None => builder,
+    }
 }
 fn client() -> Result<reqwest::Client> {
     Ok(reqwest::Client::builder()
@@ -11,15 +26,17 @@ fn client() -> Result<reqwest::Client> {
         .timeout(Duration::from_secs(180))
         .build()?)
 }
-pub async fn models(port: Option<u16>) -> Result<Vec<String>> {
-    let data = client()?
-        .get(endpoint(port, "models"))
-        .timeout(Duration::from_secs(3))
+pub async fn models(cfg: &ProviderConfig, port: Option<u16>) -> Result<Vec<String>> {
+    let response = authorize(client()?.get(endpoint(cfg, port, "models")?), cfg)
+        .timeout(Duration::from_millis(2500))
         .send()
-        .await?
-        .error_for_status()?
-        .json::<Value>()
         .await?;
+    ensure!(
+        response.status() == reqwest::StatusCode::OK,
+        "HTTP {}",
+        response.status()
+    );
+    let data = response.json::<Value>().await?;
     Ok(data["data"]
         .as_array()
         .context("模型格式错误")?
@@ -27,21 +44,28 @@ pub async fn models(port: Option<u16>) -> Result<Vec<String>> {
         .filter_map(|model| model["id"].as_str().map(String::from))
         .collect())
 }
-pub async fn invoke(request: &Request) -> Result<String> {
+pub async fn invoke(cfg: &ProviderConfig, request: &Request) -> Result<String> {
     let model = if request.model.is_empty() {
-        models(request.port).await?.into_iter().next().context("未加载模型")?
+        models(cfg, request.port)
+            .await?
+            .into_iter()
+            .next()
+            .context("未加载模型")?
     } else {
         request.model.clone()
     };
-    let body = json!({"model":model,"messages":[{"role":"user","content":request.prompt}],"stream":false});
-    let data = client()?
-        .post(endpoint(request.port, "chat/completions"))
-        .json(&body)
-        .send()
-        .await?
-        .error_for_status()?
-        .json::<Value>()
-        .await?;
+    let body =
+        json!({"model":model,"messages":[{"role":"user","content":request.prompt}],"stream":false});
+    let data = authorize(
+        client()?.post(endpoint(cfg, request.port, "chat/completions")?),
+        cfg,
+    )
+    .json(&body)
+    .send()
+    .await?
+    .error_for_status()?
+    .json::<Value>()
+    .await?;
     data["choices"][0]["message"]["content"]
         .as_str()
         .filter(|text| !text.is_empty())
@@ -60,7 +84,10 @@ async fn loopback_models_and_reply() -> Result<()> {
     let server = tokio::spawn(async move {
         for (route, body) in [
             ("GET /v1/models ", json!({"data":[{"id":"demo"}]})),
-            ("POST /v1/chat/completions ", json!({"choices":[{"message":{"content":"回复"}}]})),
+            (
+                "POST /v1/chat/completions ",
+                json!({"choices":[{"message":{"content":"回复"}}]}),
+            ),
         ] {
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut buffer = BufReader::new(&mut socket);
@@ -75,8 +102,12 @@ async fn loopback_models_and_reply() -> Result<()> {
             socket.write_all(response.as_bytes()).await.unwrap();
         }
     });
-    let request = Request { port, prompt: "你好".into(), ..Default::default() };
-    assert_eq!(invoke(&request).await?, "回复");
+    let request = Request {
+        port,
+        prompt: "你好".into(),
+        ..Default::default()
+    };
+    assert_eq!(invoke(&Default::default(), &request).await?, "回复");
     server.await?;
     Ok(())
 }

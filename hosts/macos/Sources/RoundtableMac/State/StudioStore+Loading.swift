@@ -37,6 +37,7 @@ extension StudioStore {
     }
 
     func loadAll() async throws {
+        Task { await refreshProviderStatuses() }
         if room.isEmpty {
             let navigation = navigationVersion
             let list = try await rpc.rooms()

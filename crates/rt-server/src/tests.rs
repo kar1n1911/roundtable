@@ -1,7 +1,8 @@
+mod providers;
 mod control;
 mod recovery;
 mod transport;
-use crate::*;
+use crate::{config, *};
 use anyhow::Result;
 use rt_protocol::*;
 use rt_providers::*;

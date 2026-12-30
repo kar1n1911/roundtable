@@ -124,3 +124,24 @@ extension RpcClient {
         try await call("control.cancel", ["room": room])
     }
 }
+
+extension RpcClient {
+    private struct StatusList: Decodable { let providers: [ProviderStatus] }
+    private struct UpdatedProvider: Decodable { let provider: ProviderStatus }
+
+    func providerStatuses() async throws -> [ProviderStatus] {
+        let result: StatusList = try await call("providers.status", Params(), timeout: 10)
+        return result.providers
+    }
+
+    func configureProvider(_ params: ConfigureProviderParams) async throws -> ProviderStatus {
+        let result: UpdatedProvider = try await call("providers.configure", params, timeout: 10)
+        return result.provider
+    }
+
+    func testProvider(id: String, model: String?) async throws -> ProviderTestResult {
+        var params: Params = ["id": .string(id)]
+        if let model { params["model"] = .string(model) }
+        return try await call("providers.test", params, timeout: 32)
+    }
+}

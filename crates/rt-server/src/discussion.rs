@@ -19,7 +19,7 @@ impl AppService {
         }
         let board = self.board.read_board(room, 0)?;
         let event = board.events.last().context("缺少消息")?;
-        let members = self.state.load_members(room)?;
+        let members = self.enabled_members(room)?;
         let seats = route_discussion_event(event, &members, &board.tasks, &board.events);
         let mut tracker = TurnTracker::default();
         let payload = serde_json::to_string(&board)?;

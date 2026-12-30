@@ -108,6 +108,16 @@ English: [backend-and-providers.md](backend-and-providers.md)
 
 `main.rs` 解析 `roundtable` 命令，`demo.rs` 执行 `converge` 或别名 `demo`。网页模式启动完整的 `rt-server` 应用。
 
+## 模型连接
+
+从 Finder 或资源管理器启动应用时，`PATH` 可能比终端里的短。`rt-infra/src/platform.rs` 的 `resolve_executable` 优先使用指定的绝对路径，也会展开 `~/`。指定文件不存在时直接报告未安装。没有指定路径时，先查找 `PATH` 中的绝对路径，再检查 Unix 的 `/opt/homebrew/bin`、`/usr/local/bin`，最后检查 `~/.local/bin`、`~/.cargo/bin`、`~/.npm-global/bin`。Windows 还检查 `~/AppData/Roaming/npm`。
+
+`rt-providers/src/config.rs` 按入口 ID 将配置保存在 `<data_dir>/providers.local.json`。更新时加文件锁并原子替换文件，Unix 权限为 `0600`。密钥以明文保存在磁盘上。引擎清理子进程环境后，只注入为当前 CLI 配置的密钥（`ANTHROPIC_API_KEY`、`OPENAI_API_KEY` 或 `GEMINI_API_KEY`）。本地 HTTP 使用 Bearer 认证，请求中的端口优先于 `baseUrl` 中的端口。
+
+- `providers.status` 并发探测已启用的入口，每个入口限时 4 秒。检查 CLI 版本，同时通过 `claude auth status`、`codex login status` 或 `agy models` 判断登录状态。本地 HTTP 请求 `GET <baseUrl>/models`，限时 2.5 秒。ChatGPT 单独检查 OAuth 会话。
+- `providers.configure` 保存局部更新并重新探测该入口。自动组队和收敛会跳过已停用的入口。未另行指定时，Claude 默认用 `claude-opus-5-6`，Codex 默认用 `gpt-6.3-astra`。
+- `providers.test` 用简短请求测试连接，限时 25 秒。CLI 测试在临时目录使用独立的只读会话。详见 [RPC 字段](protocol-and-mcp.zh.md#入口诊断)。
+
 ## 存储
 
 数据目录默认为 `~/.orca-roundtable`，由 `--data-dir` 或 `ROUNDTABLE_DATA_DIR` 改变。Unix 上新建时权限为 0700。
@@ -323,7 +333,7 @@ impl ProviderAdapter for ExampleCli {
 
 3. `reply_parser.rs` 的 `sessions` 测试断言入口总数为 6，改为 7。
 
-界面从 `providers.list` 读取入口，不用修改。
+界面从 `providers.list` 读取入口。要在设置页显示新入口，还需在 `config::IDS` 中注册，并在 `diagnostics.rs` 中添加探测逻辑。
 
 ### 3. 按需扩展
 

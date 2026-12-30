@@ -1,10 +1,11 @@
 pub mod agy_cli;
 pub mod chatgpt_oauth;
 mod claude_cli;
-mod codex_cli;
-mod local_http;
+pub(crate) mod codex_cli;
+pub(crate) mod local_http;
 mod orca_session;
 use crate::*;
+use rt_infra::Context;
 use rt_infra::{Result, bail, ensure};
 use rt_protocol::*;
 use std::{path::PathBuf, time::Duration};
@@ -30,78 +31,150 @@ impl ProviderAdapter for Builtin {
             base_profile: profile(self.id),
         }
     }
+    fn config(&self) -> Result<config::ProviderConfig> {
+        config::get(&self.dir, self.id)
+    }
     fn discover(&self) -> Pending<'_, bool> {
         Box::pin(async move {
+            let cfg = self.config()?;
+            if !cfg.enabled {
+                return Ok(false);
+            }
             Ok(match self.id {
-                "local" => self.list_models(None).await.is_ok_and(|models| !models.is_empty()),
+                "local" => self
+                    .list_models(None)
+                    .await
+                    .is_ok_and(|models| !models.is_empty()),
                 "chatgpt" => chatgpt_oauth::signed_in(&self.dir),
                 "orca-session" => orca_session::available(),
-                name => rt_infra::platform::executable(name).is_some(),
+                name => cfg.binary(name).is_some(),
             })
         })
     }
     fn list_models(&self, port: Option<u16>) -> Pending<'_, Vec<String>> {
         Box::pin(async move {
-            match self.id {
-                "local" => local_http::models(port).await,
-                "chatgpt" => chatgpt_oauth::models(&self.dir).await,
-                "claude" => Ok(["fable", "opus", "sonnet", "haiku"].map(String::from).to_vec()),
-                "codex" => codex_cli::models(),
-                "agy" => agy_cli::models().await,
-                _ => Ok(vec![]),
+            let cfg = self.config()?;
+            if !cfg.enabled {
+                return Ok(vec![]);
             }
+            let mut ids = match self.id {
+                "local" => local_http::models(&cfg, port).await?,
+                "chatgpt" => chatgpt_oauth::models(&self.dir).await?,
+                "agy" => agy_cli::models(&cfg).await?,
+                _ => catalog(self.id),
+            };
+            ids.retain(|id| !cfg.disabled_models.contains(id));
+            Ok(ids)
         })
     }
     fn build_invocation(&self, request: &Request) -> Result<Invocation> {
+        let cfg = self.config()?;
+        let mut req = request.clone();
+        self.prepare(&cfg, &mut req)?;
+        self.build(&cfg, &req)
+    }
+    fn invoke(&self, mut request: Request, cancel: CancellationToken) -> Pending<'_, String> {
+        Box::pin(async move {
+            let cfg = self.config()?;
+            self.prepare(&cfg, &mut request)?;
+            tokio::select! {
+                _ = cancel.cancelled() => bail!("已取消"),
+                output = self.execute(&cfg,&request,&cancel) => output.map(|text|cfg.redact(text))
+            }
+        })
+    }
+}
+
+pub(crate) fn catalog(id: &str) -> Vec<String> {
+    let mut ids = match id {
+        "claude" => ["opus", "sonnet", "haiku", "fable"]
+            .map(String::from)
+            .to_vec(),
+        "codex" => codex_cli::models().unwrap_or_default(),
+        _ => return vec![],
+    };
+    let model = config::default_model(id);
+    if !ids.iter().any(|m| m == model) {
+        ids.insert(0, model.into())
+    }
+    ids
+}
+
+impl Builtin {
+    fn prepare(&self, cfg: &config::ProviderConfig, request: &mut Request) -> Result<()> {
+        ensure!(cfg.enabled, "供应商已停用");
+        if request.model.trim().is_empty() {
+            request.model = cfg.model(self.id)
+        }
+        Ok(())
+    }
+    fn build(&self, cfg: &config::ProviderConfig, request: &Request) -> Result<Invocation> {
         ensure!(
             !request.blind || matches!(request.session, SessionMode::Ephemeral),
             "盲审必须使用独立会话"
         );
-        let mut invocation =
-            Invocation { program: self.id.into(), args: vec![], stdin: request.prompt.clone() };
+        let mut invocation = Invocation {
+            program: self.id.into(),
+            args: vec![],
+            stdin: request.prompt.clone(),
+        };
+        if self.metadata().is_native_cli {
+            if let Some(path) = cfg.binary(self.id) {
+                invocation.program = path.to_string_lossy().into_owned()
+            } else {
+                ensure!(cfg.binary_path.is_none(), "配置的程序不可用")
+            }
+        }
         match self.id {
             "claude" => claude_cli::build(request, &mut invocation),
             "codex" => codex_cli::build(request, &mut invocation),
             "agy" => agy_cli::build(request, &mut invocation),
             "orca-session" => orca_session::build(request, &mut invocation)?,
             "chatgpt" => invocation.program = chatgpt_oauth::RESPONSES.into(),
-            "local" => invocation.program = local_http::endpoint(request.port, "chat/completions"),
+            "local" => {
+                invocation.program = local_http::endpoint(cfg, request.port, "chat/completions")?
+            }
             _ => bail!("未知供应商"),
         }
         Ok(invocation)
     }
-    fn invoke(&self, request: Request, cancel: CancellationToken) -> Pending<'_, String> {
-        Box::pin(async move {
-            tokio::select! {
-                _ = cancel.cancelled() => bail!("已取消"),
-                output = self.execute(&request,&cancel) => output
-            }
-        })
-    }
-}
-impl Builtin {
-    async fn execute(&self, request: &Request, cancel: &CancellationToken) -> Result<String> {
+    async fn execute(
+        &self,
+        cfg: &config::ProviderConfig,
+        request: &Request,
+        cancel: &CancellationToken,
+    ) -> Result<String> {
         match self.id {
             "orca-session" => return orca_session::invoke(request, cancel).await,
-            "local" => return local_http::invoke(request).await,
+            "local" => return local_http::invoke(cfg, request).await,
             "chatgpt" => return chatgpt_oauth::invoke(&self.dir, request).await,
             _ => {}
         }
-        let call = self.build_invocation(request)?;
-        let output = rt_infra::process::run(
+        let call = self.build(cfg, request)?;
+        std::path::Path::new(&call.program)
+            .is_absolute()
+            .then_some(())
+            .context("未安装 CLI")?;
+        let output = rt_infra::process::run_with_key(
             &call.program,
             &call.args,
             &request.cwd,
             &call.stdin,
             Duration::from_secs(600),
             cancel,
+            cfg.key(self.id),
         )
         .await?;
         let diagnostics = String::from_utf8_lossy(&output.stderr);
         if !output.status.success() && quota::quota_error(&diagnostics) {
             bail!("额度不足")
         }
-        ensure!(output.status.success(), "{} 调用失败 {}", self.id, output.status);
+        ensure!(
+            output.status.success(),
+            "{} 调用失败 {}",
+            self.id,
+            output.status
+        );
         let text = String::from_utf8(output.stdout)?;
         ensure!(!text.trim().is_empty(), "空回复");
         if self.id == "codex" && matches!(request.session, SessionMode::Persistent { .. }) {
@@ -119,7 +192,10 @@ fn options(request: &Request, args: &mut Vec<String>, codex: bool) {
     }
     if let Some(level) = request.effort {
         if codex {
-            args.extend(["-c".into(), format!("model_reasoning_effort={:?}", level.as_str())]);
+            args.extend([
+                "-c".into(),
+                format!("model_reasoning_effort={:?}", level.as_str()),
+            ]);
         } else {
             args.extend(["--effort".into(), level.as_str().into()]);
         }

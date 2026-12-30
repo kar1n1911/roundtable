@@ -2,6 +2,7 @@
 import type {
   ContinuationSource,
   ProviderInfo,
+  ProviderStatus,
   RoomListEntry,
   RoomSnapshot,
   RunSnapshot,
@@ -22,6 +23,8 @@ export type StudioTab =
   | 'tasks'
   | 'history'
   | 'members'
+
+export type SettingsTab = 'providers' | 'appearance' | 'mcp'
 
 export interface Notice {
   text: string
@@ -47,6 +50,14 @@ export interface ConvergenceState {
   failure: string
 }
 
+/** How the last look at the CLIs and services went. */
+export interface ProviderCheck {
+  checking: boolean
+  /** At least one check has succeeded, so an empty list means that nothing is there. */
+  checked: boolean
+  failure: string
+}
+
 export interface ConfirmRequest {
   message: string
   confirmLabel?: string
@@ -69,9 +80,13 @@ export interface StudioState extends Preferences {
   history: StudyHistoryItem[]
   workflows: WorkflowTemplate[]
   providers: ProviderInfo[]
+  providerStatuses: ProviderStatus[]
+  providerCheck: ProviderCheck
   materials: StudyMaterial[]
   continuation: ContinuationSource | null
   notice: Notice | null
+  /** The open page of the settings dialog. Null while it is closed. */
+  settingsTab: SettingsTab | null
   /** The question the user has to answer before a risky action runs. */
   confirmation: ConfirmRequest | null
   /** The language `localeSetting` resolves to. */
@@ -102,9 +117,12 @@ const INITIAL_STATE: StudioState = {
   history: [],
   workflows: [],
   providers: [],
+  providerStatuses: [],
+  providerCheck: { checking: false, checked: false, failure: '' },
   materials: [],
   continuation: null,
   notice: null,
+  settingsTab: null,
   confirmation: null,
   ...DEFAULT_PREFERENCES,
   locale: 'zh',

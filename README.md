@@ -21,7 +21,7 @@ Ask a follow-up question or turn the report into an implementation plan. Once yo
 
 In this example, median search latency fell from 120 ms to 84 ms with caching enabled. The second group also ran 100 extra warm-up requests. Attach the CSV and experiment log and select Experiment Design. Each seat checks the data independently and reviews the others' findings. Choose Follow-up Experiment to design a controlled comparison based on the report.
 
-**Current version: 2.0.0-alpha.3.** The engine has been rewritten in Rust. The [1.x plugin](#1x-plugin) still runs on Node.js and lives at the repository root.
+**Current version: 2.0.0-alpha.4.** The engine has been rewritten in Rust. The [1.x plugin](#1x-plugin) still runs on Node.js and lives at the repository root.
 
 **Data sharing and quota.** Adding a member authorizes Roundtable to send the room's discussions, materials and tasks to that model provider whenever it selects the member. Calls consume your account quota. Try a room without sensitive content first.
 
@@ -53,7 +53,7 @@ The left column lists workspaces and projects. The current page occupies the cen
 | `⌥⌘I` | Show or hide the seat panel |
 | `⇧⌘R` | Refresh the current room |
 | `⌘↩` | Send the contents of the active input area |
-| `⌘,` | Open settings for appearance, engine and MCP integration |
+| `⌘,` | Open settings for providers, appearance, engine and MCP integration |
 
 Switch styles at any time. The choices are Editorial Paper (纸墨学术, default), Utilitarian Minimal (极简暖灰), Linear Obsidian (冷峻工程) and Liquid Glass (液态玻璃).
 
@@ -182,6 +182,12 @@ The Orca 2.0 sidebar follows Studio’s language. In the 1.x plugin, use the lef
 
 Each directory has its own room. Open an existing directory, create an empty one or create a Git project. The Git option initializes `main` with an empty commit. Without a project, use Project-free Discussion (无项目讨论) for discussion and research. Plans require a project.
 
+### Check your model connections
+
+Click the connection indicator in the top bar or open **Settings → Providers** with `⌘,` on macOS or `Ctrl+,` on Windows. Expand Claude Code (`claude`), Codex CLI (`codex`) or Gemini (`agy`) to check the executable path, version, login method and account details when available. If you just signed in, click **Refresh**. **Test Connection** sends a short request to the model and may use quota.
+
+You can choose a different executable, set the default model and hide models from pickers. For a local OpenAI-compatible service, set the base URL to `http://127.0.0.1:11434/v1` for Ollama or `http://127.0.0.1:1234/v1` for LM Studio. Add an API key if the service requires one. The engine saves keys in [providers.local.json](docs/backend-and-providers.md#provider-connections) on this machine. Keep that file private.
+
 ### Form a team
 
 On Members and Integrations, choose Auto Team (自动组队). Roundtable detects local providers and assigns roles without calling a model. If only one provider is available, it adds a second seat from that provider for review.
@@ -281,7 +287,7 @@ Research, drafting and review always run read-only. Plan approval grants write a
 
 - Isolated copies and worktrees limit file changes. They provide no OS-level sandbox. Tests and check scripts run with your local privileges and can access the network. Run untrusted projects in a virtual machine.
 - The daemon binds only to `127.0.0.1` and rejects cross-origin browser requests. Other local programs can access it without authentication.
-- Before launching provider CLIs, Roundtable strips API keys and tokens from the environment so each CLI uses its own login.
+- Before launching provider CLIs, Roundtable strips API keys and tokens from the environment and passes only the key you explicitly saved for that CLI. Without a key, the CLI uses its own login.
 - Local discussions, reports and notes use plain text storage. Keep secrets out of Roundtable.
 - Stopping or cancelling work cannot retract requests already sent to a model.
 

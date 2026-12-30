@@ -12,34 +12,56 @@ pub struct RoomSettings {
     pub project: Option<PathBuf>,
 }
 
-impl RoomSettings {
-    pub fn resolve(&self, explicit: Option<Vec<String>>) -> Result<Vec<PeerNode>> {
-        if let Some(ids) = explicit {
-            return seats::nodes(ids);
+impl ControlPlane {
+    fn configured(
+        configs: &rt_providers::config::Configs,
+        ids: Vec<String>,
+    ) -> Result<Vec<PeerNode>> {
+        let mut nodes = seats::nodes(ids)?;
+        nodes.retain(|n| configs.get(&n.spec.runtime).is_none_or(|cfg| cfg.enabled));
+        for n in &mut nodes {
+            if let Some(cfg) = configs.get(&n.spec.runtime) {
+                n.spec.model = cfg.model(&n.spec.runtime);
+                n.spec.company = company(&n.spec.runtime, &n.spec.model);
+            }
         }
-        let active: Vec<_> = self
+        Ok(nodes)
+    }
+    pub fn resolve_nodes(
+        &self,
+        settings: &RoomSettings,
+        explicit: Option<Vec<String>>,
+    ) -> Result<Vec<PeerNode>> {
+        let configs = rt_providers::config::load(&self.data_dir)?;
+        if let Some(ids) = explicit.or_else(|| self.defaults.clone()) {
+            return Self::configured(&configs, ids);
+        }
+        let active: Vec<_> = settings
             .members
             .iter()
-            .filter(|m| !m.paused && !m.excluded && !m.runtime.is_empty())
+            .filter(|m| {
+                !m.paused
+                    && !m.excluded
+                    && !m.runtime.is_empty()
+                    && configs.get(&m.runtime).is_none_or(|cfg| cfg.enabled)
+            })
             .collect();
         if active.len() < 2 {
-            return seats::nodes(vec!["claude".into(), "codex".into()]);
+            return Self::configured(&configs, vec!["claude".into(), "codex".into()]);
         }
         active
             .into_iter()
             .map(|m| {
                 let model = if m.model.trim().is_empty() {
-                    seats::default_model(&m.runtime).into()
+                    configs
+                        .get(&m.runtime)
+                        .cloned()
+                        .unwrap_or_default()
+                        .model(&m.runtime)
                 } else {
                     m.model.clone()
                 };
-                let company = match rt_providers::company(&m.runtime, &model) {
-                    rt_providers::CompanyId::Other(id) => id.to_lowercase(),
-                    rt_providers::CompanyId::Anthropic => "anthropic".into(),
-                    rt_providers::CompanyId::OpenAi => "openai".into(),
-                    rt_providers::CompanyId::Google => "google".into(),
-                    rt_providers::CompanyId::Local => "local".into(),
-                };
+                let company = company(&m.runtime, &model);
                 Ok(PeerNode::new(
                     "PeerNode",
                     &m.who,
@@ -79,5 +101,15 @@ impl ControlPlane {
 
     pub(crate) fn directories(&self) -> impl Iterator<Item = &std::path::Path> {
         std::iter::once(self.dir.as_path()).chain(self.dir.parent().filter(|_| self.room == "main"))
+    }
+}
+
+fn company(runtime: &str, model: &str) -> String {
+    match rt_providers::company(runtime, model) {
+        rt_providers::CompanyId::Other(id) => id.to_lowercase(),
+        rt_providers::CompanyId::Anthropic => "anthropic".into(),
+        rt_providers::CompanyId::OpenAi => "openai".into(),
+        rt_providers::CompanyId::Google => "google".into(),
+        rt_providers::CompanyId::Local => "local".into(),
     }
 }

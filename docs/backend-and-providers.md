@@ -108,6 +108,16 @@ Each resource has `meta` (kind, name, generation and resource version), `spec` a
 
 `main.rs` parses commands for `roundtable`. `demo.rs` runs `converge` or its alias `demo`. Web mode starts the full `rt-server` app.
 
+## Provider connections
+
+Finder and Explorer can start an app with a shorter `PATH` than a terminal. In `rt-infra/src/platform.rs`, `resolve_executable` uses a configured absolute path or expands `~/`. If that file is missing, the probe reports it missing. Without an override, the engine searches absolute `PATH` entries, then `/opt/homebrew/bin` and `/usr/local/bin` on Unix, then `~/.local/bin`, `~/.cargo/bin` and `~/.npm-global/bin`. Windows also checks `~/AppData/Roaming/npm`.
+
+`rt-providers/src/config.rs` stores settings by provider ID in `<data_dir>/providers.local.json`. Updates take a file lock and atomically replace the file with mode `0600` on Unix. Keys are plaintext on disk. After filtering the child environment, the engine sets only the configured key for that CLI (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `GEMINI_API_KEY`). Local HTTP uses Bearer authentication. A request port overrides the port in `baseUrl`.
+
+- `providers.status` probes enabled providers concurrently, allowing four seconds per provider. It checks CLI versions and runs `claude auth status`, `codex login status` or `agy models`. Local HTTP calls `GET <baseUrl>/models` with a 2.5 second timeout. ChatGPT checks its separate OAuth session.
+- `providers.configure` saves a partial update and probes that provider again. Auto Team and convergence skip disabled providers. Unless overridden, Claude uses `claude-opus-5-6` and Codex uses `gpt-6.3-astra`.
+- `providers.test` allows 25 seconds for a short request. CLI tests use a fresh, read-only session in the temporary directory. See the [RPC fields](protocol-and-mcp.md#provider-diagnostics).
+
 ## Storage
 
 The data directory defaults to `~/.orca-roundtable`. Override it with `--data-dir` or `ROUNDTABLE_DATA_DIR`. On Unix the engine creates it with mode 0700.
@@ -319,7 +329,7 @@ For exhausted quota, return an error containing `额度不足`. The research ret
 
 3. Update the provider count in the `sessions` test in `reply_parser.rs` from 6 to 7.
 
-The UI reads `providers.list` automatically.
+The UI reads `providers.list` automatically. To show the new provider in Settings, also register it in `config::IDS` and add a probe in `diagnostics.rs`.
 
 ### 3. Extend provider support as needed
 

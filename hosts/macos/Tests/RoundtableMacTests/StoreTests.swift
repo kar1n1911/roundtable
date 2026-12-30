@@ -22,7 +22,7 @@ private final class RecordingNotifier: StatusNotifier {
             switch method {
             case "studio.rooms": return ok(#"{"current":"a","rooms":[{"room":"a","project":{"name":"甲","path":"/a"}},{"room":"b","project":null}]}"#)
             case "workflows.list": return ok(#"{"items":[]}"#)
-            case "providers.list": return ok(#"{"providers":[]}"#)
+            case "providers.list", "providers.status": return ok(#"{"providers":[]}"#)
             default: break
             }
             switch payload?["action"]?.text {

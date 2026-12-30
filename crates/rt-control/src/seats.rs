@@ -17,13 +17,7 @@ const ROLES: [(&str, &str); 3] = [
     ),
 ];
 
-pub(crate) fn default_model(runtime: &str) -> &'static str {
-    match runtime {
-        "claude" => "claude-opus-5-6",
-        "codex" => "gpt-6.3-astra",
-        _ => "",
-    }
-}
+use rt_providers::config::default_model;
 
 /// Accepts `claude`, `claude-skeptic` and `claude:skeptic`.
 fn seat(id: &str) -> Result<PeerNode> {

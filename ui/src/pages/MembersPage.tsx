@@ -12,7 +12,7 @@ import { t } from '../i18n'
 
 export function MembersPage() {
   const studio = useStudio()
-  const { bridge, controller, run } = studio
+  const { bridge, controller, openSettings, run } = studio
   const { peers, online } = useSnapshot()
   const busy = useIsRoomLocked()
   const locked = busy || !online
@@ -24,15 +24,25 @@ export function MembersPage() {
       {busy && <Hint>{t('研究或计划进行中，成员配置暂不可改。')}</Hint>}
       <Row className="justify-between">
         <h2 className="text-[22px]">{t('成员 · {count}', { count: peers.length })}</h2>
-        <Button
-          variant={peers.length ? 'outline' : 'primary'}
-          icon="team"
-          disabled={locked}
-          title={t('检测本机已登录的模型并分配角色')}
-          onPress={() => formTeam(studio)}
-        >
-          {t('自动组队')}
-        </Button>
+        <Row>
+          <Button
+            variant="ghost"
+            icon="gear"
+            title={t('查看哪些 CLI 已连接，以及如何接入其他模型')}
+            onPress={() => openSettings('providers')}
+          >
+            {t('接入设置')}
+          </Button>
+          <Button
+            variant={peers.length ? 'outline' : 'primary'}
+            icon="team"
+            disabled={locked}
+            title={t('检测本机已登录的模型并分配角色')}
+            onPress={() => formTeam(studio)}
+          >
+            {t('自动组队')}
+          </Button>
+        </Row>
       </Row>
       {!peers.length && (
         <Hint>{t('还没有成员。自动组队会检测本机已登录的模型并分配角色，也可以手动添加。')}</Hint>

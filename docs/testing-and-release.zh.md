@@ -171,7 +171,7 @@ git grep -lIE '/(Users|home)/[A-Za-z0-9._-]{2,}|[A-Za-z]:[\\/]+Users[\\/]+[A-Za-
 | `hosts/orca/orca-plugin.json` | `version` |
 | `scripts/package-macos-app.sh` | `VERSION` |
 
-当前应用版本为 `2.0.0-alpha.3`，WiX 的数字版本为 `2.0.0.3`。`crates/rt-server/src/tests/transport.rs` 中的健康检查测试通过 `env!("CARGO_PKG_VERSION")` 读取版本号。更新三个锁文件后，用发布工作流的 `--locked` 参数复测。
+当前应用版本为 `2.0.0-alpha.4`，WiX 的数字版本为 `2.0.0.4`。`crates/rt-server/src/tests/transport.rs` 中的健康检查测试通过 `env!("CARGO_PKG_VERSION")` 读取版本号。更新三个锁文件后，用发布工作流的 `--locked` 参数复测。
 
 ```sh
 npm install --package-lock-only

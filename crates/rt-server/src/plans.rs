@@ -123,7 +123,7 @@ impl AppService {
         let git = GitRepo::new(repo);
         let base = git.snapshot_head().await?;
         let target = git.command(&["branch", "--show-current"]).await?;
-        let members = self.state.load_members(room)?;
+        let members = self.enabled_members(room)?;
         let mut spec = propose(self, &members, path, &goal, revision).await?;
         schema::validate(path, &mut spec, true)?;
         let spec_hash = schema::spec_hash(&spec, &base, &runner)?;

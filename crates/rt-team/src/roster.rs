@@ -43,6 +43,8 @@ pub fn auto_team(
     registry: &ProviderRegistry,
 ) -> Result<()> {
     for provider in found {
+        let config = registry.get(&provider.id).context("未知供应商")?.config()?;
+        if !config.enabled { continue; }
         if provider.id == "orca-session" || peers.iter().any(|peer| peer.runtime == provider.id) {
             continue;
         }
@@ -57,13 +59,14 @@ pub fn auto_team(
             who: name,
             role: provider.default_role,
             provider: provider.id.clone(),
-            model: String::new(),
+            model: config.model(&provider.id),
             effort: provider.default_effort,
             port: None,
         };
         add(room, peers, seat, registry)?;
     }
-    if peers.len() == 1 && peers[0].runtime != "local" {
+    if peers.len() == 1 && peers[0].runtime != "local"
+        && found.iter().any(|item| item.id == peers[0].runtime) {
         let mut reviewer = peers[0].clone();
         reviewer.who = format!("{}-审查", reviewer.runtime);
         reviewer.role = RoleId::Auditor;

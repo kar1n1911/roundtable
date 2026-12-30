@@ -59,7 +59,7 @@ impl ControlPlane {
                     return Ok(initial(
                         String::new(),
                         Default::default(),
-                        self.settings.resolve(self.defaults.clone())?,
+                        self.resolve_nodes(&self.settings, None)?,
                     ));
                 }
             },

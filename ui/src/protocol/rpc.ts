@@ -1,6 +1,7 @@
 /** The complete `POST /api/rpc` method table: parameters and result per method. */
 import type { StudioCommand } from './commands'
 import type { RunSnapshot, RunSummary } from './control'
+import type { ConfigureProviderInput, ProviderStatus, ProviderTestResult } from './providers'
 import type {
   McpTargetInfo,
   ModelCatalog,
@@ -26,6 +27,10 @@ export interface RpcMethodMap {
   }
   'providers.list': { params: Record<string, never>; result: { providers: ProviderInfo[] } }
   'providers.models': { params: { provider: string; port?: number }; result: ModelCatalog }
+  /** Looks for the CLIs, their logins and the local server. */
+  'providers.status': { params: Record<string, never>; result: { providers: ProviderStatus[] } }
+  'providers.configure': { params: ConfigureProviderInput; result: { provider: ProviderStatus } }
+  'providers.test': { params: { id: string; model?: string | null }; result: ProviderTestResult }
   'workflows.list': { params: { room: string }; result: { items: WorkflowTemplate[] } }
   'workflows.save': {
     params: { room: string; workflow: WorkflowTemplate }

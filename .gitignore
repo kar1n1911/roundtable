@@ -5,3 +5,4 @@ node_modules/
 target/
 /src/paths.local.json
 hosts/desktop/target/
+providers.local.json

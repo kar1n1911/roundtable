@@ -36,7 +36,9 @@ impl PeerExecutor for ProviderExecutor {
     fn invoke(&self, call: Call, cancel: CancellationToken) -> Response<'_> {
         Box::pin(async move {
             let adapter = self.0.get(&call.peer.runtime).context("未知运行时")?;
-            ensure!(adapter.discover().await?, "未找到 {}", call.peer.runtime);
+            if call.peer.runtime != "local" || call.port.is_none() {
+                ensure!(adapter.discover().await?, "未找到 {}", call.peer.runtime);
+            }
             let request = Request {
                 model: call.peer.model,
                 permission: call.permission,

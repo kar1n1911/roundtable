@@ -48,8 +48,8 @@ export const COMMON = {
   关闭提示: 'Dismiss notice',
 
   // Appearance and language
-  外观与语言: 'Appearance and language',
-  '外观与语言：{name}': 'Appearance and language: {name}',
+  外观与语言: 'Appearance',
+  '外观与语言：{name}': 'Appearance: {name}',
   界面风格: 'Style',
   界面语言: 'Language',
   字体: 'Font',

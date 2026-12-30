@@ -17,7 +17,7 @@ The daemon listens only on `127.0.0.1`. The default port is 4317.
 
 | Request | Response |
 |---|---|
-| `GET /api/health` | `{"ok":true,"online":true,"version":"2.0.0-alpha.3"}` |
+| `GET /api/health` | `{"ok":true,"online":true,"version":"2.0.0-alpha.4"}` |
 | `POST /api/rpc` | See [RPC methods](#rpc-methods) |
 | `GET /api/events` | Server-sent events (SSE) |
 | `GET /`, `/app.js`, `/app.css`, `/assets/*` | Static files from `--ui-dir`, defaulting to `dist/ui` under the working directory. Missing files return 404 |
@@ -64,7 +64,7 @@ Application errors still return HTTP 200.
 {"ok":false,"error":"未知方法 nope"}
 ```
 
-The API has 14 methods. Where optional, `room` defaults to `main`.
+The API has 21 methods. Where optional, `room` defaults to `main`.
 
 | Method | Parameters | Result |
 |---|---|---|
@@ -77,6 +77,9 @@ The API has 14 methods. Where optional, `room` defaults to `main`.
 | `studio.history` | `room` | `items[]` (`round`, `question`, `phases`, `source`), newest first |
 | `studio.report` | `room`, `round`, `phase` | `documents[]` (`label`, `who`, `body`) |
 | `providers.list` | None | `providers[]` |
+| `providers.status` | None | `{providers: ProviderStatus[]}` |
+| `providers.configure` | `id` and optional changes | `{provider: ProviderStatus}` |
+| `providers.test` | `id`, optional `model` (string or null) | `{ok, latencyMs, model, reply, error}` |
 | `providers.models` | `provider`, optional `port` for local HTTP | `ids`, `source`, `efforts` (currently an empty object) |
 | `workflows.list` | `room` | `items[]`, built-in workflows first |
 | `workflows.save` | `room`, `workflow` | Updated `items[]`. An empty `id` creates a workflow |
@@ -86,6 +89,18 @@ The API has 14 methods. Where optional, `room` defaults to `main`.
 | `templates.presets` | None | `presets[]` (`version`, `name`, `members`, `json`) |
 | `mcp.targets` | None | `targets[]` (`id`, `label`, `configPath`, `installed`, `binaryPath`). Reads configuration only |
 | `mcp.install` | `target` (`claude`, `codex` or `cursor`), optional `binaryPath` | Writes configuration and returns the same fields as `mcp.targets` |
+
+### Provider diagnostics
+
+These methods share the engine's data directory across rooms. `providers.status` accepts `{}` and checks `claude`, `codex`, `agy`, `local` and `chatgpt` concurrently. Each `ProviderStatus` reports `id`, `label`, `company`, `kind`, `enabled`, `installed`, `authenticated` and `state` (`connected`, `needs_auth`, `not_installed`, `unreachable` or `disabled`). Details include `binaryPath`, `version`, `authMethod`, `account`, `expiresAt`, `endpoint`, `loginCommand`, `installHint` and `diagnostic`. The response includes `hasApiKey` and `maskedApiKey` only. Use `defaultModel`, `models` and `disabledModels` for visibility controls. The picker uses the filtered `providers.models` list.
+
+`providers.configure` requires `id`. Omit unchanged fields. Optional fields are `enabled` (boolean), `binaryPath`, `defaultModel`, `baseUrl`, `apiKey` (strings), `clearApiKey` (boolean) and `disabledModels` (string array). Send `clearApiKey: true` to remove a key. The engine saves the changes and returns a fresh probe.
+
+```json
+{"method":"providers.configure","params":{"id":"local","baseUrl":"http://127.0.0.1:11434/v1","enabled":true}}
+```
+
+`providers.test` uses the requested model or the configured default. With neither, local HTTP tries the first model from `/models`. A reachable empty catalog succeeds with a count of zero. Check `result.ok` even when HTTP returns 200 and the outer RPC call succeeds. On failure, `result.error` contains the diagnostic. On success it is null.
 
 ### Convergence snapshots
 
@@ -129,7 +144,7 @@ Extract text from a local file.
 A `providers.models` query for Claude returns this response.
 
 ```json
-{"ok":true,"result":{"efforts":{},"ids":["fable","opus","sonnet","haiku"],"source":"claude"}}
+{"ok":true,"result":{"efforts":{},"ids":["claude-opus-5-6","opus","sonnet","haiku","fable"],"source":"claude"}}
 ```
 
 `mcp.install` preserves existing `roundtable` entries, rejects symlinks and checks for concurrent edits before writing. If you omit `binaryPath`, it uses the current executable. When the caller is the macOS app executable, it uses the adjacent `roundtable` binary.

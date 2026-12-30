@@ -1,8 +1,15 @@
 import SwiftUI
 
 struct SettingsView: View {
+    @Environment(StudioStore.self) private var store
+
     var body: some View {
-        TabView {
+        @Bindable var store = store
+        TabView(selection: $store.selectedSettingsTab) {
+            ProvidersSettingsView()
+                .settingsPage()
+                .tabItem { Label(tr("模型与 CLI", "Providers"), systemImage: "terminal") }
+                .tag(SettingsTab.providers)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Heading(tr("界面风格", "Visual Style"), size: 17)
@@ -13,14 +20,17 @@ struct SettingsView: View {
                 .settingsPage()
             }
             .tabItem { Label(tr("外观", "Appearance"), systemImage: "paintpalette") }
+                .tag(SettingsTab.appearance)
             EngineSettings()
                 .settingsPage()
                 .tabItem { Label(tr("引擎", "Engine"), systemImage: "bolt.horizontal") }
+                .tag(SettingsTab.engine)
             McpInstallerView()
                 .settingsPage()
-                .tabItem { Label(tr("接入", "Integrations"), systemImage: "puzzlepiece.extension") }
+                .tabItem { Label(tr("MCP 接入", "MCP"), systemImage: "puzzlepiece.extension") }
+                .tag(SettingsTab.mcp)
         }
-        .frame(width: 650, height: 600)
+        .frame(width: 760, height: 630)
     }
 }
 

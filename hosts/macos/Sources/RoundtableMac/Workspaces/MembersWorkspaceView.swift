@@ -14,6 +14,7 @@ struct MembersWorkspaceView: View {
             HStack {
                 Heading(tr("成员 · \(snapshot.peers.count)", "Members · \(snapshot.peers.count)"), size: 21)
                 Spacer()
+                ProviderLink()
                 ActionButton(
                     tr("自动组队", "Auto Team"), symbol: "wand.and.stars",
                     kind: snapshot.peers.isEmpty ? .primary : .secondary,

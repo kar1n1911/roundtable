@@ -35,7 +35,7 @@ impl AppService {
         if !participants.is_empty() {
             topic.1 = participants.len();
         }
-        let peers = self.state.load_members(room)?;
+        let peers = self.enabled_members(room)?;
         let selection = choose_study_seats(&peers, &self.quota.read(), topic, participants)?;
         ensure!(selection.participants.len() <= 26, "参与者过多");
         Ok(selection)

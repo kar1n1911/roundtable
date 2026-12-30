@@ -26,6 +26,7 @@ struct CommandPaletteView: View {
     @AppStorage(VisualStyle.storageKey) private var style = VisualStyle.paper
     @State private var query = ""
     @State private var selection = 0
+    @Environment(\.openSettings) private var openSettings
     @FocusState private var isFocused: Bool
 
     var body: some View {
@@ -149,6 +150,15 @@ struct CommandPaletteView: View {
             ) { withAnimation(.spring(duration: 0.4)) { style = option } }
         }
         let actions = [
+            PaletteCommand(id: "providers.manage", group: tr("设置", "Settings"),
+                title: tr("管理 CLI 接入", "Manage Providers"), detail: "CLI", symbol: "terminal") {
+                store.selectedSettingsTab = .providers
+                openSettings()
+            },
+            PaletteCommand(id: "providers.refresh", group: tr("设置", "Settings"),
+                title: tr("重新检测 CLI 连接", "Refresh CLI Connections"), detail: "Providers", symbol: "arrow.clockwise") {
+                Task { await store.refreshProviderStatuses() }
+            },
             PaletteCommand(
                 id: "action.team", group: tr("操作", "Actions"), title: tr("自动组队", "Auto Team"), detail: "Auto-Team",
                 symbol: "wand.and.stars"

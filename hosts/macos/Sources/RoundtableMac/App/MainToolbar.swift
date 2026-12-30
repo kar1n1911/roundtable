@@ -7,6 +7,7 @@ struct MainToolbar: ToolbarContent {
     var body: some ToolbarContent {
         ToolbarItem(placement: .navigation) { Breadcrumb() }
         ToolbarItem { Spacer() }
+        ToolbarItem(placement: .primaryAction) { ProviderLink(compact: true) }
         ToolbarItemGroup(placement: .primaryAction) {
             Button(tr("命令面板", "Command Palette"), systemImage: "magnifyingglass") { store.isPaletteOpen.toggle() }
                 .help(tr("搜索或跳转 ⌘K", "Search or jump ⌘K"))

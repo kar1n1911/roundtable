@@ -17,6 +17,13 @@ Convergence opens first. On macOS, `⌘1` selects it and `⌘2` through `⌘7` s
 
 React draws SVG edges in [FlowGraph.tsx](../ui/src/features/convergence/FlowGraph.tsx). SwiftUI draws the graph in [ConvergenceFlowCanvas.swift](../hosts/macos/Sources/RoundtableMac/Components/ConvergenceFlowCanvas.swift). Solid lines show dependencies and dashed lines show consultations. Select a proposal, RFC or task to inspect its evidence, including each revision and review. The disagreement table pairs competing positions with decisions. Section lineage links the unified Markdown back to tasks and verifiers. Draft Plan copies the goal and summary into the project’s plan form. The user starts drafting separately.
 
+## Provider settings
+
+Click the top-bar connection pill to open **Settings → Providers**. Both clients group connected and unavailable providers, show login and version details, and let users test a model or edit its configuration. The status check runs automatically. A model request runs only when the user clicks Test.
+
+- React uses [SettingsModal](../ui/src/components/SettingsModal.tsx) for the web, Windows and Orca Studio. Press `⌘,` or `Ctrl+,` to open it. [ProviderController](../ui/src/features/settings/provider-controller.ts) probes on connection and reconnect, shares pending refreshes and serializes saves.
+- macOS opens [ProvidersSettingsView](../hosts/macos/Sources/RoundtableMac/App/ProvidersSettingsView.swift) in the first Settings tab (`⌘,`). `StudioStore` loads status at startup. The toolbar tooltip lists connected providers, authentication methods and versions. The menu bar, Members, Convergence and `⌘K` also open this tab.
+
 ## macOS app
 
 The Swift package in `hosts/macos` uses Swift 6 language mode and targets macOS 14 or later. It has no third-party dependencies and uses native views without a WebView. Swift 6.4 can build the package in this mode.

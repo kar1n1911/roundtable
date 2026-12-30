@@ -65,6 +65,11 @@ final class StudioStore {
     var snapshot: RoomSnapshot?
     var statuses: [String: RoomStatus] = [:]
     var providers: [ProviderInfo] = []
+    var providerStatuses: [ProviderStatus] = []
+    var isProbingProviders = false
+    var selectedSettingsTab = SettingsTab.providers
+    var providerError: String?
+    var savingProviders: Set<String> = []
     var workflows: [WorkflowTemplate] = []
     var history: [StudyHistoryItem] = []
     /// Rooms with a short command, a draft, or a stop under way.

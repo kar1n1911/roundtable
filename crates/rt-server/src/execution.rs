@@ -33,7 +33,7 @@ impl AppService {
     pub(crate) async fn start_plan(&self, mut plan: Plan) -> Result<()> {
         schema::validate(Path::new(&plan.repo), &mut plan.spec, false)?;
         ensure!(schema::spec_hash(&plan.spec, &plan.base, &plan.runner)? == plan.spec_hash, "计划已变化");
-        let members = self.state.load_members(&plan.room)?;
+        let members = self.enabled_members(&plan.room)?;
         let git = GitRepo::new(&plan.repo);
         ensure!(git.snapshot_head().await? == plan.base, "基线已变化");
         if plan.branch.is_none() {

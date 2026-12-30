@@ -3,10 +3,12 @@ import { type ReactNode, useEffect, useState } from 'react'
 import { CommandPalette } from '../components/CommandPalette'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { ErrorBoundary } from '../components/ErrorBoundary'
+import { NoticeBar } from '../components/NoticeBar'
 import { SeatInspector } from '../components/SeatInspector'
+import { SettingsModal } from '../components/SettingsModal'
 import { TitleBar } from '../components/TitleBar'
 import { WorkspaceRail } from '../components/WorkspaceRail'
-import { Hint, IconButton, Prose } from '../components/ui'
+import { Hint } from '../components/ui'
 import { ConvergencePage } from '../pages/ConvergencePage'
 import { DiscussionPage } from '../pages/DiscussionPage'
 import { HistoryPage } from '../pages/HistoryPage'
@@ -14,8 +16,8 @@ import { MembersPage } from '../pages/MembersPage'
 import { PlanPage } from '../pages/PlanPage'
 import { ResearchPage } from '../pages/ResearchPage'
 import { TasksPage } from '../pages/TasksPage'
-import { TAB_ORDER } from '../features/labels'
 import type { StudioTab } from '../state/store'
+import { useShortcuts } from './shortcuts'
 import { useMediaQuery, useStudio, useStudioState } from './studio'
 import { t } from '../i18n'
 
@@ -64,23 +66,6 @@ function SidePanelSlot({ panel, side, children }: { panel: SidePanel; side: 'lef
   )
 }
 
-function NoticeBar() {
-  const { store } = useStudio()
-  const notice = useStudioState((state) => state.notice)
-  return (
-    <div role="status">
-      {notice && (
-        <div
-          className={`notice flex items-start gap-2 border-b border-line px-5 py-2 ${notice.tone === 'error' ? 'notice-error bg-danger-tint text-danger' : 'bg-info-tint text-info'}`}
-        >
-          <Prose className="flex-1 self-center">{notice.text}</Prose>
-          <IconButton icon="close" label={t('关闭提示')} onPress={() => store.update({ notice: null })} />
-        </div>
-      )}
-    </div>
-  )
-}
-
 function ActivePage() {
   const activeTab = useStudioState((state) => state.activeTab)
   const room = useStudioState((state) => state.room)
@@ -102,7 +87,7 @@ function ActivePage() {
 }
 
 export function App() {
-  const { bridge, controller, navigate, run } = useStudio()
+  const { controller, run } = useStudio()
   // Texts are read while rendering, so a new language has to render the whole window again.
   useStudioState((state) => state.locale)
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -113,30 +98,7 @@ export function App() {
     void run(() => Promise.all([controller.start(), controller.loadProviders()]))
   }, [controller, run])
 
-  useEffect(() => {
-    const togglePalette = (event: KeyboardEvent) => {
-      const isShortcut = (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey
-      if (!isShortcut || event.key.toLowerCase() !== 'k') return
-      event.preventDefault()
-      setPaletteOpen((isOpen) => !isOpen)
-    }
-    window.addEventListener('keydown', togglePalette)
-    return () => window.removeEventListener('keydown', togglePalette)
-  }, [])
-
-  useEffect(() => {
-    // Browsers and Orca keep these keys for their own tabs.
-    if (!bridge.capabilities.inDesktopWindow) return
-    const openPage = (event: KeyboardEvent) => {
-      const isShortcut = (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey
-      const tab = isShortcut && /^[1-9]$/.test(event.key) && TAB_ORDER[Number(event.key) - 1]
-      if (!tab) return
-      event.preventDefault()
-      navigate(tab)
-    }
-    window.addEventListener('keydown', openPage)
-    return () => window.removeEventListener('keydown', openPage)
-  }, [bridge, navigate])
+  useShortcuts(() => setPaletteOpen((isOpen) => !isOpen))
 
   return (
     <div className="relative flex h-full flex-col">
@@ -160,6 +122,7 @@ export function App() {
           <SeatInspector onNavigate={inspector.closeIfFloating} />
         </SidePanelSlot>
       </div>
+      <SettingsModal />
       <ConfirmDialog />
       {paletteOpen && <CommandPalette onClose={() => setPaletteOpen(false)} />}
     </div>

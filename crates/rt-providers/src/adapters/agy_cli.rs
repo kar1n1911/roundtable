@@ -17,22 +17,34 @@ pub fn build(request: &Request, call: &mut Invocation) {
     } else {
         serde_json::json!({"toolPermission":"proceed-in-sandbox","allowNonWorkspaceAccess":request.permission==WorkspacePermission::Full})
     };
-    call.args =
-        ["--sandbox", "--mode", mode, "--disable-slash-commands", "--output-format", "text", "--settings"]
-            .map(String::from)
-            .to_vec();
+    call.args = [
+        "--sandbox",
+        "--mode",
+        mode,
+        "--disable-slash-commands",
+        "--output-format",
+        "text",
+        "--settings",
+    ]
+    .map(String::from)
+    .to_vec();
     call.args.push(settings.to_string());
     options(request, &mut call.args, false);
-    call.args.extend(["-p".into(), std::mem::take(&mut call.stdin)]);
+    call.args
+        .extend(["-p".into(), std::mem::take(&mut call.stdin)]);
 }
-pub async fn models() -> Result<Vec<String>> {
-    let output = rt_infra::process::run(
-        "agy",
+pub async fn models(cfg: &config::ProviderConfig) -> Result<Vec<String>> {
+    let program = cfg
+        .binary("agy")
+        .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
+    let output = rt_infra::process::run_with_key(
+        &program.to_string_lossy(),
         &["models".into()],
         &std::env::temp_dir(),
         "",
         Duration::from_secs(12),
         &Default::default(),
+        cfg.key("agy"),
     )
     .await?;
     ensure!(output.status.success(), "无法查询 agy 模型");

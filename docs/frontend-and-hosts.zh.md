@@ -17,6 +17,13 @@ English: [frontend-and-hosts.md](frontend-and-hosts.md)
 
 React 在 [FlowGraph.tsx](../ui/src/features/convergence/FlowGraph.tsx) 中用 SVG 绘制连线，SwiftUI 在 [ConvergenceFlowCanvas.swift](../hosts/macos/Sources/RoundtableMac/Components/ConvergenceFlowCanvas.swift) 中使用 Canvas。实线表示依赖，虚线表示咨询。选择提案、RFC 或任务即可查看证据，包括每版成果与复核意见。分歧表并排列出立场和裁决。统一 Markdown 可按章节追溯来源任务和复核者。「转为实施计划」把目标与摘要填入项目计划表单，用户另行启动起草。
 
+## 模型与 CLI 设置
+
+点击顶栏连接状态即可打开「设置 → 模型与 CLI」。两个客户端都将已连接和未连接的入口分组显示，可查看登录信息和版本、测试模型或编辑配置。启动时自动检测状态，点击「测试连接」才会发起模型测试请求。
+
+- 网页、Windows 和 Orca Studio 共用 React 的 [SettingsModal](../ui/src/components/SettingsModal.tsx)，快捷键为 `⌘,` 或 `Ctrl+,`。[ProviderController](../ui/src/features/settings/provider-controller.ts) 在首次连接和重连后探测，共用进行中的刷新请求，按顺序保存修改。
+- macOS 设置（`⌘,`）的第一个标签页是 [ProvidersSettingsView](../hosts/macos/Sources/RoundtableMac/App/ProvidersSettingsView.swift)。`StudioStore` 启动时读取状态。悬停在工具栏连接状态上可查看已连接的入口、认证方式和版本。菜单栏、成员页、收敛页及 `⌘K` 也能直接打开此页。
+
 ## macOS 应用
 
 位于 `hosts/macos`，是一个 Swift Package，使用 Swift 6 语言模式，支持 macOS 14 及以上，没有第三方依赖，也不使用 WebView。

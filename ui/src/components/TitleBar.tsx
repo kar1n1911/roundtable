@@ -1,6 +1,7 @@
 /** Top window bar. In the desktop app it also is the window's drag handle. */
 import { useStudio, useStudioState } from '../app/studio'
 import { TAB_LABELS, roomTitle } from '../features/labels'
+import { ConnectionPill } from '../features/settings/ConnectionPill'
 import { StylePicker } from './StylePicker'
 import { Icon } from './icons'
 import { IconButton } from './ui'
@@ -52,7 +53,7 @@ function Breadcrumb() {
 }
 
 export function TitleBar(props: TitleBarProps) {
-  const { bridge, controller } = useStudio()
+  const { bridge, controller, openSettings } = useStudio()
   // The desktop window draws its close, minimise and zoom buttons over this corner.
   const needsSafeZone = bridge.capabilities.inDesktopWindow && isMac
   return (
@@ -68,6 +69,7 @@ export function TitleBar(props: TitleBarProps) {
       />
       <Breadcrumb />
       <ConnectionBadge />
+      <ConnectionPill />
       <div data-tauri-drag-region className="min-w-2 flex-1 self-stretch" />
       <div data-tauri-drag-region="false" className="flex shrink-0 items-center gap-1.5">
         <button
@@ -85,6 +87,11 @@ export function TitleBar(props: TitleBarProps) {
         </button>
         <IconButton icon="refresh" label={t('刷新')} onPress={() => controller.refresh()} />
         <StylePicker />
+        <IconButton
+          icon="gear"
+          label={t('设置（{shortcut}）', { shortcut: `${SHORTCUT_KEY} ,` })}
+          onPress={() => openSettings('providers')}
+        />
         <IconButton
           icon="panelRight"
           label={t('席位')}

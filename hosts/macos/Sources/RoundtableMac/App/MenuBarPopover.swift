@@ -16,6 +16,7 @@ struct MenuBarPopover: View {
             .padding(.horizontal, 14)
             .frame(height: 38)
             .liquidGlass(in: .capsule, tint: theme.surface.opacity(0.5))
+            ProviderLink()
             if let study = store.study, study.isActive { StudySummary(study: study) }
             Button {
                 AppDelegate.showMainWindow()

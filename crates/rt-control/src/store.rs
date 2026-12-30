@@ -30,6 +30,7 @@ struct Active {
 }
 pub struct ControlPlane {
     pub(crate) dir: PathBuf,
+    pub(crate) data_dir: PathBuf,
     pub(crate) room: String,
     pub(crate) notify: Notify,
     pub settings: RoomSettings,
@@ -45,6 +46,7 @@ impl ControlPlane {
     pub fn new(dir: PathBuf, executor: Arc<dyn PeerExecutor>) -> Self {
         Self {
             dir: dir.join("control-runs/main"),
+            data_dir: dir,
             room: "main".into(),
             notify: Arc::new(|_| {}),
             settings: Default::default(),
@@ -89,7 +91,7 @@ impl ControlPlane {
             .unwrap_or_else(|| ".".into())
             .canonicalize()?;
         ensure!(cwd.is_dir(), "工作目录无效");
-        let nodes = settings.resolve(req.nodes.or(self.defaults.clone()))?;
+        let nodes = self.resolve_nodes(settings, req.nodes)?;
         // Never carry a project's write permission to a caller-supplied directory.
         let permission = match settings.project.as_ref() {
             Some(project) if project.canonicalize()? != cwd => {
@@ -97,6 +99,7 @@ impl ControlPlane {
             }
             _ => settings.permission,
         };
+        ensure!(!nodes.is_empty(), "没有已启用的供应商");
         let title = req.title.unwrap_or_else(|| {
             let cut = req.goal.chars().count() > 48;
             let start: String = req.goal.chars().take(48).collect();

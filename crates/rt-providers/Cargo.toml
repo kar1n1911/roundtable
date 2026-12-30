@@ -21,5 +21,4 @@ uuid.workspace = true
 rt-protocol.workspace = true
 rt-infra.workspace = true
 
-[dev-dependencies]
 tempfile.workspace = true

@@ -72,6 +72,7 @@ function RunSelect() {
 }
 
 export function RunStatus({ run }: { run: RunSnapshot }) {
+  const { openSettings } = useStudio()
   return (
     <Row className="gap-x-4">
       <RunSelect />
@@ -86,6 +87,14 @@ export function RunStatus({ run }: { run: RunSnapshot }) {
           <NodeChip key={node.meta.name} node={node} />
         ))}
       </ul>
+      <Button
+        variant="ghost"
+        icon="gear"
+        title={t('查看哪些 CLI 已连接，以及如何接入其他模型')}
+        onPress={() => openSettings('providers')}
+      >
+        {t('接入设置')}
+      </Button>
     </Row>
   )
 }

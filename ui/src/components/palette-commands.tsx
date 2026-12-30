@@ -2,6 +2,7 @@
 import type { Studio } from '../app/create-studio'
 import { TAB_LABELS, TAB_ORDER, roomTitle } from '../features/labels'
 import { formTeam } from '../features/members/member-info'
+import { isConnected } from '../features/settings/provider-view'
 import { LOCALE_SETTINGS, type Message, t } from '../i18n'
 import type { StudioState } from '../state/store'
 import {
@@ -64,6 +65,14 @@ function appearanceCommands(studio: Studio, state: Readonly<StudioState>): Palet
   ]
 }
 
+async function checkProviders({ notify, providers, store }: Studio): Promise<void> {
+  await providers.refresh()
+  const { providerCheck, providerStatuses: all } = store.state
+  if (providerCheck.failure) throw new Error(providerCheck.failure)
+  const connected = all.filter(isConnected)
+  notify(t('已连接 {n} / {total} 个模型入口', { n: connected.length, total: all.length }))
+}
+
 export function listCommands(studio: Studio, state: Readonly<StudioState>): PaletteCommand[] {
   const hasPageKeys = studio.bridge.capabilities.inDesktopWindow
   const pages = TAB_ORDER.map((tab, index) => ({
@@ -91,6 +100,24 @@ export function listCommands(studio: Studio, state: Readonly<StudioState>): Pale
       hint: 'auto team',
       icon: 'team',
       run: () => formTeam(studio),
+    },
+    {
+      id: 'action:settings',
+      group: t('操作'),
+      label: t('打开设置：模型与 CLI 接入'),
+      hint: `${SHORTCUT_KEY} ,`,
+      keywords: 'settings providers cli 设置 claude codex',
+      icon: 'gear',
+      run: () => studio.openSettings('providers'),
+    },
+    {
+      id: 'action:check-providers',
+      group: t('操作'),
+      label: t('检测所有 CLI 连接状态'),
+      hint: 'refresh cli',
+      keywords: 'connections providers 连接 检测',
+      icon: 'refresh',
+      run: () => checkProviders(studio),
     },
     {
       id: 'action:refresh',

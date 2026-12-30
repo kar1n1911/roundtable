@@ -106,6 +106,19 @@ impl AppService {
     pub(crate) fn cwd(&self, room: &str) -> Result<PathBuf> {
         Ok(self.state.get_project_path(room)?.map(PathBuf::from).unwrap_or_else(|| self.scratch.clone()))
     }
+    // Keep saved seats intact so re-enabling a provider restores its assignments.
+    pub(crate) fn enabled_members(&self, room: &str) -> Result<Vec<MemberRecord>> {
+        let configs = rt_providers::config::load(&self.data_dir)?;
+        let mut members = self.state.load_members(room)?;
+        members.retain(|m| configs.get(&m.runtime).is_none_or(|cfg| cfg.enabled));
+        for member in &mut members {
+            if member.model.is_empty() {
+                member.model = configs.get(&member.runtime).cloned().unwrap_or_default().model(&member.runtime);
+            }
+        }
+        Ok(members)
+    }
+
     pub fn snapshot(&self, room: &str, after: i64) -> Result<RoomSnapshot> {
         let board = self.board.read_board(room, after)?;
         let study = self.state.load_study_state::<Value>(room)?;

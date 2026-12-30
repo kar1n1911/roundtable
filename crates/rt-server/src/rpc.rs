@@ -23,6 +23,20 @@ impl AppService {
             "studio.report" => Ok(
                 json!({"documents":self.board.read_report_stage(room,field(&params,"round")?,field(&params,"phase")?)?.documents}),
             ),
+            "providers.status" => {
+                let statuses = rt_providers::diagnostics::statuses(&self.data_dir).await?;
+                Ok(json!({"providers":statuses}))
+            }
+            "providers.configure" => {
+                let id = field(&params, "id")?;
+                let cfg = rt_providers::config::configure(&self.data_dir, id, &params)?;
+                let status = rt_providers::diagnostics::status(&self.data_dir, id, cfg).await?;
+                Ok(json!({"provider":status}))
+            }
+            "providers.test" => {
+                let id = field(&params, "id")?;
+                Ok(json!(rt_providers::live_test::test(&self.providers, id, params["model"].as_str()).await))
+            }
             "providers.list" => Ok(self.provider_list()),
             "providers.models" => {
                 let id = field(&params, "provider")?;

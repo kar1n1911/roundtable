@@ -5,3 +5,7 @@ pub mod reply_parser;
 pub mod trait_def;
 pub use registry::ProviderRegistry;
 pub use trait_def::*;
+pub mod config;
+pub mod diagnostics;
+pub mod live_test;
+mod cli_probe;
