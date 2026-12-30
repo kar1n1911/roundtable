@@ -1,30 +1,23 @@
 /** The single observable source of UI state. Components read it; the controller writes server data. */
 import type {
-  ContinuationSource,
+  ProjectBrief,
   ProviderInfo,
   ProviderStatus,
   RoomListEntry,
   RoomSnapshot,
   RunSnapshot,
   RunSummary,
+  StageTargetKind,
   StudyHistoryItem,
-  StudyMaterial,
-  WorkflowTemplate,
 } from '../protocol/types'
 import type { Locale } from '../i18n'
 import type { RoomStatus } from './room-views'
 import { DEFAULT_PREFERENCES, type Preferences } from './theme'
 
-export type StudioTab =
-  | 'convergence'
-  | 'research'
-  | 'plan'
-  | 'discussion'
-  | 'tasks'
-  | 'history'
-  | 'members'
+/** The code plan covers the studio while the user reads it. */
+export type StudioView = 'studio' | 'plan'
 
-export type SettingsTab = 'providers' | 'appearance' | 'mcp'
+export type SettingsTab = 'providers' | 'appearance' | 'seats' | 'mcp'
 
 export interface Notice {
   text: string
@@ -39,11 +32,26 @@ export interface DraftProgress {
   answerLost: boolean
 }
 
+/** A question about a stage that a member is answering. */
+export interface PendingQuestion {
+  runId: string
+  kind: StageTargetKind
+  name: string
+  question: string
+  /** Explanations the run had before. One more means that the answer has arrived. */
+  answered: number
+  /** The host gave up waiting for the answer while the engine kept working. */
+  answerLost: boolean
+}
+
 /** Convergence runs of the open room. */
 export interface ConvergenceState {
   /** The run on screen. Null until the first answer. */
   run: RunSnapshot | null
   runs: RunSummary[]
+  /** Null before the first answer, and with an engine that cannot describe projects. */
+  brief: ProjectBrief | null
+  asking: PendingQuestion | null
   /** An older run the user opened. Null follows the latest one. */
   pickedId: string | null
   /** Why the last read failed. */
@@ -71,19 +79,18 @@ export interface StudioState extends Preferences {
   rooms: RoomListEntry[]
   /** What is going on in the rooms that are not open. */
   roomStatuses: ReadonlyMap<string, RoomStatus | null>
-  activeTab: StudioTab
+  view: StudioView
+  /** The dialog with the studies and discussions of earlier versions. */
+  recordsOpen: boolean
   /** Null while the room is loading. */
   snapshot: RoomSnapshot | null
   /** Rises when anything in the open room may have changed, also outside of `snapshot`. */
   roomRevision: number
   convergence: ConvergenceState
   history: StudyHistoryItem[]
-  workflows: WorkflowTemplate[]
   providers: ProviderInfo[]
   providerStatuses: ProviderStatus[]
   providerCheck: ProviderCheck
-  materials: StudyMaterial[]
-  continuation: ContinuationSource | null
   notice: Notice | null
   /** The open page of the settings dialog. Null while it is closed. */
   settingsTab: SettingsTab | null
@@ -104,23 +111,28 @@ function formKey(room: string, key: string): string {
   return `${room}:${key}`
 }
 
-const NO_CONVERGENCE: ConvergenceState = { run: null, runs: [], pickedId: null, failure: '' }
+const NO_CONVERGENCE: ConvergenceState = {
+  run: null,
+  runs: [],
+  brief: null,
+  asking: null,
+  pickedId: null,
+  failure: '',
+}
 
 const INITIAL_STATE: StudioState = {
   room: '',
   rooms: [],
   roomStatuses: new Map(),
-  activeTab: 'convergence',
+  view: 'studio',
+  recordsOpen: false,
   snapshot: null,
   roomRevision: 0,
   convergence: NO_CONVERGENCE,
   history: [],
-  workflows: [],
   providers: [],
   providerStatuses: [],
   providerCheck: { checking: false, checked: false, failure: '' },
-  materials: [],
-  continuation: null,
   notice: null,
   settingsTab: null,
   confirmation: null,
@@ -156,13 +168,12 @@ export class StudioStore {
   enterRoom(room: string): void {
     this.update({
       room,
+      view: 'studio',
+      recordsOpen: false,
       snapshot: null,
       roomRevision: this.current.roomRevision + 1,
       convergence: NO_CONVERGENCE,
       history: [],
-      workflows: [],
-      materials: [],
-      continuation: null,
       notice: null,
       confirmation: null,
     })

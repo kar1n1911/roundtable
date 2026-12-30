@@ -1,9 +1,9 @@
-/** 「计划 · 交付」: turn an idea into a draft, revise it in words, approve it, take the delivery. */
+/** The code plan, over the studio: check and approve a drafted plan, follow it, take the delivery. */
 import { useIsDrafting, useSnapshot, useStudio } from '../app/studio'
 import { PageFrame } from '../components/PageFrame'
 import { Badge, Button, Card, Disclosure, Hint, Prose, Row, Warning } from '../components/ui'
 import { PLAN_STATE_LABELS } from '../features/labels'
-import { DraftingBanner, GenerateForm, RevisionForm } from '../features/plan/DraftForms'
+import { DraftingBanner, RevisionForm } from '../features/plan/DraftForms'
 import { PlanDelivery } from '../features/plan/PlanDelivery'
 import { isReplaceable } from '../features/plan/plan-drafting'
 import { PlanTasks } from '../features/plan/PlanTasks'
@@ -84,6 +84,17 @@ function ApprovalGate({ plan, repo }: { plan: PlanView; repo: string }) {
   )
 }
 
+function BackLink() {
+  const { navigate } = useStudio()
+  return (
+    <div>
+      <Button variant="ghost" icon="chevronLeft" onPress={() => navigate('studio')}>
+        {t('返回工作台')}
+      </Button>
+    </div>
+  )
+}
+
 function PlanContent({ plan, repo, isDrafting }: { plan: PlanView; repo: string; isDrafting: boolean }) {
   const awaitsApproval = plan.status === 'draft' && !isDrafting
   return (
@@ -93,9 +104,7 @@ function PlanContent({ plan, repo, isDrafting }: { plan: PlanView; repo: string;
       {plan.status === 'done' && <PlanDelivery plan={plan} />}
       {plan.spec && <PlanTasks plan={plan} />}
       {awaitsApproval && <RevisionForm plan={plan} repo={repo} />}
-      {isReplaceable(plan) && !isDrafting && (
-        <GenerateForm repo={repo} title={t('开始新计划')} />
-      )}
+      {isReplaceable(plan) && !isDrafting && <Hint>{t('新的代码计划从工作台的统一结果发起。')}</Hint>}
     </>
   )
 }
@@ -108,6 +117,7 @@ export function PlanPage() {
   if (!repo) {
     return (
       <PageFrame>
+        <BackLink />
         <Hint>{t('计划需要一个 Git 项目，请先在左侧打开项目目录。')}</Hint>
       </PageFrame>
     )
@@ -115,15 +125,17 @@ export function PlanPage() {
   if (readStudy(snapshot)?.active && plan?.status !== 'running') {
     return (
       <PageFrame>
+        <BackLink />
         <Hint>{t('独立研究结束后可生成或修订计划。')}</Hint>
       </PageFrame>
     )
   }
   return (
     <PageFrame wide>
+      <BackLink />
       {isDrafting && <DraftingBanner />}
       {plan && <PlanContent plan={plan} repo={repo} isDrafting={isDrafting} />}
-      {!plan && !isDrafting && <GenerateForm repo={repo} title={t('从想法生成计划')} />}
+      {!plan && !isDrafting && <Hint>{t('新的代码计划从工作台的统一结果发起。')}</Hint>}
     </PageFrame>
   )
 }

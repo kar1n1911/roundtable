@@ -4,12 +4,15 @@ import { Icon } from '../../components/icons'
 import { Badge } from '../../components/ui'
 import type { RunSnapshot, Verdict } from '../../protocol/types'
 import { phaseTone } from './convergence-labels'
-import { type Selection, companyKey, companyOf } from './run-view'
+import { type Selection, companyKey, companyOf, isSameSelection } from './run-view'
 
 interface OpenRun {
   run: RunSnapshot
-  selection: Selection
+  /** Null while the result has the page for itself. */
+  selection: Selection | null
+  /** Selecting the open stage again closes it. */
   select(selection: Selection): void
+  close(): void
 }
 
 const RunContext = createContext<OpenRun | null>(null)
@@ -58,7 +61,7 @@ export function ItemLink({ name }: { name: string }) {
       type="button"
       className="cv-item-link"
       title={item.spec.title}
-      aria-pressed={selection.kind === 'WorkItem' && selection.name === name}
+      aria-pressed={isSameSelection({ kind: 'WorkItem', name }, selection)}
       onClick={() => select({ kind: 'WorkItem', name })}
     >
       {name}

@@ -1,39 +1,31 @@
 import Observation
 import SwiftUI
 
-/// The seven views of the main window.
+/// What the main window shows of the open project.
 enum Workspace: String, CaseIterable, Identifiable {
-    case convergence, research, plan, discussion, tasks, history, members
+    case convergence, plan
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .convergence: tr("收敛 · 统一", "Convergence")
-        case .research: tr("想法 · 盲审", "Research")
-        case .plan: tr("计划 · 交付", "Plans & Delivery")
-        case .discussion: tr("讨论 · 协同", "Discussion")
-        case .tasks: tr("任务看板", "Task Board")
-        case .history: tr("研究历史", "History")
-        case .members: tr("成员与接入", "Members & Integrations")
+        case .convergence: tr("工作台", "Studio")
+        case .plan: tr("代码计划", "Code Plan")
         }
     }
 
     var symbol: String {
         switch self {
         case .convergence: "arrow.triangle.merge"
-        case .research: "lightbulb"
         case .plan: "point.3.connected.trianglepath.dotted"
-        case .discussion: "bubble.left.and.bubble.right"
-        case .tasks: "rectangle.split.3x1"
-        case .history: "clock.arrow.circlepath"
-        case .members: "person.2"
         }
     }
+}
 
-    var shortcut: KeyEquivalent {
-        KeyEquivalent(Character(String(Self.allCases.firstIndex(of: self)! + 1)))
-    }
+/// A question about a stage whose answer is on its way.
+struct PendingQuestion: Equatable {
+    var stage: StageTarget
+    var text: String
 }
 
 struct Toast: Equatable, Identifiable {
@@ -42,6 +34,9 @@ struct Toast: Equatable, Identifiable {
     var isError = false
 }
 
+/// The window or sheet that asks. Another one may be closed or covered.
+enum ConfirmPlace { case main, settings, archive }
+
 /// Asked before an action that loses content, spends quota or sends material out.
 struct ConfirmRequest: Identifiable {
     let id = UUID()
@@ -49,6 +44,7 @@ struct ConfirmRequest: Identifiable {
     var message: String
     var actionLabel: String
     var isDestructive = false
+    var place = ConfirmPlace.main
     var action: @MainActor () async throws -> Void
 }
 
@@ -70,7 +66,6 @@ final class StudioStore {
     var selectedSettingsTab = SettingsTab.providers
     var providerError: String?
     var savingProviders: Set<String> = []
-    var workflows: [WorkflowTemplate] = []
     var history: [StudyHistoryItem] = []
     /// Rooms with a short command, a draft, or a stop under way.
     var submitting: Set<String> = []
@@ -82,11 +77,13 @@ final class StudioStore {
     var firstSeen: [String: Date] = [:]
 
     var workspace = Workspace.convergence
+    var projectBrief: ProjectBrief?
     var controlRuns: [RunSummary] = []
     var controlSnapshot: RunSnapshot?
     var selectedControlRunId: String?
     var liveControls: [String: String] = [:]
     var controlPending: Set<String> = []
+    var asking: [String: PendingQuestion] = [:]
     @ObservationIgnored var controlVersions: [String: Int] = [:]
     /// The round open in the history, and the stage to show first.
     var openedRound: String?
@@ -94,7 +91,7 @@ final class StudioStore {
     var toast: Toast?
     var confirmation: ConfirmRequest?
     var isPaletteOpen = false
-    var isInspectorOpen = true
+    var isArchiveOpen = false
     var isCreatingProject = false
 
     /// Rises with every room switch and command, so older reads cannot overwrite newer data.
@@ -118,6 +115,13 @@ final class StudioStore {
     var isOnline: Bool { snapshot?.online == true }
     var study: StudyView? { snapshot.flatMap(StudyView.init) }
     var plan: PlanView? { snapshot.flatMap(PlanView.init) }
+    var orderedRooms: [RoomListEntry] { RoomListEntry.ordered(rooms, current: room) }
+    /// Research reports of 1.x, or a study started elsewhere that can be stopped from there.
+    var hasArchive: Bool { !history.isEmpty || study?.isActive == true }
+    var canStart: Bool { isOnline && !controlRunning && !controlPending.contains(room) && !seatChoice.hasNobody }
+    var seatChoice: SeatChoice {
+        SeatChoice(members: snapshot?.peers ?? [], providers: providerStatuses, leftOut: draft.leftOut)
+    }
 
     /// True while a plan is drafted for the open room, from here or from anywhere else.
     var isDrafting: Bool { drafting.contains(room) || plan?.status == "planning" }

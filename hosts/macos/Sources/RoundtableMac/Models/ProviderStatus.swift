@@ -1,9 +1,13 @@
 import Foundation
 
-enum SettingsTab: CaseIterable { case providers, appearance, engine, mcp }
+enum SettingsTab: CaseIterable { case providers, appearance, seats, engine, mcp }
 
 struct ProviderStatus: Decodable, Identifiable, Equatable, Sendable {
     let id, label, company, kind: String
+    let isCustom: Bool
+    let args, customModels: [String]
+    let promptMode: String
+    let apiKeyEnv: String?
     let enabled: Bool
     let state: String
     let installed, authenticated: Bool
@@ -45,6 +49,11 @@ struct ConfigureProviderParams: Encodable, Sendable {
     var binaryPath, defaultModel, baseUrl, apiKey: String?
     var clearApiKey: Bool?
     var disabledModels: [String]?
+    var custom: Bool?
+    var label, company, kind: String?
+    var args: [String]?
+    var promptMode, apiKeyEnv: String?
+    var customModels: [String]?
 }
 
 struct ProviderTestResult: Decodable, Sendable {

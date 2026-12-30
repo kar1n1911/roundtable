@@ -4,6 +4,8 @@ struct ProviderEditor: View {
     @Environment(StudioStore.self) private var store
     @Environment(\.rtTheme) private var theme
     let status: ProviderStatus
+    @State private var draft = CustomProviderDraft()
+    @State private var removing = false
     @State private var enabled = true
     @State private var model = ""
     @State private var path = ""
@@ -40,7 +42,9 @@ struct ProviderEditor: View {
                     }
                 }
             }
-            if status.kind == "cli" {
+            if status.isCustom {
+                CustomFields(draft: $draft, cli: status.kind == "cli", address: status.kind == "cli" ? $path : $endpoint)
+            } else if status.kind == "cli" {
                 HStack {
                     Text(tr("CLI 路径", "CLI Path"))
                     TextField(tr("自动查找", "Auto-detect"), text: $path).font(theme.mono)
@@ -53,7 +57,8 @@ struct ProviderEditor: View {
                     Button(tr("重置默认", "Reset")) { path = "" }.rtButton(.ghost)
                 }
             }
-            if status.kind == "http" {
+            if status.id == "local" {
+                ManualModels(text: $draft.models)
                 HStack {
                     Text(tr("服务地址", "Base URL"))
                     TextField("http://127.0.0.1:1234/v1", text: $endpoint).font(theme.mono)
@@ -71,6 +76,20 @@ struct ProviderEditor: View {
             }
             if let errorText { Warning(errorText) }
             HStack {
+                if status.isCustom {
+                    Button(tr("移除此接入", "Remove Provider")) { removing = true }.rtButton(.danger)
+                        .confirmationDialog(tr("移除「\(status.label)」？", "Remove \(status.label)?"),
+                                            isPresented: $removing, titleVisibility: .visible) {
+                            Button(tr("移除", "Remove"), role: .destructive) {
+                                Task {
+                                    do { try await store.removeProvider(id: status.id) }
+                                    catch { errorText = error.localizedDescription }
+                                }
+                            }
+                        } message: {
+                            Text(tr("将删除配置和密钥，已有席位将无法使用此入口。", "This deletes the configuration and key. Existing seats lose access."))
+                        }
+                }
                 if store.savingProviders.contains(status.id) { ProgressView().controlSize(.small) }
                 if saved && !dirty { Badge(tr("已保存", "Saved"), \.good) }
                 Spacer()
@@ -85,6 +104,7 @@ struct ProviderEditor: View {
     }
 
     private func reset() {
+        draft = CustomProviderDraft(status)
         enabled = status.enabled
         model = status.defaultModel
         path = status.binaryPath ?? ""
@@ -96,19 +116,25 @@ struct ProviderEditor: View {
     private var dirty: Bool { changed(from: status) }
 
     private func changed(from original: ProviderStatus) -> Bool {
-        enabled != original.enabled || model != original.defaultModel || path != (original.binaryPath ?? "")
+        draft != CustomProviderDraft(original) || enabled != original.enabled || model != original.defaultModel || path != (original.binaryPath ?? "")
             || endpoint != (original.endpoint ?? "") || hidden != Set(original.disabledModels) || !key.isEmpty
     }
 
     private func save(clear: Bool = false) {
         // Leave auto-detected paths and model defaults unpinned when editing other fields.
-        let params = ConfigureProviderParams(
+        var params = ConfigureProviderParams(
             id: status.id, enabled: enabled,
             binaryPath: path == (status.binaryPath ?? "") ? nil : path,
             defaultModel: model == status.defaultModel ? nil : model,
             baseUrl: endpoint == (status.endpoint ?? "") ? nil : endpoint,
             apiKey: clear || key.trimmed.isEmpty ? nil : key.trimmed,
             clearApiKey: clear, disabledModels: hidden.sorted())
+        if status.isCustom {
+            do { try draft.apply(to: &params, cli: status.kind == "cli") }
+            catch { errorText = error.localizedDescription; return }
+        } else if status.id == "local" {
+            params.customModels = CustomProviderDraft.parseModels(draft.models)
+        }
         errorText = nil
         saved = false
         Task {

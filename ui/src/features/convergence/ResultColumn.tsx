@@ -1,12 +1,14 @@
-/** The left column answers two questions: what is the result, and why can it be trusted. */
+/** The page to read: the result first, and folded below and above it why it can be trusted. */
 import { type RefObject, useRef } from 'react'
 import { useSnapshot, useStudio } from '../../app/studio'
 import { Markdown } from '../../components/Markdown'
-import { Button, Card, Hint, Row, Warning } from '../../components/ui'
+import { Badge, Button, Card, Disclosure, Hint, Row, Warning } from '../../components/ui'
 import { engineText } from '../../state/errors'
 import { ItemLink, Peer, useRun } from './bits'
 import { draftPlanFrom, planObstacle } from './plan-handoff'
+import { EventTimeline } from './EventTimeline'
 import { ResolutionTable } from './ResolutionTable'
+import { StageDialogue } from './StageDialogue'
 import { countEvidence, failureOf, headingKey } from './run-view'
 import { t } from '../../i18n'
 
@@ -49,8 +51,28 @@ function Summary() {
       )}
       {isFailed && <Hint>{t('这次运行没有产出统一结果。流程图和协调事件里可以看到停在哪一步。')}</Hint>}
       {isFailed && <Warning>{engineText(failureOf(run))}</Warning>}
-      <Metrics />
     </header>
+  )
+}
+
+/** Why the result can be trusted, in one line. Open objections must not hide behind it. */
+function ConvergenceDigest() {
+  const { run } = useRun()
+  const { resolved, verified, contested } = countEvidence(run)
+  if (!resolved && !verified && !contested && run.rfc.status.phase !== 'Ratified') return null
+  return (
+    <Disclosure
+      className="cv-fold"
+      summary={
+        <>
+          {t('已消解 {resolved} 处分歧 · {verified} 项分工核验', { resolved, verified })}{' '}
+          {contested > 0 && <Badge tone="danger">{t('仍有异议 {count} 项', { count: contested })}</Badge>}
+        </>
+      }
+    >
+      <Metrics />
+      <ResolutionTable />
+    </Disclosure>
   )
 }
 
@@ -61,6 +83,7 @@ function UnifiedResult({ body }: { body: RefObject<HTMLDivElement | null> }) {
   const { unifiedMarkdown, unifiedBy } = run.delivery.status
   if (!unifiedMarkdown) return null
   const obstacle = planObstacle(snapshot)
+  const repo = snapshot.project?.path
   const copy = async () => {
     await navigator.clipboard.writeText(unifiedMarkdown)
     studio.notify(t('统一结果已复制'))
@@ -74,15 +97,15 @@ function UnifiedResult({ body }: { body: RefObject<HTMLDivElement | null> }) {
         <Button icon="copy" onPress={copy}>
           {t('复制 Markdown')}
         </Button>
-        {snapshot.project && (
+        {repo && (
           <Button
             variant="primary"
             icon="plan"
             disabled={obstacle !== null}
-            title={obstacle ?? t('把目标和结论填入计划，由你确认后起草')}
-            onPress={() => draftPlanFrom(studio, run)}
+            title={obstacle ?? t('用统一结果起草代码计划，批准后才会执行')}
+            onPress={() => draftPlanFrom(studio, run, repo)}
           >
-            {t('转为实施计划')}
+            {t('转为代码实施计划')}
           </Button>
         )}
       </Row>
@@ -102,8 +125,7 @@ function Lineage({ body }: { body: RefObject<HTMLDivElement | null> }) {
     target?.scrollIntoView({ block: 'start' })
   }
   return (
-    <section className="flex flex-col gap-2">
-      <h2 className="text-[17px]">{t('章节溯源')}</h2>
+    <Disclosure className="cv-fold" summary={t('章节溯源 · {count} 节', { count: lineage.length })}>
       <ol className="cv-lineage">
         {lineage.map((section, index) => (
           <li key={index}>
@@ -131,18 +153,23 @@ function Lineage({ body }: { body: RefObject<HTMLDivElement | null> }) {
           </li>
         ))}
       </ol>
-    </section>
+    </Disclosure>
   )
 }
 
 export function ResultColumn() {
+  const { run } = useRun()
   const body = useRef<HTMLDivElement>(null)
   return (
-    <div className="flex min-w-0 flex-col gap-6">
+    <article id="convergence-result" className="cv-result">
       <Summary />
-      <ResolutionTable />
+      <ConvergenceDigest />
+      <StageDialogue selection={{ kind: 'Delivery', name: run.delivery.meta.name }} />
       <UnifiedResult body={body} />
-      <Lineage body={body} />
-    </div>
+      <div>
+        <Lineage body={body} />
+        <EventTimeline />
+      </div>
+    </article>
   )
 }

@@ -11,7 +11,8 @@ struct AddSeatForm: View {
     @State private var selectedID = ""
 
     var body: some View {
-        let providers = store.providers.filter { $0.id != Self.unaddableProvider }
+        let disabled = Set(store.providerStatuses.filter { !$0.enabled }.map(\.id))
+        let providers = store.providers.filter { $0.id != Self.unaddableProvider && !disabled.contains($0.id) }
         let provider = providers.first { $0.id == selectedID } ?? providers.first
         VStack(alignment: .leading, spacing: 12) {
             Heading(tr("添加成员", "Add Member"))
@@ -21,7 +22,8 @@ struct AddSeatForm: View {
                 }
                 .frame(maxWidth: 340)
                 // A new identity per provider, so no model list lands on the wrong one.
-                SeatFields(provider: provider, snapshot: snapshot, isLocked: isLocked).id(provider.id)
+                SeatFields(provider: provider, snapshot: snapshot, isLocked: isLocked)
+                    .id(provider.id)
             } else {
                 Hint(tr("正在读取可用的模型入口…", "Loading providers…"))
             }
@@ -54,6 +56,7 @@ private struct SeatFields: View {
     private var isLocal: Bool { provider.id == "local" }
 
     var body: some View {
+        let status = store.providerStatuses.first { $0.id == provider.id }
         Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 12) {
             GridRow {
                 Picker(tr("角色", "Role"), selection: $role) {
@@ -86,6 +89,10 @@ private struct SeatFields: View {
                     TextField("11434", text: $port).fieldStyle().frame(width: 120)
                 }
             }
+        }
+        .onChange(of: status, initial: true) { _, value in
+            guard let value, value.isCustom || isLocal else { return }
+            catalog = ModelCatalog(ids: value.models.filter { !value.disabledModels.contains($0) }, source: value.label)
         }
         Hint(
             tr(

@@ -113,10 +113,11 @@ extension RpcClient {
         return try await call("control.snapshot", params)
     }
 
-    func controlStart(room: String, goal: String, title: String? = nil, nodes: [String]? = nil) async throws -> RunSnapshot {
+    func controlStart(room: String, goal: String, title: String? = nil, nodes: [String]? = nil, kind: String? = nil) async throws -> RunSnapshot {
         var params: Params = ["room": .string(room), "goal": .string(goal)]
         if let title { params["title"] = .string(title) }
         if let nodes { params["nodes"] = .array(nodes.map(JSONValue.string)) }
+        if let kind { params["kind"] = .string(kind) }
         return try await call("control.start", params)
     }
 
@@ -134,6 +135,11 @@ extension RpcClient {
         return result.providers
     }
 
+    func removeProvider(id: String) async throws -> [ProviderStatus] {
+        let result: StatusList = try await call("providers.remove", ["id": id], timeout: 10)
+        return result.providers
+    }
+
     func configureProvider(_ params: ConfigureProviderParams) async throws -> ProviderStatus {
         let result: UpdatedProvider = try await call("providers.configure", params, timeout: 10)
         return result.provider
@@ -143,5 +149,33 @@ extension RpcClient {
         var params: Params = ["id": .string(id)]
         if let model { params["model"] = .string(model) }
         return try await call("providers.test", params, timeout: 32)
+    }
+}
+
+extension RpcClient {
+    func projectBrief(room: String) async throws -> ProjectBrief {
+        try await call("control.project_brief", ["room": room])
+    }
+
+    func analyzeProject(room: String, focus: String?, nodes: [String]? = nil) async throws -> RunSnapshot {
+        var params: Params = ["room": .string(room)]
+        if let focus { params["focus"] = .string(focus) }
+        if let nodes { params["nodes"] = .array(nodes.map(JSONValue.string)) }
+        return try await call("control.analyze_project", params)
+    }
+
+    func explain(room: String, stage: StageTarget, question: String) async throws -> RunSnapshot {
+        try await call("control.explain", stage.params(room: room, "question", question), timeout: 200)
+    }
+
+    /// Without `nodes`, the engine keeps the models of the run that is changed.
+    func reviseStage(room: String, stage: StageTarget, instruction: String, nodes: [String]? = nil) async throws -> RunSnapshot {
+        var params = stage.params(room: room, "instruction", instruction).mapValues(JSONValue.string)
+        if let nodes { params["nodes"] = .array(nodes.map(JSONValue.string)) }
+        return try await call("control.revise_stage", params)
+    }
+
+    func materializeProject(sourceRoom: String, runId: String, path: String) async throws -> MaterializedProject {
+        try await call("control.materialize_project", ["sourceRoom": sourceRoom, "runId": runId, "path": path])
     }
 }

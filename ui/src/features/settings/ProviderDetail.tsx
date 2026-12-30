@@ -7,6 +7,7 @@ import { t } from '../../i18n'
 import type { ProviderStatus } from '../../protocol/types'
 import { engineText } from '../../state/errors'
 import { ApiKeyField } from './ApiKeyField'
+import { CommandFields, IdentityFields, ManualModelsField, RemoveProvider } from './CustomSettings'
 import { ModelChips } from './ModelChips'
 import { EndpointPresets } from './ProviderNextStep'
 import { SavedField } from './SavedField'
@@ -25,6 +26,8 @@ function Fact({ label, children, mono }: { label: string; children: ReactNode; m
 
 function Diagnostics({ provider }: { provider: ProviderStatus }) {
   const { kind, binaryPath, version, authMethod, account, expiresAt, endpoint } = provider
+  // Only the built-in CLIs have a login Roundtable knows about.
+  const hasLogin = kind !== 'http' && !provider.isCustom
   const expiry = expiresAt ? expiryView(expiresAt) : null
   return (
     <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
@@ -38,10 +41,10 @@ function Diagnostics({ provider }: { provider: ProviderStatus }) {
           </Fact>
         </>
       )}
-      {(kind !== 'http' || authMethod) && (
+      {(hasLogin || authMethod) && (
         <Fact label={t('登录方式')}>{authMethod && engineText(authMethod)}</Fact>
       )}
-      {(kind !== 'http' || account) && <Fact label={t('账号')}>{account}</Fact>}
+      {(hasLogin || account) && <Fact label={t('账号')}>{account}</Fact>}
       {expiry && (
         <Fact label={t('登录有效期')}>
           <span className={expiry.isPast ? 'text-warn' : ''}>
@@ -60,9 +63,10 @@ function Diagnostics({ provider }: { provider: ProviderStatus }) {
 
 function Settings({ provider }: { provider: ProviderStatus }) {
   const { providers, run } = useStudio()
-  const { id, kind } = provider
+  const { id, kind, isCustom } = provider
   return (
     <>
+      {isCustom && <IdentityFields provider={provider} />}
       <SavedField
         name="defaultModel"
         label={t('默认使用的模型')}
@@ -73,36 +77,48 @@ function Settings({ provider }: { provider: ProviderStatus }) {
         onSave={(defaultModel) => providers.configure(id, { defaultModel })}
       />
       <ModelChips provider={provider} />
+      {/* A daemon from before custom providers does not send the list. */}
+      {(isCustom || id === 'local') && provider.customModels && (
+        <ManualModelsField provider={provider} />
+      )}
       {kind === 'cli' && (
         <SavedField
           name="binaryPath"
-          label={t('自定义程序路径')}
+          label={isCustom ? t('可执行程序或路径') : t('自定义程序路径')}
           saved={provider.binaryPath ?? ''}
           placeholder={`/opt/homebrew/bin/${id}`}
-          resetLabel={t('改回从 PATH 查找')}
+          required={isCustom}
+          resetLabel={isCustom ? undefined : t('改回从 PATH 查找')}
           onSave={(binaryPath) => providers.configure(id, { binaryPath })}
         />
       )}
+      {isCustom && kind === 'cli' && <CommandFields provider={provider} />}
       {kind === 'http' && (
         <SavedField
           name="baseUrl"
           label={t('服务地址')}
           saved={provider.endpoint ?? ''}
           placeholder="http://127.0.0.1:1234/v1"
-          resetLabel={t('恢复默认')}
+          required={isCustom}
+          resetLabel={isCustom ? undefined : t('恢复默认')}
           onSave={(baseUrl) => providers.configure(id, { baseUrl })}
         >
-          <Row className="pt-1">
-            <EndpointPresets provider={provider} />
-          </Row>
+          {!isCustom && (
+            <Row className="pt-1">
+              <EndpointPresets provider={provider} />
+            </Row>
+          )}
         </SavedField>
       )}
       {(kind !== 'oauth' || provider.hasApiKey) && <ApiKeyField provider={provider} />}
-      <Checkbox
-        label={t('启用这个入口')}
-        checked={provider.enabled}
-        onChange={(enabled) => void run(() => providers.configure(id, { enabled }))}
-      />
+      <Row className="justify-between">
+        <Checkbox
+          label={t('启用这个入口')}
+          checked={provider.enabled}
+          onChange={(enabled) => void run(() => providers.configure(id, { enabled }))}
+        />
+        {isCustom && <RemoveProvider provider={provider} />}
+      </Row>
     </>
   )
 }

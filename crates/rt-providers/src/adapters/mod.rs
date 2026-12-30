@@ -1,4 +1,5 @@
 pub mod agy_cli;
+pub(crate) mod custom;
 pub mod chatgpt_oauth;
 mod claude_cli;
 pub(crate) mod codex_cli;

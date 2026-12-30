@@ -31,7 +31,7 @@ pub struct Inner {
     pub(crate) plans: Mutex<HashMap<String, CancellationToken>>,
     pub(crate) quota: RwLock<rt_team::staffing::Quotas>,
     pub(crate) mutations: tokio::sync::Mutex<()>,
-    current: RwLock<String>,
+    pub(crate) current: RwLock<String>,
     events: broadcast::Sender<ServerEvent>,
     scratch: PathBuf,
 }
@@ -110,7 +110,10 @@ impl AppService {
     pub(crate) fn enabled_members(&self, room: &str) -> Result<Vec<MemberRecord>> {
         let configs = rt_providers::config::load(&self.data_dir)?;
         let mut members = self.state.load_members(room)?;
-        members.retain(|m| configs.get(&m.runtime).is_none_or(|cfg| cfg.enabled));
+        members.retain(|m| match configs.get(&m.runtime) {
+            Some(cfg) => cfg.enabled,
+            None => self.providers.get(&m.runtime).is_some(),
+        });
         for member in &mut members {
             if member.model.is_empty() {
                 member.model = configs.get(&member.runtime).cloned().unwrap_or_default().model(&member.runtime);

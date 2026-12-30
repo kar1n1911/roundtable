@@ -9,3 +9,4 @@ pub mod config;
 pub mod diagnostics;
 pub mod live_test;
 mod cli_probe;
+mod validation;

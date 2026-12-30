@@ -90,6 +90,20 @@ English: [backend-and-providers.md](backend-and-providers.md)
 - `work.rs` 并行调度独立任务。下游执行者可咨询上游作者。有健康的其他公司节点时等待其复核，否则改用同公司其他席位，仅剩一席时另开会话自审。第二次仍有异议时记录 `ReviewLimit`，成果继续进入汇总，但不计为通过复核。调用失败会释放租约并降级节点。最终文档按章节保留来源。
 - `store.rs` 在每次通知前原子替换数据目录中的 `control-runs/<room>/<runId>.json`。文件锁保证跨进程每个房间只运行一轮，不同房间可并行。`main` 还读取旧版 `control-runs/<runId>.json`。进程中断且没有持锁者时，运行显示为失败。
 
+- `project.rs` 用最多 20 毫秒扫描项目，生成 `ProjectBrief`，也负责把完成的运行复制到新项目。项目分析始终只读。
+- `stages.rs` 用全新的只读会话回答针对某个阶段的问题。`revision.rs` 重置该阶段和依赖它的部分，再启动一次带有 `parentRunId` 和 `revisedTarget` 的新运行。
+
+#### 修改运行的席位
+
+`control.revise_stage` 依次尝试以下规则，采用第一条能得到席位的：
+
+1. 请求中的 `nodes`。
+2. 房间中启用的席位，至少两个。
+3. 原运行的节点，不含之后被停用或移除的入口。
+4. 所有已连接且能参与收敛的入口。只有一个时，由它担任 `architect` 和 `skeptic`。
+
+都没有时报错「没有已连接的模型」。
+
 ### rt-server
 
 | 文件 | 内容 |
@@ -117,6 +131,13 @@ English: [backend-and-providers.md](backend-and-providers.md)
 - `providers.status` 并发探测已启用的入口，每个入口限时 4 秒。检查 CLI 版本，同时通过 `claude auth status`、`codex login status` 或 `agy models` 判断登录状态。本地 HTTP 请求 `GET <baseUrl>/models`，限时 2.5 秒。ChatGPT 单独检查 OAuth 会话。
 - `providers.configure` 保存局部更新并重新探测该入口。自动组队和收敛会跳过已停用的入口。未另行指定时，Claude 默认用 `claude-opus-5-6`，Codex 默认用 `gpt-6.3-astra`。
 - `providers.test` 用简短请求测试连接，限时 25 秒。CLI 测试在临时目录使用独立的只读会话。详见 [RPC 字段](protocol-and-mcp.zh.md#入口诊断)。
+
+### 自定义适配器
+
+`ProviderRegistry::get` 和 `iter` 读取当前数据目录。通过 `providers.configure` 或 `providers.remove` 增删改入口后，下一次查询即可生效，包括自动组队和 `my-agent:skeptic` 这样的收敛节点。引擎将 `company` 映射到已知厂商或 `CompanyId::Other`。复核时，同一厂商分组的席位视为同一家公司。
+
+- HTTP 适配器在服务地址后拼接 `GET /models` 和 `POST /chat/completions`，可接入 OpenRouter、DeepSeek 和 vLLM。模型目录合并远程 ID 与 `customModels` 并去重。列表请求返回 404 时，如果配置了密钥和手动模型或默认模型，可以直接用该模型测试。401 或 403 表示需要认证，网络故障仍显示为 `unreachable`。
+- CLI 适配器直接启动 OpenCode、Aider 或其他程序。引擎逐项替换 `{model}`。模型为空时，移除独立的 `{model}` 及其前面的 `-m` 或 `--model`。`stdin` 模式将提示词写入标准输入，`arg` 模式替换 `{prompt}` 或将提示词作为单个参数追加。清理环境变量后，只通过指定的 `apiKeyEnv` 传递密钥。自定义程序自行限制文件访问权限。
 
 ## 存储
 

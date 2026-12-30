@@ -2,7 +2,6 @@ import SwiftUI
 
 struct ProviderLink: View {
     @Environment(StudioStore.self) private var store
-    @Environment(\.openSettings) private var openSettings
     @Environment(\.rtTheme) private var theme
     var compact = false
 
@@ -12,11 +11,7 @@ struct ProviderLink: View {
         let details = active.map { provider in
             [provider.label, provider.authMethod, provider.version].compactMap { $0 }.joined(separator: " · ")
         }
-        Button {
-            store.selectedSettingsTab = .providers
-            NSApp.activate()
-            openSettings()
-        } label: {
+        SettingsTabButton(tab: .providers) {
             HStack(spacing: 6) {
                 if store.isProbingProviders {
                     ProgressView().controlSize(.mini)
@@ -41,6 +36,7 @@ struct ProviderLink: View {
 
 struct ProvidersSettingsView: View {
     @Environment(StudioStore.self) private var store
+    @State private var adding = false
     @State private var expanded: Set<String> = []
 
     var body: some View {
@@ -51,6 +47,9 @@ struct ProvidersSettingsView: View {
                 Heading(tr("已连接 \(connected.count) / \(all.count) 个模型入口",
                            "\(connected.count) of \(all.count) providers connected"), size: 18)
                 Spacer()
+                Button(tr("添加自定义接入", "Add Custom"), systemImage: "plus") { adding = true }
+                    .rtButton(.primary)
+                    .disabled(store.isProbingProviders || !store.savingProviders.isEmpty || store.providerError != nil)
                 if store.isProbingProviders { ProgressView().controlSize(.small) }
                 Button(tr("重新检测", "Refresh"), systemImage: "arrow.clockwise") {
                     Task { await store.refreshProviderStatuses() }
@@ -66,6 +65,7 @@ struct ProvidersSettingsView: View {
                 }.padding(2)
             }
         }
+        .sheet(isPresented: $adding) { AddCustomProviderView().environment(store).themedRoot() }
         .task {
             if all.isEmpty { await store.refreshProviderStatuses() }
         }

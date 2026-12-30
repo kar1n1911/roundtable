@@ -22,6 +22,8 @@ private final class RecordingNotifier: StatusNotifier {
             switch method {
             case "studio.rooms": return ok(#"{"current":"a","rooms":[{"room":"a","project":{"name":"甲","path":"/a"}},{"room":"b","project":null}]}"#)
             case "workflows.list": return ok(#"{"items":[]}"#)
+            case "studio.history": return ok(#"{"items":[{"round":"r1","question":"旧题","phases":["summary"],"source":null}]}"#)
+            case "studio.report": return ok(#"{"documents":[{"label":"A","who":"claude","body":"结论"}]}"#)
             case "providers.list", "providers.status": return ok(#"{"providers":[]}"#)
             default: break
             }
@@ -83,12 +85,12 @@ private final class RecordingNotifier: StatusNotifier {
 
     @Test func sentTextIsClearedOnlyWhenUnchanged() async throws {
         let (store, _) = try await makeStore()
-        store.draft.message = "一"
-        store.clearSent(\.message, "一", in: "a")
-        #expect(store.draft.message.isEmpty)
-        store.draft.message = "一，又改了"
-        store.clearSent(\.message, "一", in: "a")
-        #expect(store.draft.message == "一，又改了")
+        store.draft.controlGoal = "一"
+        store.clearSent(\.controlGoal, "一", in: "a")
+        #expect(store.draft.controlGoal.isEmpty)
+        store.draft.controlGoal = "一，又改了"
+        store.clearSent(\.controlGoal, "一", in: "a")
+        #expect(store.draft.controlGoal == "一，又改了")
     }
 
     @Test func finishedWorkIsAnnouncedOnce() async throws {
@@ -103,6 +105,29 @@ private final class RecordingNotifier: StatusNotifier {
     @Test func fullAccessAsksFirst() async throws {
         let (store, _) = try await makeStore()
         store.requestPermission(.full)
-        #expect(store.confirmation?.isDestructive == true && store.submitting.isEmpty)
+        #expect(store.confirmation?.isDestructive == true && store.confirmation?.place == .settings && store.submitting.isEmpty)
+    }
+
+    @Test func oldReportsContinueInTheStudio() async throws {
+        let (store, _) = try await makeStore()
+        #expect(store.hasArchive)
+        store.isArchiveOpen = true
+        try await store.continueFromReport(try #require(store.history.first))
+        #expect(store.draft.controlGoal.contains("旧题") && store.draft.controlGoal.contains("结论"))
+        #expect(!store.isArchiveOpen && store.workspace == .convergence)
+    }
+
+    @Test func droppedFilesAndFolders() async throws {
+        let (store, _) = try await makeStore()
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "a.md")
+        try "# A".write(to: file, atomically: true, encoding: .utf8)
+        try store.attach([file])
+        #expect(store.draft.files == [Attachment(name: "a.md", text: "# A")])
+        #expect(!store.receive([]) && store.receive([folder]))
+        while store.snapshotVersion < 4 { await Task.yield() }
+        #expect(store.toast == nil)
     }
 }

@@ -27,10 +27,24 @@ fn client() -> Result<reqwest::Client> {
         .build()?)
 }
 pub async fn models(cfg: &ProviderConfig, port: Option<u16>) -> Result<Vec<String>> {
+    match remote(cfg, port).await {
+        Ok(ids) => Ok(cfg.merged_models(ids)),
+        Err(err) => {
+            let manual = cfg.merged_models(vec![]);
+            if manual.is_empty() {
+                Err(err)
+            } else {
+                Ok(manual)
+            }
+        }
+    }
+}
+pub async fn remote(cfg: &ProviderConfig, port: Option<u16>) -> Result<Vec<String>> {
     let response = authorize(client()?.get(endpoint(cfg, port, "models")?), cfg)
         .timeout(Duration::from_millis(2500))
         .send()
         .await?;
+    response.error_for_status_ref()?;
     ensure!(
         response.status() == reqwest::StatusCode::OK,
         "HTTP {}",
@@ -110,4 +124,37 @@ async fn loopback_models_and_reply() -> Result<()> {
     assert_eq!(invoke(&Default::default(), &request).await?, "回复");
     server.await?;
     Ok(())
+}
+
+pub async fn probe(s: &mut diagnostics::ProviderStatus, cfg: &ProviderConfig) {
+    let method = match remote(cfg, None).await {
+        Ok(ids) => {
+            s.models = cfg.merged_models(ids);
+            if s.has_api_key {
+                "HTTP + API Key"
+            } else {
+                "Local HTTP"
+            }
+        }
+        Err(err) => {
+            let code = err
+                .downcast_ref::<reqwest::Error>()
+                .and_then(|e| e.status())
+                .map(|v| v.as_u16());
+            if code == Some(404) && s.has_api_key && !s.models.is_empty() {
+                "HTTP + API Key (Manual Models)"
+            } else {
+                s.state = if matches!(code, Some(401 | 403)) {
+                    "needs_auth"
+                } else {
+                    "unreachable"
+                }
+                .into();
+                s.diagnostic = Some(err.to_string());
+                return;
+            }
+        }
+    };
+    s.authenticated = true;
+    s.auth_method = Some(method.into());
 }

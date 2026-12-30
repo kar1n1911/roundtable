@@ -96,3 +96,30 @@ pub(crate) async fn probe_cli(s: &mut ProviderStatus, cfg: &ProviderConfig) {
         s.auth_method = Some("API Key".into())
     }
 }
+
+pub(crate) async fn custom(s: &mut ProviderStatus) {
+    if s.api_key_env.is_some() && !s.has_api_key {
+        s.diagnostic = Some("需要配置 API Key".into());
+    } else {
+        s.authenticated = true;
+        s.auth_method = Some(if s.has_api_key { "API Key" } else { "CLI" }.into());
+    }
+    if let Some(bin) = &s.binary_path
+        && let Ok(out) = rt_infra::process::run(
+            bin,
+            &["--version".into()],
+            &std::env::temp_dir(),
+            "",
+            Duration::from_secs(2),
+            &Default::default(),
+        )
+        .await
+        && out.status.success()
+    {
+        s.version = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(str::trim)
+            .find(|s| !s.is_empty())
+            .map(String::from);
+    }
+}

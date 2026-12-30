@@ -17,6 +17,7 @@ struct CharterSpec: Codable, Sendable {
     let title: String
     let goal: String
     let cwd: String
+    let kind: String?
 }
 
 struct CharterStatus: Codable, Sendable {
@@ -180,4 +181,39 @@ struct RunSnapshot: Codable, Sendable {
     let workItems: [WorkItem]
     let delivery: Delivery
     let events: [ControlEvent]
+    let explanations: [StageExplanation]?
+    let parentRunId: String?
+    let revisedTarget: String?
+}
+
+struct ProjectBrief: Decodable, Sendable {
+    let room: String
+    let projectState: String
+    let hasProject: Bool
+    let projectName: String?
+    let projectPath: String?
+    let gitBranch: String?
+    let fileCount: Int
+    let manifests: [String]
+    let topEntries: [String]
+    let readmeSummary: String?
+    let runCount: Int
+}
+
+struct StageExplanation: Codable, Sendable, Identifiable {
+    let id: String
+    let targetKind: String
+    let targetId: String
+    let question: String
+    let answerMarkdown: String
+    let answeredBy: String
+    let company: String
+    let durationMs: UInt64
+    let at: String
+}
+
+struct MaterializedProject: Decodable, Sendable {
+    let room: String
+    let project: ProjectRef
+    let runId: String
 }

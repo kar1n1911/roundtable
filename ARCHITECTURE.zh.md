@@ -71,6 +71,8 @@ React 界面只通过 `HostBridge`（`ui/src/bridge/types.ts`）访问外部，m
 
 本节介绍 `ui/` 中的 React 界面，使用 React 19 和 Tailwind CSS v4，网页、Windows 桌面版和 Orca 插件共用一份产物。macOS 应用见[宿主](#macos-应用)一节。
 
+每个项目只有一个工作台和一个输入框，左栏只列出项目。项目状态、阶段追问和增量重算见[收敛 · 统一](docs/frontend-and-hosts.zh.md#收敛--统一)。
+
 ```
 ui/src/
   protocol/     与 Rust 对应的类型
@@ -78,9 +80,8 @@ ui/src/
   state/        store.ts 保存状态，controller.ts 收发数据，room-views.ts 解析元数据，theme.ts 管理风格
   app/          create-studio.ts 汇总服务，studio.tsx 提供 hooks，App.tsx 是窗口布局
   components/   标题栏、侧栏、命令面板、表单、图标、Markdown、diff 等控件
-  features/     按业务分组的部件：research、plan、tasks、members、rooms
-  pages/        七个页面，每个文件一页
-  materials/    在浏览器内提取附件文字
+  features/     按业务分组的部件：convergence、plan、projects、records、settings 等
+  pages/        ConvergencePage 是工作台，PlanPage 是代码计划
   styles/       themes.css 是四种风格的设计变量，其余文件是控件和正文样式
 ```
 
@@ -100,7 +101,7 @@ ui/src/
 
 ### 界面风格
 
-网页、Windows 桌面版和 Orca 2.0 主页面共用顶栏「外观与语言」弹窗和命令面板（`⌘K` 或 `Ctrl+K`），两处都通过 `state/theme.ts` 更新偏好。macOS 原生应用的入口是设置（`⌘,`）→ 外观、「外观」菜单、工具栏和 `⌘K` 命令面板。
+网页、Windows 桌面版和 Orca 2.0 主页面共用「设置 → 外观与语言」和命令面板（`⌘K` 或 `Ctrl+K`），两处都通过 `state/theme.ts` 更新偏好。macOS 原生应用的入口是设置（`⌘,`）→ 外观、「外观」菜单、工具栏和 `⌘K` 命令面板。
 
 | 偏好 | 2.0 选项（默认值在前） | React `HostStorage` | macOS `UserDefaults` |
 |---|---|---|---|
@@ -112,19 +113,20 @@ React 将解析后的语言写到根元素的 `lang`，字体和字号分别写�
 
 1.x 插件在 `src/orca/prefs.ts` 中单独定义默认值。左侧导航栏（`#prefs`）和「成员」页共用偏好设置，侧栏读取保存的语言，默认中文，也可选 English。字体和字号作用于主页面，默认现代无衬线，没有跟随风格选项。
 
-四种风格为 `paper`（默认）、`minimal`、`obsidian` 和 `glass`，可在标题栏或命令面板（Cmd/Ctrl + K）切换。选择存在 `HostBridge.storage` 的 `rt-ui-style` 中，由根元素的 `data-style` 生效。
+四种风格为 `paper`（默认）、`minimal`、`obsidian` 和 `glass`，可在上述设置或命令面板（Cmd/Ctrl + K）切换。选择存在 `HostBridge.storage` 的 `rt-ui-style` 中，由根元素的 `data-style` 生效。
 
 组件只使用 `bg-surface`、`text-muted` 这类映射到变量的类名，不写具体颜色。新增风格时：
 
 1. 在 `styles/themes.css` 中加一组 `[data-style='名称']` 变量。
-2. 在 `state/theme.ts` 的 `VISUAL_STYLES` 中登记名称和说明。标题栏和命令面板会自动列出。
+2. 在 `state/theme.ts` 的 `VISUAL_STYLES` 中登记名称和说明。设置和命令面板会自动列出。
 
 ### 新增页面
 
+优先使用工作台的抽屉或设置页。确实需要整页时：
+
 1. 在 `ui/src/pages/` 新建 `XxxPage.tsx`，内容放在 `PageFrame` 中。
-2. 在 `state/store.ts` 的 `StudioTab` 中加上标识。
-3. 按类型检查的提示，补齐 `features/labels.ts` 的名称、`components/WorkspaceRail.tsx` 的图标和 `app/App.tsx` 的页面表。
-4. 在 `features/labels.ts` 的 `TAB_ORDER` 中加入位置。类型检查不会提示这一处。
+2. 在 `state/store.ts` 的 `StudioView` 中加上标识。
+3. 在 `app/App.tsx` 的 `ActivePage` 中选择该页面，用 `navigate` 打开。
 
 ### 构建
 
@@ -174,7 +176,7 @@ scripts/package-macos-app.sh
 | `Engine/` | 查找、启动和停止引擎，RPC 与事件流 |
 | `State/` | `StudioStore`：当前房间、草稿、命令和提示，所有视图共用一份 |
 | `Theme/`、`Components/` | 四种风格的配色与通用控件，含 Markdown、公式、diff 和依赖图 |
-| `App/`、`Workspaces/` | 窗口、菜单栏、设置，以及七个工作区 |
+| `App/`、`Workspaces/` | 窗口、项目侧栏、菜单栏、设置、工作台、代码计划和过往记录 |
 
 引擎的连接规则：
 
@@ -190,10 +192,10 @@ scripts/package-macos-app.sh
 
 - `crates/` 的协议变化要同步到 `Models/` 和 `ui/src/protocol/`。
 - 新风格加在 `VisualStyle` 和 `Palettes.swift`，测试会检查文字对比度。
-- 液态玻璃集中在 `Theme/LiquidGlass.swift`，macOS 26 起用系统的 `glassEffect`，更早的系统用半透明材质代替。这些接口外层有 `#if compiler(>=6.2)`，较早的 Xcode 也能编译。它只用于浮在内容上方的部分：输入区、胶囊选择器（`GlassPills`）、命令面板、弹窗和状态岛（`LiveIsland`）。长文、diff 和数量多的卡片用 `.card(isSolid: true)` 保持实底。「液态玻璃」风格的其余卡片和按钮也是玻璃。
+- 液态玻璃集中在 `Theme/LiquidGlass.swift`，macOS 26 起用系统的 `glassEffect`，更早的系统用半透明材质代替。这些接口外层有 `#if compiler(>=6.2)`，较早的 Xcode 也能编译。它只用于浮在内容上方的部分：输入区、胶囊选择器（`GlassPills`）、命令面板和弹窗。长文、diff 和数量多的卡片用 `.card(isSolid: true)` 保持实底。「液态玻璃」风格的其余卡片和按钮也是玻璃。
 - 玻璃会盖住同组中不属于它的内容，所以文字要放在玻璃视图里面，不要把玻璃当背景叠在文字下面。
 - 弹窗要加 `.themedPopover()`，工具栏里的弹窗不会继承窗口的主题。
-- 新工作区加在 `Workspace` 枚举和 `MainWindowView`，侧栏、菜单、快捷键和命令面板由枚举生成。
+- 优先扩展工作台，不要新增工作区。`Workspace` 只有 `convergence` 和 `plan` 两项，侧栏、「项目」菜单和 `⌘1` 到 `⌘9` 列出的是项目。
 
 ### Windows 桌面版
 

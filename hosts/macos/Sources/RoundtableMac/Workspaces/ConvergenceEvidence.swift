@@ -1,72 +1,90 @@
 import SwiftUI
 
+/// One stage of the run, opened from the flow: what was asked about it and what it produced.
 struct ConvergenceEvidence: View {
+    @Environment(StudioStore.self) private var store
     @Environment(\.rtTheme) private var theme
     let run: RunSnapshot
-    @Binding var selection: Evidence
+    let evidence: Evidence
+    var onSelect: (Evidence) -> Void
+    var onClose: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Heading(tr("过程证据", "Evidence"))
-            switch selection {
-            case .charter:
-                let charter = run.charter
-                Text(charter.spec.goal)
-                Text(charter.spec.cwd).font(theme.mono)
-                Hint(tr("开始 ", "Started ") + charter.status.startedAt)
-                if let end = charter.status.finishedAt { Hint(tr("结束 ", "Finished ") + end) }
-                Hint("generation \(charter.meta.generation) · resourceVersion \(charter.meta.resourceVersion)")
-                ForEach(run.nodes) { node in
-                    Text([node.id, node.spec.model, node.spec.role].joined(separator: " · "))
-                    if let error = node.status.lastError { Text(error).foregroundStyle(theme.danger.ink) }
-                }
-            case .proposal(let id):
-                FlowLayout(spacing: 5) {
-                    ForEach(run.proposals) { item in
-                        Button(item.spec.peer) { selection = .proposal(item.id) }
-                            .rtButton(item.id == id ? .primary : .ghost)
-                    }
-                }
-                if let p = run.proposals.first(where: { $0.id == id }) {
-                    Hint("\(p.spec.model) · \(controlLabel(p.status.phase)) · \(p.status.durationMs) ms")
-                    Text(p.status.thesis).fontWeight(.medium)
-                    ForEach(p.status.proposedTasks, id: \.self) { Text("• " + $0) }
-                    NativeMarkdownView(source: p.status.rawMarkdown)
-                }
-            case .rfc: contract
-            case .work(let id):
-                if let item = run.workItems.first(where: { $0.id == id }) { work(item) }
-            case .result:
-                Heading(tr("统一成果", "Unified result"))
-                Hint("\(run.delivery.status.unifiedBy) · \(run.delivery.status.durationMs) ms")
-                NativeMarkdownView(source: run.delivery.status.executiveSummary)
-                ForEach(run.workItems) { item in
-                    Button(item.spec.title) { selection = .work(item.id) }.rtButton(.ghost)
-                }
+        let stage = run.target(evidence)
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Heading(stage?.title ?? "").lineLimit(1)
+                Spacer(minLength: 4)
+                Button(tr("关闭", "Close"), systemImage: "xmark", action: onClose)
+                    .labelStyle(.iconOnly)
+                    .rtButton(.ghost)
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(store.isPaletteOpen)
+                    .help(tr("关闭 Esc", "Close Esc"))
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
             Divider()
-            DisclosureGroup(tr("事件时间线", "Event timeline") + " (\(run.events.count))") {
-                ForEach(run.events, id: \.seq) { event in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("#\(event.seq) · \(event.at)").font(theme.small)
-                        Text("\(event.reason) · \(event.kind)/\(event.object)").font(theme.mono)
-                        Text(event.message)
-                    }
-                    .foregroundStyle(event.level == "Warning" ? theme.warn.ink : theme.ink)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let stage { StageDialogue(run: run, stage: stage) }
+                    content
                 }
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+            }
+            .id(evidence)
+        }
+        .background { ColumnBackground() }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch evidence {
+        case .charter: charter
+        case .proposal(let id): proposal(id)
+        case .rfc: contract
+        case .work(let id):
+            if let item = run.workItems.first(where: { $0.id == id }) { work(item) }
+        case .result: EmptyView()
+        }
+    }
+
+    @ViewBuilder private var charter: some View {
+        let status = run.charter.status
+        NativeMarkdownView(source: run.charter.spec.goal)
+        if store.project != nil { Text(run.charter.spec.cwd).font(theme.mono) }
+        Hint(tr("开始 ", "Started ") + status.startedAt)
+        if let end = status.finishedAt { Hint(tr("结束 ", "Finished ") + end) }
+        ForEach(run.nodes) { node in
+            Text([node.id, node.spec.model, node.spec.role].joined(separator: " · "))
+            if let error = node.status.lastError { Text(error).foregroundStyle(theme.danger.ink) }
+        }
+    }
+
+    @ViewBuilder private func proposal(_ id: String) -> some View {
+        FlowLayout(spacing: 5) {
+            ForEach(run.proposals) { item in
+                Button(item.spec.peer) { if item.id != id { onSelect(.proposal(item.id)) } }
+                    .rtButton(item.id == id ? .primary : .ghost)
             }
         }
-        .textSelection(.enabled)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
+        if let item = run.proposals.first(where: { $0.id == id }) {
+            Hint("\(item.spec.model) · \(controlLabel(item.status.phase)) · \(item.status.durationMs) ms")
+            Text(item.status.thesis).fontWeight(.medium)
+            ForEach(item.status.proposedTasks, id: \.self) { Text("• " + $0) }
+            NativeMarkdownView(source: item.status.rawMarkdown)
+        }
     }
 
     @ViewBuilder private var contract: some View {
         let rfc = run.rfc.status
         Heading(tr("统一契约", "Shared contract"))
-        NativeMarkdownView(source: rfc.sharedContract)
+        if rfc.sharedContract.isEmpty {
+            Hint(controlLabel(rfc.phase))
+        } else {
+            NativeMarkdownView(source: rfc.sharedContract)
+        }
         if !rfc.synthesizedBy.isEmpty { Hint("\(rfc.synthesizedBy) · \(rfc.durationMs) ms") }
         ForEach(rfc.agreements, id: \.self) { Text("✓ " + $0) }
         ForEach(Array(rfc.critiques.enumerated()), id: \.offset) { _, c in
@@ -81,8 +99,7 @@ struct ConvergenceEvidence: View {
     }
 
     @ViewBuilder private func work(_ item: WorkItem) -> some View {
-        Heading(item.spec.title)
-        Hint(item.id + " · " + controlLabel(item.status.phase))
+        Hint(controlLabel(item.status.phase))
         Text(item.spec.scope)
         Text(item.spec.contract).fontWeight(.medium)
         if !item.spec.deps.isEmpty {

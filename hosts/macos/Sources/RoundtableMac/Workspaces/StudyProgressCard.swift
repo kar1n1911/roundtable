@@ -41,7 +41,7 @@ struct StudyProgressCard: View {
             title: tr("取消本轮研究？", "Cancel this round?"),
             message: tr("未公开的稿件会丢弃，已发送的请求可能继续运行。", "Unpublished drafts will be lost. Sent requests may keep running."),
             actionLabel: tr("取消研究", "Cancel Research"),
-            isDestructive: true
+            isDestructive: true, place: .archive
         ) { try await store.execute(.research(command)) }
     }
 }
@@ -129,7 +129,7 @@ private struct SeatStatus: View {
             message: tr(
                 "本轮后续阶段不再包含此席位，报告会标注缺席。", "Later phases will exclude this seat. The report will note its absence."),
             actionLabel: tr("跳过", "Skip"),
-            isDestructive: true
+            isDestructive: true, place: .archive
         ) { try await store.execute(.research(command)) }
     }
 }

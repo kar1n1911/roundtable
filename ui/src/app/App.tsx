@@ -1,39 +1,23 @@
-/** Window layout: title bar, project rail, the active page and the seat inspector. */
+/** Window layout: the title bar, the projects on the left, and the open project. */
 import { type ReactNode, useEffect, useState } from 'react'
 import { CommandPalette } from '../components/CommandPalette'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { NoticeBar } from '../components/NoticeBar'
-import { SeatInspector } from '../components/SeatInspector'
 import { SettingsModal } from '../components/SettingsModal'
 import { TitleBar } from '../components/TitleBar'
 import { WorkspaceRail } from '../components/WorkspaceRail'
 import { Hint } from '../components/ui'
+import { RecordsModal } from '../features/records/Records'
 import { ConvergencePage } from '../pages/ConvergencePage'
-import { DiscussionPage } from '../pages/DiscussionPage'
-import { HistoryPage } from '../pages/HistoryPage'
-import { MembersPage } from '../pages/MembersPage'
 import { PlanPage } from '../pages/PlanPage'
-import { ResearchPage } from '../pages/ResearchPage'
-import { TasksPage } from '../pages/TasksPage'
-import type { StudioTab } from '../state/store'
 import { useShortcuts } from './shortcuts'
 import { useMediaQuery, useStudio, useStudioState } from './studio'
 import { t } from '../i18n'
 
-const PAGES: Record<StudioTab, () => ReactNode> = {
-  convergence: ConvergencePage,
-  research: ResearchPage,
-  plan: PlanPage,
-  discussion: DiscussionPage,
-  tasks: TasksPage,
-  history: HistoryPage,
-  members: MembersPage,
-}
-
 interface SidePanel {
   open: boolean
-  /** Docked panels take part in the layout; the others float above the page. */
+  /** Docked, the rail takes part in the layout. Otherwise it floats above the page. */
   docked: boolean
   toggle(): void
   closeIfFloating(): void
@@ -54,20 +38,19 @@ function useSidePanel(dockedFrom: string): SidePanel {
   }
 }
 
-function SidePanelSlot({ panel, side, children }: { panel: SidePanel; side: 'left' | 'right'; children: ReactNode }) {
+function RailSlot({ panel, children }: { panel: SidePanel; children: ReactNode }) {
   if (!panel.open) return null
   if (panel.docked) return children
-  const edge = side === 'left' ? 'left-0' : 'right-0'
   return (
     <>
       <div className="absolute inset-0 z-10 bg-canvas opacity-70" onClick={panel.closeIfFloating} />
-      <div className={`absolute inset-y-0 z-20 max-w-[88vw] ${edge}`}>{children}</div>
+      <div className="absolute inset-y-0 left-0 z-20 max-w-[88vw]">{children}</div>
     </>
   )
 }
 
 function ActivePage() {
-  const activeTab = useStudioState((state) => state.activeTab)
+  const view = useStudioState((state) => state.view)
   const room = useStudioState((state) => state.room)
   const hasSnapshot = useStudioState((state) => state.snapshot !== null)
   if (!hasSnapshot) {
@@ -77,10 +60,10 @@ function ActivePage() {
       </div>
     )
   }
-  const Page = PAGES[activeTab]
+  const Page = view === 'plan' ? PlanPage : ConvergencePage
   // The key gives every room its own page state.
   return (
-    <ErrorBoundary key={`${activeTab}:${room}`}>
+    <ErrorBoundary key={`${view}:${room}`}>
       <Page />
     </ErrorBoundary>
   )
@@ -92,7 +75,6 @@ export function App() {
   useStudioState((state) => state.locale)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const rail = useSidePanel('820px')
-  const inspector = useSidePanel('1100px')
 
   useEffect(() => {
     void run(() => Promise.all([controller.start(), controller.loadProviders()]))
@@ -105,23 +87,19 @@ export function App() {
       <div className="ambient" />
       <TitleBar
         railOpen={rail.open}
-        inspectorOpen={inspector.open}
         onToggleRail={rail.toggle}
-        onToggleInspector={inspector.toggle}
         onOpenPalette={() => setPaletteOpen(true)}
       />
       <div className="relative flex min-h-0 flex-1">
-        <SidePanelSlot panel={rail} side="left">
+        <RailSlot panel={rail}>
           <WorkspaceRail onNavigate={rail.closeIfFloating} />
-        </SidePanelSlot>
+        </RailSlot>
         <main className="relative flex min-w-0 flex-1 flex-col">
           <NoticeBar />
           <ActivePage />
         </main>
-        <SidePanelSlot panel={inspector} side="right">
-          <SeatInspector onNavigate={inspector.closeIfFloating} />
-        </SidePanelSlot>
       </div>
+      <RecordsModal />
       <SettingsModal />
       <ConfirmDialog />
       {paletteOpen && <CommandPalette onClose={() => setPaletteOpen(false)} />}

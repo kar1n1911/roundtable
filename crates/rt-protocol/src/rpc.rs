@@ -153,6 +153,7 @@ pub enum MemberCommand {
     Add {
         room: String,
         who: String,
+        #[serde(alias = "runtime")]
         provider: String,
         role: RoleId,
         model: String,

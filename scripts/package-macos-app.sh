@@ -4,7 +4,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-VERSION=2.0.0-alpha.4
+VERSION=2.0.0-alpha.5
 OUT="$ROOT/dist/macos"
 IDENTITY="${CODESIGN_IDENTITY:--}"
 DMG="Roundtable-$VERSION-macos-$(uname -m).dmg"

@@ -46,6 +46,7 @@ extension Labels {
         "参与者过多": "Too many participants",
         "额度不足": "Insufficient quota",
         "成员不存在": "Member not found",
+        "没有已连接的模型": "No models are connected",
         "无效房间": "Invalid room",
     ]
 }

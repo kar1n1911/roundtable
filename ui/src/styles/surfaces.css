@@ -144,3 +144,8 @@
     opacity: 0.35;
   }
 }
+
+/* Sticky panels measure the visible page, which the composer below makes shorter. */
+.page-scroller {
+  container-type: size;
+}

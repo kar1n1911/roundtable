@@ -1,9 +1,10 @@
-/** Starts, stops and follows the convergence runs of the open room. */
-import type { HostBridge } from '../../bridge/types'
-import type { RunSnapshot } from '../../protocol/types'
+/** Starts, stops, follows, explains and changes the convergence runs of the open room. */
+import { type HostBridge, StillRunningError } from '../../bridge/types'
+import type { ProjectBrief, RunKind, RunSnapshot } from '../../protocol/types'
 import { errorMessage } from '../../state/errors'
-import type { ConvergenceState, StudioStore } from '../../state/store'
-import { isRunActive } from './run-view'
+import type { ConvergenceState, PendingQuestion, StudioStore } from '../../state/store'
+import { type Selection, isRunActive } from './run-view'
+import { hasArrived, targetKind } from './stage-target'
 
 export class ConvergenceController {
   /** The room and revision of the last read that was started. */
@@ -22,8 +23,8 @@ export class ConvergenceController {
 
   /** Reads on every change in the room, but only while someone looks or a run is in progress. */
   private follow(): void {
-    const { room, roomRevision, activeTab, convergence } = this.store.state
-    if (!room || (activeTab !== 'convergence' && !isRunActive(convergence))) return
+    const { room, roomRevision, view, convergence } = this.store.state
+    if (!room || (view !== 'studio' && !isRunActive(convergence))) return
     const key = `${room}:${roomRevision}`
     if (key === this.readKey) return
     this.readKey = key
@@ -51,16 +52,28 @@ export class ConvergenceController {
         this.bridge.request('control.runs', { room }),
         this.bridge.request('control.snapshot', { room, runId: convergence.pickedId }),
       ])
-      if (isCurrent()) this.accept({ runs, run, failure: '' })
+      const brief = await this.readBrief(room, run)
+      if (isCurrent()) this.accept({ runs, run, brief, failure: '' })
     } catch (error) {
       if (isCurrent()) this.accept({ failure: errorMessage(error) })
     }
+  }
+
+  /**
+   * The project hardly changes while a run writes its own files, so it is described once then.
+   * Older engines cannot describe it at all, which must not hide the runs.
+   */
+  private async readBrief(room: string, run: RunSnapshot): Promise<ProjectBrief | null> {
+    const { brief } = this.store.state.convergence
+    if (brief?.room === room && run.running) return brief
+    return this.bridge.request('control.project_brief', { room }).catch(() => null)
   }
 
   /** Keeps the old objects when nothing changed, so polling does not repaint the page. */
   private accept(changes: Partial<ConvergenceState>): void {
     const { convergence } = this.store.state
     const next = { ...convergence, ...changes }
+    if (next.asking && next.run && hasArrived(next.asking, next.run)) next.asking = null
     if (JSON.stringify(next) !== JSON.stringify(convergence)) this.store.update({ convergence: next })
   }
 
@@ -72,9 +85,61 @@ export class ConvergenceController {
     return this.refresh()
   }
 
-  async start(goal: string): Promise<void> {
+  async start(input: { goal: string; kind: RunKind; title?: string; nodes?: string[] }): Promise<void> {
     const { room } = this.store.state
-    this.show(room, await this.bridge.request('control.start', { room, goal }))
+    this.show(room, await this.bridge.request('control.start', { room, ...input }))
+  }
+
+  /** An empty focus analyzes the project as a whole. */
+  async analyze(focus: string, nodes?: string[]): Promise<void> {
+    const { room } = this.store.state
+    this.show(room, await this.bridge.request('control.analyze_project', { room, focus: focus || null, nodes }))
+  }
+
+  /** Resolves once the member has answered, or when the host stops waiting for it. */
+  async explain(run: RunSnapshot, selection: Selection, question: string): Promise<void> {
+    const { room } = this.store.state
+    const { runId } = run
+    const target = { targetKind: targetKind(selection), targetId: selection.name }
+    const asking: PendingQuestion = {
+      runId,
+      kind: target.targetKind,
+      name: selection.name,
+      question,
+      answered: run.explanations?.length ?? 0,
+      answerLost: false,
+    }
+    this.store.update({ notice: null })
+    this.accept({ asking })
+    const isWaiting = () => room === this.store.state.room && this.store.state.convergence.asking === asking
+    try {
+      const answered = await this.bridge.request('control.explain', { room, runId, ...target, question })
+      // Another run may be open by now. It shows the answer when the user returns to this one.
+      if (room === this.store.state.room && this.store.state.convergence.run?.runId === runId) {
+        this.version += 1
+        this.accept({ run: answered })
+        void this.refresh()
+      }
+      if (isWaiting()) this.accept({ asking: null })
+    } catch (error) {
+      const isLost = error instanceof StillRunningError
+      if (isWaiting()) this.accept({ asking: isLost ? { ...asking, answerLost: true } : null })
+      if (!isLost) throw error
+    }
+  }
+
+  /** Opens the new run that carries the change. */
+  async revise(run: RunSnapshot, selection: Selection, instruction: string): Promise<void> {
+    const { room } = this.store.state
+    const params = { room, runId: run.runId, targetKind: targetKind(selection), targetId: selection.name, instruction }
+    this.show(room, await this.bridge.request('control.revise_stage', params))
+  }
+
+  /** Resolves to the room of the new project. */
+  async materialize(run: RunSnapshot, path: string): Promise<string> {
+    const { room: sourceRoom } = this.store.state
+    const params = { sourceRoom, runId: run.runId, path }
+    return (await this.bridge.request('control.materialize_project', params)).room
   }
 
   async cancel(): Promise<void> {
@@ -85,6 +150,8 @@ export class ConvergenceController {
   private show(room: string, run: RunSnapshot): void {
     if (room !== this.store.state.room) return
     this.version += 1
+    // An earlier refusal no longer applies.
+    this.store.update({ notice: null })
     this.accept({ run, pickedId: null, failure: '' })
     void this.refresh()
   }

@@ -10,7 +10,6 @@ import Testing
         #expect(snapshot.project?.name == "app")
         #expect(snapshot.peers[0].effort == .fixed("high"))
         #expect(snapshot.events[0].task == 1)
-        #expect(Labels.event(snapshot.events[0]) == "新任务 #1")
         #expect(StudyView(snapshot) == nil && PlanView(snapshot) == nil && RoomStatus(snapshot) == nil)
     }
 
@@ -62,13 +61,6 @@ import Testing
         #expect(plan.goal == "g" && plan.specHash == "h" && plan.question == "问？" && plan.forecast == "5 分钟")
     }
 
-    @Test func ownWorkIsNotReviewed() {
-        var task = BoardTask(id: 1, title: "", state: "review", owner: userName, result: nil)
-        #expect(!task.operations.contains(.approve))
-        task.owner = "claude"
-        #expect(task.operations == [.approve, .reject, .reclaim, .close])
-    }
-
     @Test func teamFiles() throws {
         let team = try TeamFile.parse(#"{"version":1,"name":"T","members":[{"who":"A","provider":"local","port":1234}]}"#)
         #expect(team.members[0].effort == "auto" && team.members[0].port == 1234)
@@ -78,30 +70,5 @@ import Testing
         #expect(try TeamFile(exporting: [member], name: "x").members[0].effort == "high")
         member.who = "a"
         #expect(team.conflicts(with: [member]) == ["A"])
-    }
-
-    @Test func eventTimes() throws {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = try #require(TimeZone(secondsFromGMT: 8 * 3600))
-        let now = try Date("2026-12-28T06:00:00Z", strategy: .iso8601)
-        #expect(Labels.eventTime("2026-12-27 21:02:38", now: now, calendar: calendar) == "05:02")
-        #expect(Labels.eventTime("2026-12-25 21:02:38", now: now, calendar: calendar) == "12月26日 05:02")
-        #expect(Labels.eventTime("?", now: now, calendar: calendar) == "?")
-    }
-
-    @Test func studyDraftChecks() throws {
-        var snapshot = try Fixtures.snapshot()
-        var draft = RoomDraft()
-        #expect(throws: UserError("先说说你的想法")) { try draft.startCommand(in: snapshot) }
-        draft.question = " 问题 "
-        draft.setup.budget = 64
-        #expect(try draft.startCommand(in: snapshot).question == "问题")
-        draft.setup.manualSeats = ["claude"]
-        #expect(throws: UserError("独立研究至少需要两位成员")) { try draft.startCommand(in: snapshot) }
-        snapshot.peers[0].paused = true
-        #expect(draft.setup.unavailableSeats(in: snapshot) == ["claude"])
-        draft.setup = StudySetup(
-            workflow: WorkflowTemplate(name: "a", brief: "b", requirement: "c", minFiles: 1, output: "d"))
-        #expect(throws: UserError("此工作流至少需要 1 份材料")) { try draft.startCommand(in: snapshot) }
     }
 }

@@ -77,6 +77,37 @@ impl ControlPlane {
             .map(|dir| dir.join(format!("{id}.json")))
             .find(|path| path.is_file())
             .context("未找到运行记录")?;
-        self.load(&path)
+        let run = self.load(&path)?;
+        ensure!(run.run_id == id, "运行编号与文件不符");
+        Ok(run)
+    }
+    pub(crate) fn edit_lock(&self) -> Result<fs::File> {
+        fs::create_dir_all(&self.dir)?;
+        ensure!(
+            !self.dir.symlink_metadata()?.is_symlink(),
+            "房间目录不能是符号链接"
+        );
+        let lock = fs::File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.dir.join(".edits"))?;
+        lock.lock()?;
+        Ok(lock)
+    }
+    pub(crate) fn persist(&self, s: &RunSnapshot) -> Result<()> {
+        ensure!(
+            !s.run_id.is_empty()
+                && s.run_id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')),
+            "无效运行编号"
+        );
+        let mut tmp = tempfile::NamedTempFile::new_in(&self.dir)?;
+        serde_json::to_writer(&mut tmp, s)?;
+        tmp.persist(self.dir.join(format!("{}.json", s.run_id)))?;
+        (self.notify)(&self.room);
+        let _ = self.events.send(s.run_id.clone());
+        Ok(())
     }
 }

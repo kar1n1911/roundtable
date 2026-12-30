@@ -20,7 +20,34 @@ const ROLES: [(&str, &str); 3] = [
 use rt_providers::config::default_model;
 
 /// Accepts `claude`, `claude-skeptic` and `claude:skeptic`.
-fn seat(id: &str) -> Result<PeerNode> {
+fn seat(id: &str, configs: &rt_providers::config::Configs) -> Result<PeerNode> {
+    let id = id.trim();
+    let (runtime, alias) = id.split_once(':').map_or((id, None), |(r, a)| (r, Some(a)));
+    if let Some(cfg) = configs.get(runtime).filter(|cfg| cfg.custom) {
+        let role = alias.unwrap_or("analyst");
+        ensure!(
+            !role.is_empty()
+                && role
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_')),
+            "无效角色"
+        );
+        let role = ROLES.iter().find(|r| r.0 == role).map_or(role, |r| r.1);
+        return Ok(PeerNode::new(
+            "PeerNode",
+            &id.replace(':', "-"),
+            PeerNodeSpec {
+                runtime: runtime.into(),
+                model: cfg.model(runtime),
+                company: cfg.company.clone().unwrap_or_default(),
+                role: role.into(),
+            },
+            PeerNodeStatus {
+                state: "Ready".into(),
+                ..Default::default()
+            },
+        ));
+    }
     let id = id.trim().replace(':', "-");
     let (runtime, alias) = id
         .split_once('-')
@@ -59,11 +86,14 @@ fn seat(id: &str) -> Result<PeerNode> {
     ))
 }
 
-pub(crate) fn nodes(ids: Vec<String>) -> Result<Vec<PeerNode>> {
+pub(crate) fn nodes(
+    ids: Vec<String>,
+    configs: &rt_providers::config::Configs,
+) -> Result<Vec<PeerNode>> {
     ensure!(!ids.is_empty(), "至少选择一个节点");
     let mut nodes = Vec::<PeerNode>::new();
     for id in ids {
-        let node = seat(&id)?;
+        let node = seat(&id, configs)?;
         ensure!(
             !nodes.iter().any(|n| n.meta.name == node.meta.name),
             "节点重复"

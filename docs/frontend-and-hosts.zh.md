@@ -13,16 +13,39 @@ English: [frontend-and-hosts.md](frontend-and-hosts.md)
 
 ## 收敛 · 统一
 
-收敛排在首位。macOS 用 `⌘1` 打开，`⌘2` 到 `⌘7` 切换其他工作区。两套界面都监听 `room.updated`，通过控制面 RPC 加载运行记录。新一轮运行时仍可用选择器查阅旧成果。
+两套界面都分两栏。左侧是项目列表，「新想法」（房间 `main`）排在最前，底部是设置。右侧是当前项目的统一工作台，没有其他页面需要选择。代码计划会临时盖住工作台，「过往记录」在工作台上方打开。
 
-React 在 [FlowGraph.tsx](../ui/src/features/convergence/FlowGraph.tsx) 中用 SVG 绘制连线，SwiftUI 在 [ConvergenceFlowCanvas.swift](../hosts/macos/Sources/RoundtableMac/Components/ConvergenceFlowCanvas.swift) 中使用 Canvas。实线表示依赖，虚线表示咨询。选择提案、RFC 或任务即可查看证据，包括每版成果与复核意见。分歧表并排列出立场和裁决。统一 Markdown 可按章节追溯来源任务和复核者。「转为实施计划」把目标与摘要填入项目计划表单，用户另行启动起草。
+`control.project_brief` 返回项目状态，工作台据此显示：
+
+| `projectState` | 工作台 |
+|---|---|
+| `idea_only` | 目标输入框。完成后可调用 `control.materialize_project` 落地为项目 |
+| `untouched_project` | 项目简介和 `control.analyze_project`，也可以直接写目标 |
+| `worked_project` | 最近一次运行，多于一次时显示版本选择器 |
+
+任何状态下都只有一个输入框，由 `OmniComposer.tsx` 和 `OmniComposerView.swift` 决定可用的操作。
+
+- **模型**：已连接的入口显示为标签，由 `seat-choice.ts` 和 `SeatChoice.swift` 转成 `nodes`。只有一个模型时转成 `:architect` 和 `:skeptic`。房间有两个以上启用的席位时，由席位代替标签。
+- **附件**：最多 5 个 UTF-8 文本或代码文件，每个小于 32 KiB，写进目标、问题或修改要求的正文。两套界面读写相同的标记，`attachments.ts` 和 `Attachments.swift` 要保持一致。
+- **针对阶段**：在流程图中选择阶段，抽屉显示证据，输入框随之针对该阶段。「追问解释」调用 `control.explain`，「按此修改重算」调用 `control.revise_stage`。重算范围的提示只用来说明引擎的规则。再次点击该阶段、点关闭按钮或按 `Esc` 取消选择。
+- **计划横幅**：计划在起草、执行或等待用户时，工作台上方显示横幅，点击进入计划。
+
+运行中，流程图和证据跟随当前阶段，直到用户选择其他阶段。完成后页面以统一文档为主，分歧默认收起。工作台宽度达到 780 点时抽屉与文档并排，否则上下排列。
+
+两套界面都监听 `room.updated`，通过控制面 RPC 加载运行记录。新一轮运行时仍可用选择器查阅旧成果。
+
+React 在 [FlowGraph.tsx](../ui/src/features/convergence/FlowGraph.tsx) 中用 SVG 绘制连线，SwiftUI 在 [ConvergenceFlowCanvas.swift](../hosts/macos/Sources/RoundtableMac/Components/ConvergenceFlowCanvas.swift) 中使用 Canvas。实线表示依赖，虚线表示咨询。证据包括每版成果与复核意见。分歧表并排列出立场和裁决。统一 Markdown 可按章节追溯来源任务和复核者。「转为代码实施计划」在房间没有席位时先自动组队，再用目标和结果起草计划。执行仍需批准。
 
 ## 模型与 CLI 设置
 
 点击顶栏连接状态即可打开「设置 → 模型与 CLI」。两个客户端都将已连接和未连接的入口分组显示，可查看登录信息和版本、测试模型或编辑配置。启动时自动检测状态，点击「测试连接」才会发起模型测试请求。
 
 - 网页、Windows 和 Orca Studio 共用 React 的 [SettingsModal](../ui/src/components/SettingsModal.tsx)，快捷键为 `⌘,` 或 `Ctrl+,`。[ProviderController](../ui/src/features/settings/provider-controller.ts) 在首次连接和重连后探测，共用进行中的刷新请求，按顺序保存修改。
-- macOS 设置（`⌘,`）的第一个标签页是 [ProvidersSettingsView](../hosts/macos/Sources/RoundtableMac/App/ProvidersSettingsView.swift)。`StudioStore` 启动时读取状态。悬停在工具栏连接状态上可查看已连接的入口、认证方式和版本。菜单栏、成员页、收敛页及 `⌘K` 也能直接打开此页。
+- macOS 设置（`⌘,`）的第一个标签页是 [ProvidersSettingsView](../hosts/macos/Sources/RoundtableMac/App/ProvidersSettingsView.swift)。`StudioStore` 启动时读取状态。悬停在工具栏连接状态上可查看已连接的入口、认证方式和版本。菜单栏、工作台及 `⌘K` 也能直接打开此页。
+
+[AddCustomProvider](../ui/src/features/settings/AddCustomProvider.tsx) 和 [AddCustomProviderView](../hosts/macos/Sources/RoundtableMac/App/AddCustomProviderView.swift) 提供 OpenRouter、DeepSeek、SiliconFlow、Ollama、vLLM / LiteLLM 等 HTTP 预设，以及 OpenCode、Aider 和通用标准输入模板。切换预设会清空密钥。两个编辑器都会保留引号内的空格，将 `{model}` 和 `{prompt}` 原样交给引擎。CLI 可选择 `stdin` 或 `arg`，并指定密钥环境变量（`apiKeyEnv`）。手动模型列表对应 `customModels`，厂商分组用于跨公司复核。保存或确认移除（`providers.remove`）后，添加成员时即可看到更新后的入口列表。
+
+「高级席位」是另一个设置页，用于添加、暂停、修改席位，套用预设并设置项目权限。React 实现在 [SeatsSettings.tsx](../ui/src/features/members/SeatsSettings.tsx)，SwiftUI 实现在 [SeatsSettingsView.swift](../hosts/macos/Sources/RoundtableMac/App/SeatsSettingsView.swift)。只有权限超出只读时，顶栏才显示徽章，点击即可打开此页。
 
 ## macOS 应用
 
@@ -44,13 +67,13 @@ hosts/macos/.build/debug/RoundtableMac
 
 | 目录 | 职责 |
 |---|---|
-| `Models/` | 协议类型、`StudioCommand`，以及从快照推出的 `StudyView`、`PlanView`。不依赖界面 |
+| `Models/` | 协议类型、`StudioCommand`，从快照推出的 `StudyView`、`PlanView`，以及席位、阶段和附件的纯规则。不依赖界面 |
 | `Engine/` | 查找、启动和停止引擎，RPC、事件流，用外部应用打开项目 |
 | `State/` | `StudioStore`，所有视图共用一份，以及系统通知 |
 | `Theme/` | 四种风格的配色、卡片和液态玻璃 |
 | `Components/` | 通用控件：Markdown、公式、diff、依赖图、命令面板、胶囊选择器 |
-| `Workspaces/` | 七个工作区的页面 |
-| `App/` | 应用入口、主窗口、侧栏、席位栏、工具栏、菜单栏弹窗和设置 |
+| `Workspaces/` | 工作台的输入框、结果、证据和计划横幅，以及代码计划和过往记录 |
+| `App/` | 应用入口、主窗口、项目侧栏、工具栏、菜单栏弹窗、文件拖放和设置 |
 
 ### 引擎的启动与连接
 
@@ -124,18 +147,19 @@ hosts/macos/.build/debug/RoundtableMac
 
 使用规则：
 
-- 玻璃用于浮在内容上方的部分：输入区、`GlassPills`、命令面板、提示条和状态岛 `LiveIsland`。
+- 玻璃用于浮在内容上方的部分：输入区、`GlassPills`、命令面板和提示条。
 - 长文、代码和数量多的卡片使用 `.card(isSolid: true)`，保持实底。只有「液态玻璃」风格的其余卡片和按钮使用玻璃。
 - 文字放在玻璃视图里面。同一组中，玻璃会盖住不属于它的内容。
 - 弹窗加 `.themedPopover()`。工具栏中的弹窗不会继承窗口的主题。
 
-### 新增工作区
+### 扩展工作台
 
-1. 在 `State/StudioStore.swift` 的 `Workspace` 枚举中加一项，补齐名称和图标。
-2. 在 `Workspaces/` 新建视图，内容放在 `PageLayout` 中，底部输入区使用 `.floatingBar()`。
-3. 在 `App/MainWindowView.swift` 的 `WorkspaceDetail` 中加入分支。
+优先扩展现有工作台，不要新增工作区。
 
-侧栏、菜单、快捷键和命令面板由枚举生成。
+- 运行的细节放进抽屉。选择规则在 `Models/StageSelection.swift`，内容在 `Workspaces/ConvergenceEvidence.swift`。
+- 新的输入操作放在 `OmniComposerView.swift`，逻辑写在 `StudioStore` 的扩展中。
+- 不常用的选项做成 `App/SettingsView.swift` 的标签页，并在 `SettingsTab` 中加一项。
+- `Workspace` 只有 `convergence` 和 `plan` 两项。侧栏、「项目」菜单和 `⌘1` 到 `⌘9` 通过 `orderedRooms` 列出项目。
 
 ## React 界面
 
@@ -152,7 +176,7 @@ node ui/build.mjs --watch
 
 ### 外观与语言
 
-网页、Windows 和 Orca 2.0 主页面共用顶栏「外观与语言」弹窗（`StylePicker.tsx`）和命令面板（`⌘K` 或 `Ctrl+K`，`palette-commands.tsx`）。两处都通过 `state/theme.ts` 和当前宿主的 `HostStorage` 管理偏好。
+网页、Windows 和 Orca 2.0 主页面共用「设置 → 外观与语言」（`AppearanceSettings.tsx`）和命令面板（`⌘K` 或 `Ctrl+K`，`palette-commands.tsx`）。两处都通过 `state/theme.ts` 和当前宿主的 `HostStorage` 管理偏好。
 
 - `rt-ui-locale` 保存跟随系统（`system`，默认）、简体中文（`zh`）或 English（`en`）。跟随系统时按 `navigator.language` 判断是否为中文，否则显示英文。
 - `rt-ui-font` 保存 `theme`、`sans`、`serif`、`rounded` 或 `mono`，分别对应风格默认、现代无衬线、编辑衬线、人文圆体和技术等宽。默认保留风格自带的字体。
@@ -169,9 +193,8 @@ Orca 的 `panel.tsx` 初始值为 `system`。面板和 Worker 都使用 `sidebar
 | `state/` | `StudioStore` 保存状态，`StudioController` 收发数据，`room-views.ts` 解析元数据 |
 | `app/` | 服务的组装、React hooks 和窗口布局 |
 | `components/` | 通用控件 |
-| `features/` | 按业务分组的部件 |
-| `pages/` | 七个页面 |
-| `materials/` | 在浏览器内提取附件文字 |
+| `features/` | 按业务分组的部件。`convergence` 是工作台，`records` 是过往记录，`settings` 是模型接入 |
+| `pages/` | `ConvergencePage.tsx` 是工作台，`PlanPage.tsx` 是代码计划 |
 | `styles/` | 设计变量和样式 |
 
 ### HostBridge
@@ -207,12 +230,15 @@ Orca 的 `panel.tsx` 初始值为 `system`。面板和 Worker 都使用 `sidebar
 
 ### 新增页面或风格
 
-页面：
+优先使用工作台的抽屉或设置页，不要新增页面。新增设置页时，在 `state/store.ts` 的 `SettingsTab` 中加上标识，并在 `components/SettingsModal.tsx` 的 `PAGES` 中登记。
+
+确实需要整页时：
 
 1. 在 `pages/` 新建 `XxxPage.tsx`，内容放在 `PageFrame` 中。
-2. 在 `state/store.ts` 的 `StudioTab` 中加上标识。
-3. 按类型检查的提示，补齐 `features/labels.ts` 的名称、`components/WorkspaceRail.tsx` 的图标和 `app/App.tsx` 的页面表。
-4. 在 `features/labels.ts` 的 `TAB_ORDER` 中加入位置。类型检查不会提示这一处。
+2. 在 `state/store.ts` 的 `StudioView` 中加上标识。
+3. 在 `app/App.tsx` 的 `ActivePage` 中选择该页面，用 `navigate` 打开。
+
+`app/shortcuts.tsx` 处理 `⌘K` 和 `⌘,`（Windows 用 `Ctrl`）。数字 1 到 9 只在桌面窗口中切换项目，因为浏览器和 Orca 用它们切换标签页。
 
 四种风格的标识为 `paper`、`minimal`、`obsidian` 和 `glass`。
 

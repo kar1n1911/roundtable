@@ -1,6 +1,6 @@
 /** What the settings and the title bar say about a provider. Pure functions only. */
 import { getActiveLocale, localizedLabels, t } from '../../i18n'
-import type { ProviderConnectionState, ProviderStatus } from '../../protocol/types'
+import type { PromptMode, ProviderConnectionState, ProviderStatus } from '../../protocol/types'
 import { engineText } from '../../state/errors'
 import type { ProviderCheck } from '../../state/store'
 
@@ -22,6 +22,13 @@ export function stateLabel({ kind, state }: ProviderStatus): string {
 export function diagnosticText({ state, diagnostic }: ProviderStatus): string {
   if (!diagnostic || (state === 'needs_auth' && diagnostic.startsWith('未登录'))) return ''
   return engineText(diagnostic)
+}
+
+export function promptModeOptions(): { value: PromptMode; label: string }[] {
+  return [
+    { value: 'stdin', label: t('标准输入（stdin）') },
+    { value: 'arg', label: t('命令行参数') },
+  ]
 }
 
 /** Ports the two common local servers listen on by default. */

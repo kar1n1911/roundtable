@@ -1,11 +1,8 @@
 /** The settings dialog and the connection state of the providers. */
 export const SETTINGS = {
-  '设置（{shortcut}）': 'Settings ({shortcut})',
   关闭设置: 'Close settings',
   '模型与 CLI': 'Providers',
   '外部 MCP': 'MCP integrations',
-  接入设置: 'Manage connections',
-  '查看哪些 CLI 已连接，以及如何接入其他模型': 'See which CLIs are connected and how to add others',
 
   // Title bar and palette
   '模型与 CLI：{status}': 'Providers: {status}',

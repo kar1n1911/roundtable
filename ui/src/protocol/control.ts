@@ -16,7 +16,10 @@ export interface RunSummary {
 }
 
 export type CharterPhase = 'Idle' | 'Proposing' | 'ConvergingRfc' | 'ExecutingWork' | 'Unifying' | 'Completed' | 'Failed'
+export type RunKind = 'goal' | 'idea' | 'project_analysis'
 export interface CharterSpec {
+  /** Runs of older engines have none. */
+  kind?: RunKind
   title: string
   goal: string
   cwd: string
@@ -150,6 +153,36 @@ export interface ControlEvent {
   message: string
 }
 
+export type StageTargetKind = 'charter' | 'proposal' | 'rfc' | 'work_item' | 'delivery'
+/** One answered question about a stage. `targetId` is the name of the object it is about. */
+export interface StageExplanation {
+  id: string
+  targetKind: StageTargetKind
+  targetId: string
+  question: string
+  answerMarkdown: string
+  answeredBy: string
+  company: string
+  durationMs: number
+  at: string
+}
+
+export type ProjectLifecycleState = 'idea_only' | 'untouched_project' | 'worked_project'
+export interface ProjectBrief {
+  room: string
+  projectState: ProjectLifecycleState
+  hasProject: boolean
+  projectName: string | null
+  projectPath: string | null
+  gitBranch: string | null
+  /** The engine scans for a few milliseconds only, so a large project may hold more. */
+  fileCount: number
+  manifests: string[]
+  topEntries: string[]
+  readmeSummary: string | null
+  runCount: number
+}
+
 export type Charter = ApiResource<CharterSpec, CharterStatus>
 export type PeerNode = ApiResource<PeerNodeSpec, PeerNodeStatus>
 export type Proposal = ApiResource<ProposalSpec, ProposalStatus>
@@ -168,4 +201,9 @@ export interface RunSnapshot {
   workItems: WorkItem[]
   delivery: Delivery
   events: ControlEvent[]
+  /** The next three are missing in runs of older engines. */
+  parentRunId?: string | null
+  /** The stage a revision started from, such as `work_item:wi-2`. */
+  revisedTarget?: string | null
+  explanations?: StageExplanation[]
 }

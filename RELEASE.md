@@ -6,7 +6,7 @@ Use this checklist for app and engine releases tagged `app-v*`. See [Testing and
 
 Get user authorization before publishing. Complete the checks before tagging and document any skipped items in the release notes.
 
-The current test target is `2.0.0-alpha.4`. Its planned app tag is `app-v2.0.0-alpha.4`.
+The current test target is `2.0.0-alpha.5`. Its planned app tag is `app-v2.0.0-alpha.5`.
 
 ## 1. Code
 
@@ -23,14 +23,14 @@ The current test target is `2.0.0-alpha.4`. Its planned app tag is `app-v2.0.0-a
 
 ## 2. Engine and CLI
 
-Verify all nine crates with the locked workspace tests. Check that the 11 MCP tools include `converge`. Open each of the seven workspaces, then select a saved convergence run and follow a section back to its reviewed task.
+Verify all nine crates with the locked workspace tests. Check that the 11 MCP tools include `converge`. In both clients, open New Idea, a project without runs and a project with runs. Select a saved run, follow a section back to its reviewed task, ask about that task and rerun it with a change.
 
 Use a temporary data directory.
 
 - [ ] Check that `roundtable status` reports `online: true` while the daemon runs and `false` after it exits.
 - [ ] Restart immediately after Ctrl+C or `SIGTERM`. After `SIGKILL`, a restart attempt during the six-second lease window should report “后台已运行” (daemon already running).
 - [ ] Verify that a second daemon cannot use the same data directory.
-- [ ] Run `roundtable web --open` and try discussion, task and member actions in the browser.
+- [ ] Run `roundtable web --open` and try a goal, a stage question, a rerun and the seat settings in the browser.
 - [ ] Restart the daemon and confirm project permissions reset to read-only.
 - [ ] With permission to spend model quota, complete one research round and one single-task plan using models from two companies.
 
@@ -43,8 +43,8 @@ Test the packaged `Roundtable.app`. Running the executable in the source tree sk
 - [ ] Check that the engine starts automatically and the app works even when another program occupies port 4317.
 - [ ] Close the window, confirm the app stays in the menu bar and reopen it from the Dock.
 - [ ] Quit the app and confirm that the engine it started exits too. Check that the app asks first when work is in progress.
-- [ ] Check colors in all seven workspaces, popovers and system controls under each of the four styles.
-- [ ] Test the menu bar popover, ⌘K command palette, material drag and drop, full access confirmation and system notifications.
+- [ ] Check colors in the studio, drawer, code plan, archive, settings, popovers and system controls under each of the four styles.
+- [ ] Test the menu bar popover, ⌘K command palette, folder and file drops, full access confirmation and system notifications.
 - [ ] Document signing status, supported processors and macOS versions in the release notes.
 
 ## 4. Windows desktop app
@@ -52,7 +52,7 @@ Test the packaged `Roundtable.app`. Running the executable in the source tree sk
 - [ ] Install `Roundtable_x64-setup.exe` without administrator privileges. Install and uninstall the `.msi` package.
 - [ ] Upgrade over the previous version and verify that existing data survives.
 - [ ] Close the window and check that the app stays in the tray, the tray menu shows accurate status and Quit ends the process.
-- [ ] Inspect all seven pages in all four styles.
+- [ ] Inspect the studio, code plan, archive and settings in all four styles.
 - [ ] Connect an external client using `roundtable-desktop mcp`.
 
 ## 5. MCP and permissions

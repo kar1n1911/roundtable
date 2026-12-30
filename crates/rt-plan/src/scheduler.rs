@@ -1,6 +1,6 @@
 use rt_infra::{Context, Result};
 use rt_protocol::*;
-use rt_providers::{company, profile};
+use rt_providers::{config::{company, Configs}, profile};
 use std::collections::BTreeMap;
 pub const RESERVE: f64 = 25.;
 pub const FLOOR: f64 = 10.;
@@ -25,6 +25,16 @@ pub fn assign<'a>(
     author: Option<&MemberRecord>,
     started: bool,
 ) -> Option<&'a MemberRecord> {
+    assign_with_config(members, quotas, kind, author, started, &Configs::new())
+}
+pub fn assign_with_config<'a>(
+    members: &'a [MemberRecord],
+    quotas: &Quotas,
+    kind: TaskKind,
+    author: Option<&MemberRecord>,
+    started: bool,
+    configs: &Configs,
+) -> Option<&'a MemberRecord> {
     members
         .iter()
         .filter(|member| {
@@ -46,7 +56,8 @@ pub fn assign<'a>(
         })
         .max_by_key(|member| {
             let distinct = author.is_some_and(|owner| {
-                company(&owner.runtime, &owner.model) != company(&member.runtime, &member.model)
+                company(configs, &owner.runtime, &owner.model)
+                    != company(configs, &member.runtime, &member.model)
             });
             (profile(&member.runtime).skill[&kind] * 100.) as i32 + 30 * i32::from(distinct)
         })
@@ -69,6 +80,14 @@ pub struct Forecast {
     pub cost: BTreeMap<String, f64>,
 }
 pub fn forecast(graph: &PlanGraphSpec, members: &[MemberRecord], quotas: &Quotas) -> Result<Forecast> {
+    forecast_with_config(graph, members, quotas, &Configs::new())
+}
+pub fn forecast_with_config(
+    graph: &PlanGraphSpec,
+    members: &[MemberRecord],
+    quotas: &Quotas,
+    configs: &Configs,
+) -> Result<Forecast> {
     let mut finishes = BTreeMap::new();
     let mut available = BTreeMap::new();
     let mut result = Forecast::default();
@@ -77,7 +96,8 @@ pub fn forecast(graph: &PlanGraphSpec, members: &[MemberRecord], quotas: &Quotas
         let work = kind(task);
         let worker = worker_for(members, quotas, task, false).context("没有可用执行者")?;
         let reviewer =
-            assign(members, quotas, TaskKind::Review, Some(worker), false).context("没有可用复核者")?;
+            assign_with_config(members, quotas, TaskKind::Review, Some(worker), false, configs)
+                .context("没有可用复核者")?;
         let mut time = task.deps.iter().map(|id| finishes[id]).fold(0., f64::max);
         for (member, kind) in [(worker, work), (reviewer, TaskKind::Review)] {
             let base = profile(&member.runtime);

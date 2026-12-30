@@ -1,11 +1,11 @@
 /** Keyboard shortcuts of the whole window. */
 import { useEffect, useRef } from 'react'
-import { TAB_ORDER } from '../features/labels'
+import { orderedRooms } from '../features/rooms/room-order'
 import { useStudio } from './studio'
 
-/** Cmd/Ctrl + K for the palette, + comma for the settings, + 1 to 7 for the pages. */
+/** Cmd/Ctrl + K for the palette, + comma for the settings, + 1 to 9 for the projects. */
 export function useShortcuts(togglePalette: () => void): void {
-  const { bridge, navigate, openSettings, store } = useStudio()
+  const { bridge, openRoom, openSettings, run, store } = useStudio()
   const toggle = useRef(togglePalette)
   toggle.current = togglePalette
 
@@ -14,8 +14,9 @@ export function useShortcuts(togglePalette: () => void): void {
       if (key === 'k') return () => toggle.current()
       if (key === ',') return () => openSettings(store.state.settingsTab ?? 'providers')
       // Browsers and Orca keep the digits for their own tabs.
-      const tab = bridge.capabilities.inDesktopWindow && /^[1-9]$/.test(key) && TAB_ORDER[Number(key) - 1]
-      return tab ? () => navigate(tab) : null
+      if (!bridge.capabilities.inDesktopWindow || !/^[1-9]$/.test(key)) return null
+      const entry = orderedRooms(store.state)[Number(key) - 1]
+      return entry ? () => void run(() => openRoom(entry.room)) : null
     }
     const handleKey = (event: KeyboardEvent) => {
       const isShortcut = (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey
@@ -26,5 +27,5 @@ export function useShortcuts(togglePalette: () => void): void {
     }
     window.addEventListener('keydown', handleKey)
     return () => window.removeEventListener('keydown', handleKey)
-  }, [bridge, navigate, openSettings, store])
+  }, [bridge, openRoom, openSettings, run, store])
 }

@@ -44,15 +44,6 @@ enum Labels {
         ]
     }
 
-    private static var events: [String: String] {
-        [
-            "task": tr("新任务", "New task"), "question": tr("研究题目", "Research question"), "claim": tr("领取", "Claim"),
-            "release": tr("退回", "Release"), "submit": tr("提交", "Submit"),
-            "approve": tr("通过", "Approve"), "reject": tr("需修改", "Changes requested"), "reclaim": tr("收回", "Reclaim"),
-            "close": tr("关闭", "Close"),
-        ]
-    }
-
     static func phase(_ id: String) -> String { phases[id] ?? id }
     static func role(_ id: String) -> String { roles.first { $0.key == id }?.value ?? id }
     static func planState(_ id: String) -> String { planStates[id] ?? id }
@@ -69,13 +60,6 @@ enum Labels {
         "\(source.kind.label) · \(shortRound(source.round)) / \(phase(source.phase))"
     }
 
-    /// Label of a timeline entry, or nil for an ordinary message.
-    static func event(_ event: BoardEvent) -> String? {
-        guard event.op != "say" else { return nil }
-        let label = events[event.op] ?? phases[event.op] ?? event.op
-        return event.task.map { "\(label) #\($0)" } ?? label
-    }
-
     static func company(of member: MemberRecord, providers: [ProviderInfo]) -> String {
         // The model decides when one provider offers several companies' models.
         if member.model.hasPrefix("claude-") { return "Anthropic" }
@@ -87,23 +71,6 @@ enum Labels {
         let seconds = max(0, Int(totalSeconds))
         return String(format: "%02d:%02d", seconds / 60, seconds % 60)
     }
-
-    /// Board timestamps are UTC without a zone. Entries of today show only the time.
-    static func eventTime(_ timestamp: String, now: Date = .now, calendar: Calendar = .current) -> String {
-        let normalized = timestamp.replacing(" ", with: "T")
-        let hasZone = normalized.hasSuffix("Z") || normalized.contains(/[+-]\d{2}:?\d{2}$/)
-        guard let date = try? Date(hasZone ? normalized : normalized + "Z", strategy: .iso8601) else {
-            return timestamp
-        }
-        let parts = calendar.dateComponents([.month, .day, .hour, .minute], from: date)
-        let time = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
-        if calendar.isDate(date, inSameDayAs: now) { return time }
-        return tr("\(parts.month ?? 0)月\(parts.day ?? 0)日 \(time)", "\(parts.month ?? 0)/\(parts.day ?? 0) \(time)")
-    }
-}
-
-extension RoomListEntry {
-    var title: String { project?.name ?? (room == "main" ? tr("无项目讨论", "No Project") : room) }
 }
 
 extension ContinuationKind {
@@ -155,6 +122,12 @@ extension MemberRecord {
 
 extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// The engine counts Unicode scalars.
+    func limited(to count: Int, note: String = "") -> String {
+        guard unicodeScalars.count > count else { return self }
+        return String(String.UnicodeScalarView(unicodeScalars.prefix(count - note.unicodeScalars.count))) + note
+    }
 
     /// Collapses whitespace and cuts long text for one-line summaries.
     func shortened(to length: Int = 90) -> String {

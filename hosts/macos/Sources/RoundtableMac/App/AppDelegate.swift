@@ -15,7 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApplication.shared.setActivationPolicy(.regular)
         // Before the window exists, so that its controls start in the right appearance.
         let stored = UserDefaults.standard.string(forKey: VisualStyle.storageKey)
-        stored.flatMap(VisualStyle.init)?.applyAppearance()
+        (stored.flatMap(VisualStyle.init) ?? .paper).applyAppearance()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

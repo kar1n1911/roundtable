@@ -9,7 +9,7 @@ impl AppService {
     pub async fn rpc(&self, method: &str, params: Value) -> Result<Value> {
         let room = params["room"].as_str().unwrap_or("main");
         match method {
-            "control.runs" | "control.snapshot" | "control.start" | "control.cancel" => {
+            method if method.starts_with("control.") => {
                 self.control_rpc(room, method, &params).await
             }
             "studio.command" => Ok(json!(self.command(serde_json::from_value(params)?).await?)),
@@ -32,6 +32,11 @@ impl AppService {
                 let cfg = rt_providers::config::configure(&self.data_dir, id, &params)?;
                 let status = rt_providers::diagnostics::status(&self.data_dir, id, cfg).await?;
                 Ok(json!({"provider":status}))
+            }
+            "providers.remove" => {
+                rt_providers::config::remove(&self.data_dir,field(&params,"id")?)?;
+                let providers=rt_providers::diagnostics::statuses(&self.data_dir).await?;
+                Ok(json!({"ok":true,"providers":providers}))
             }
             "providers.test" => {
                 let id = field(&params, "id")?;

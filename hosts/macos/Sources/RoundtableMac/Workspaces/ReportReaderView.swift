@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Published stages of one round and the actions that build on them. Used by 想法 and 历史.
+/// Published stages of one round and the actions that build on them. Used by the archive.
 struct ReportReaderView: View {
     enum Mode: String, CaseIterable {
         case arena = "并排盲审竞技场"
@@ -56,19 +56,8 @@ struct ReportReaderView: View {
                     documents: documents, isArena: mode == .arena && documents.count > 1,
                     showsAuthors: showsAuthors || documents.count == 1)
             }
-            if !store.isRoomLocked { continuation(from: phase) }
-        }
-    }
-
-    private func continuation(from phase: String) -> some View {
-        FlowLayout(spacing: 8) {
-            ForEach(ContinuationKind.allCases, id: \.self) { kind in
-                ActionButton(kind.label) { store.continueStudy(round: item.round, phase: phase, kind: kind) }
-            }
-            if store.project != nil {
-                ActionButton(tr("据此生成计划", "Draft Plan from Report"), symbol: "arrow.right", kind: .primary) {
-                    try await store.planFromReport(item)
-                }
+            ActionButton(tr("带入工作台继续", "Continue in Studio"), symbol: "arrow.right", kind: .primary) {
+                try await store.continueFromReport(item)
             }
         }
     }

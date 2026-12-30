@@ -1,7 +1,35 @@
 import SwiftUI
 
-/// 「研究历史」: published rounds on the left, the chosen one's reports on the right.
-struct HistoryWorkspaceView: View {
+/// 「过往记录」: research reports of 1.x. They are read here, new goals start in the studio.
+struct ArchiveSheet: View {
+    @Environment(StudioStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        @Bindable var store = store
+        VStack(spacing: 0) {
+            HStack {
+                Heading(tr("过往记录", "Archive"))
+                Spacer()
+                Button(tr("关闭", "Close")) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .rtButton()
+            }
+            .padding(14)
+            // A study started elsewhere locks the project, so it can be stopped from here.
+            if let study = store.study, study.isActive { StudyProgressCard(study: study).padding([.horizontal, .bottom], 14) }
+            Divider()
+            HistoryWorkspaceView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(width: 980, height: 680)
+        .background { CanvasBackground() }
+        .overlay(alignment: .top) { ToastView() }
+        .confirmation($store.confirmation, in: .archive)
+    }
+}
+
+/// Published rounds on the left, the chosen one's reports on the right.
+private struct HistoryWorkspaceView: View {
     @Environment(StudioStore.self) private var store
     @Environment(\.rtTheme) private var theme
 

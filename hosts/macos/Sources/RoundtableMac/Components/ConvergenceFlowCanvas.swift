@@ -24,7 +24,10 @@ enum ControlGraph {
 struct ConvergenceFlowCanvas: View {
     @Environment(\.rtTheme) private var theme
     let run: RunSnapshot
-    @Binding var selection: Evidence
+    var selection: Evidence?
+    /// With these sizes a run of six steps fits into the default window.
+    private static let gap: CGFloat = 34
+    var onSelect: (Evidence) -> Void
 
     private struct Node: Identifiable {
         let id: Evidence
@@ -75,13 +78,13 @@ struct ConvergenceFlowCanvas: View {
 
     var body: some View {
         let groups = columns
-        let width: CGFloat = 174 + theme.scaleDelta * 6
+        let width: CGFloat = 162 + theme.scaleDelta * 6
         let height: CGFloat = 90 + theme.scaleDelta * 4
         let rows = groups.map(\.count).max() ?? 1
         let positions = groups.enumerated().flatMap { column, nodes in
             nodes.enumerated().map { row, node in
                 let y = (CGFloat(row) + CGFloat(rows - nodes.count + 1) / 2) * (height + 12)
-                return (node.id, CGPoint(x: 8 + width / 2 + CGFloat(column) * (width + 44), y: y))
+                return (node.id, CGPoint(x: 8 + width / 2 + CGFloat(column) * (width + Self.gap), y: y))
             }
         }
         let centers = Dictionary(positions, uniquingKeysWith: { first, _ in first })
@@ -100,8 +103,8 @@ struct ConvergenceFlowCanvas: View {
                                     let b = CGPoint(x: end.x - width / 2, y: end.y + lift / 2)
                                     var path = Path()
                                     path.move(to: a)
-                                    path.addCurve(to: b, control1: CGPoint(x: a.x + 26, y: a.y + lift),
-                                                  control2: CGPoint(x: b.x - 26, y: b.y + lift))
+                                    path.addCurve(to: b, control1: CGPoint(x: a.x + 20, y: a.y + lift),
+                                                  control2: CGPoint(x: b.x - 20, y: b.y + lift))
                                     context.stroke(path, with: .color(dashed ? theme.accent : theme.muted.opacity(0.65)),
                                                    style: StrokeStyle(lineWidth: 1.6, dash: dashed ? [4, 3] : []))
                                 }
@@ -109,7 +112,7 @@ struct ConvergenceFlowCanvas: View {
                         }
                     }
                     ForEach(nodes) { node in
-                        Button { selection = node.id } label: {
+                        Button { onSelect(node.id) } label: {
                             VStack(alignment: .leading, spacing: 5) {
                                 HStack(spacing: 5) {
                                     Circle().fill(node.color).frame(width: 8, height: 8)
@@ -127,13 +130,25 @@ struct ConvergenceFlowCanvas: View {
                         .buttonStyle(.plain)
                         .frame(width: width, height: height)
                         .help(node.title + " · " + node.detail)
-                        .position(centers[node.id] ?? .zero)
+                        .accessibilityAddTraits(selection == node.id ? .isSelected : [])
+                        // Before the position, which makes a view as large as the whole canvas.
                         .id(node.id)
+                        .position(centers[node.id] ?? .zero)
                     }
                 }
-                .frame(width: CGFloat(groups.count) * (width + 44) - 28, height: CGFloat(rows) * (height + 12))
+                .frame(width: CGFloat(groups.count) * (width + Self.gap) - Self.gap + 16, height: CGFloat(rows) * (height + 12))
             }
-            .onChange(of: selection) { _, value in reader.scrollTo(value, anchor: .center) }
+            .task(id: selection) {
+                guard let selection else { return }
+                // Again once the stage has opened beside the flow and made it narrower.
+                for delay in [0, 350] {
+                    try? await Task.sleep(for: .milliseconds(delay))
+                    if Task.isCancelled { return }
+                    withAnimation { reader.scrollTo(selection, anchor: .center) }
+                }
+            }
+            // A finished run is looked at from its start.
+            .onChange(of: run.running) { if !run.running { reader.scrollTo(Evidence.charter, anchor: .leading) } }
         }
     }
 }

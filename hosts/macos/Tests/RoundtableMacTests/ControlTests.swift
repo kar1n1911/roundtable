@@ -4,7 +4,7 @@ import Testing
 
 @testable import RoundtableMac
 
-private let fixture = #"""
+let runFixture = #"""
 {
  "runId":"sample","running":false,
  "charter":{"meta":{"kind":"Charter","name":"goal","generation":1,"resourceVersion":5},
@@ -44,10 +44,15 @@ private let fixture = #"""
 }
 """#
 
+let briefFixture = #"""
+{"room":"a","projectState":"untouched_project","hasProject":true,"projectName":"app","projectPath":"/w/app",
+ "gitBranch":"main","fileCount":3,"manifests":["package.json"],"topEntries":["src"],"readmeSummary":null,"runCount":0}
+"""#
+
 @MainActor
 @Suite struct ControlTests {
     @Test func snapshotAndLayers() throws {
-        let run = try JSONDecoder().decode(RunSnapshot.self, from: Data(fixture.utf8))
+        let run = try JSONDecoder().decode(RunSnapshot.self, from: Data(runFixture.utf8))
         #expect(run.proposals.first?.status.proposedTasks == ["Sample"])
         #expect(run.rfc.status.disputesResolved.first?.resolution == "Use p95")
         #expect(run.rfc.status.critiques.first?.verdict == "DISPUTE")
@@ -58,11 +63,10 @@ private let fixture = #"""
         #expect(run.delivery.status.lineage.first?.verifiedBy == ["claude"])
     }
 
-    @Test func shortcuts() {
-        #expect(Workspace.allCases.first == .convergence)
-        #expect(Workspace.allCases.map { $0.shortcut.character } == Array("1234567"))
-        #expect(L10n.$override.withValue(.zh) { Workspace.convergence.title } == "收敛 · 统一")
-        #expect(L10n.$override.withValue(.en) { Workspace.convergence.title } == "Convergence")
+    @Test func views() {
+        #expect(Workspace.allCases == [.convergence, .plan])
+        #expect(L10n.$override.withValue(.zh) { Workspace.convergence.title } == "工作台")
+        #expect(L10n.$override.withValue(.en) { Workspace.convergence.title } == "Studio")
     }
 
     @Test func methods() async throws {
@@ -79,7 +83,7 @@ private let fixture = #"""
             case "control.cancel": break
             default: Issue.record("Unexpected method: \(method)")
             }
-            return #"{"ok":true,"result":\#(fixture)}"#
+            return #"{"ok":true,"result":\#(runFixture)}"#
         })
         #expect(try await client.controlRuns(room: "test").first?.runId == "sample")
         _ = try await client.controlSnapshot(room: "test", runId: "sample")
@@ -91,9 +95,10 @@ private let fixture = #"""
             if method == "control.runs" {
                 return #"{"ok":true,"result":{"runs":[{"runId":"sample","phase":"Completed","title":"Cache","startedAt":"today"}]}}"#
             }
-            let current = fixture.replacingOccurrences(of: #""running":false"#, with: #""running":true"#)
+            if method == "control.project_brief" { return #"{"ok":true,"result":\#(briefFixture)}"# }
+            let current = runFixture.replacingOccurrences(of: #""running":false"#, with: #""running":true"#)
                 .replacingOccurrences(of: "sample", with: "current")
-            let data = params["runId"]?.text == "sample" ? fixture : current
+            let data = params["runId"]?.text == "sample" ? runFixture : current
             return #"{"ok":true,"result":\#(data)}"#
         }
         let store = StudioStore(supervisor: DaemonSupervisor(port: 1, binary: nil), transport: transport)
@@ -103,6 +108,7 @@ private let fixture = #"""
         try await store.selectControl("sample")
         #expect(store.controlSnapshot?.runId == "sample")
         #expect(store.controlRunning)
+        #expect(store.projectBrief?.projectState == "untouched_project")
         store.enter("b")
         #expect(store.controlSnapshot == nil)
         #expect(store.selectedControlRunId == nil)

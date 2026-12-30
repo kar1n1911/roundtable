@@ -1,26 +1,27 @@
-/** Opens a project folder, a named room or the lounge without a project. */
+/** Opens a project that exists, creates an empty one, or enters a room by name. */
 import { useState } from 'react'
 import { useStudio } from '../../app/studio'
 import { TextField } from '../../components/fields'
-import { Icon } from '../../components/icons'
-import { Button, Hint } from '../../components/ui'
+import { Icon, type IconName } from '../../components/icons'
+import { Button, Disclosure, Hint } from '../../components/ui'
 import type { DirectoryOpenMode } from '../../protocol/types'
 import { t } from '../../i18n'
 
-const LOUNGE_ROOM = 'main'
 /** The engine accepts the same names. */
 const ROOM_NAME = /^[\p{L}\p{N}_-]{1,48}$/u
 
+type PanelMode = 'open' | 'create'
+
 export function OpenRoomPanel({ onNavigate }: { onNavigate(): void }) {
   const { controller } = useStudio()
-  const [open, setOpen] = useState(false)
+  const [mode, setMode] = useState<PanelMode | null>(null)
   const [path, setPath] = useState('')
   const [roomName, setRoomName] = useState('')
 
   function finish(): void {
     setPath('')
     setRoomName('')
-    setOpen(false)
+    setMode(null)
     onNavigate()
   }
 
@@ -37,19 +38,26 @@ export function OpenRoomPanel({ onNavigate }: { onNavigate(): void }) {
     finish()
   }
 
+  const toggles: { value: PanelMode; id: string; icon: IconName; label: string }[] = [
+    { value: 'open', id: 'open-project', icon: 'folder', label: t('打开已有项目') },
+    { value: 'create', id: 'create-project', icon: 'folderPlus', label: t('新建空项目') },
+  ]
   return (
     <>
-      <button
-        type="button"
-        id="open-project"
-        className="nav-row"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <Icon name="plus" />
-        {t('打开项目或房间')}
-      </button>
-      {open && (
+      {toggles.map(({ value, id, icon, label }) => (
+        <button
+          key={value}
+          type="button"
+          id={id}
+          className="nav-row"
+          aria-expanded={mode === value}
+          onClick={() => setMode(mode === value ? null : value)}
+        >
+          <Icon name={icon} />
+          {label}
+        </button>
+      ))}
+      {mode && (
         <div className="flex flex-col gap-2 rounded-card border border-line bg-surface p-2.5">
           <TextField
             id="project-path"
@@ -58,29 +66,35 @@ export function OpenRoomPanel({ onNavigate }: { onNavigate(): void }) {
             placeholder={t('绝对路径')}
             onChange={setPath}
           />
-          <Button icon="folder" variant="primary" onPress={() => openDirectory('existing')}>
-            {t('打开现有目录')}
-          </Button>
-          <Button icon="folderPlus" onPress={() => openDirectory('create_empty_folder')}>
-            {t('新建空目录')}
-          </Button>
-          <Button icon="branch" onPress={() => openDirectory('init_git_repo')}>
-            {t('新建 Git 项目')}
-          </Button>
+          {mode === 'open' ? (
+            <Button icon="folder" variant="primary" onPress={() => openDirectory('existing')}>
+              {t('打开现有目录')}
+            </Button>
+          ) : (
+            <>
+              <Button icon="branch" variant="primary" onPress={() => openDirectory('init_git_repo')}>
+                {t('新建 Git 项目')}
+              </Button>
+              <Button icon="folderPlus" onPress={() => openDirectory('create_empty_folder')}>
+                {t('新建空目录')}
+              </Button>
+            </>
+          )}
           <Hint>{t('命令行成员会加载项目配置，只打开可信目录。')}</Hint>
-          <TextField
-            id="room-name"
-            label={t('按名称进入房间')}
-            value={roomName}
-            maxLength={48}
-            onChange={setRoomName}
-          />
-          <Button icon="enter" onPress={() => enterRoom(roomName.trim())}>
-            {t('进入房间')}
-          </Button>
-          <Button icon="lounge" onPress={() => enterRoom(LOUNGE_ROOM)}>
-            {t('无项目讨论')}
-          </Button>
+          {mode === 'open' && (
+            <Disclosure summary={t('按名称进入房间')}>
+              <TextField
+                id="room-name"
+                label={t('房间名')}
+                value={roomName}
+                maxLength={48}
+                onChange={setRoomName}
+              />
+              <Button icon="enter" onPress={() => enterRoom(roomName.trim())}>
+                {t('进入房间')}
+              </Button>
+            </Disclosure>
+          )}
         </div>
       )}
     </>

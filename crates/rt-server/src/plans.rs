@@ -127,7 +127,8 @@ impl AppService {
         let mut spec = propose(self, &members, path, &goal, revision).await?;
         schema::validate(path, &mut spec, true)?;
         let spec_hash = schema::spec_hash(&spec, &base, &runner)?;
-        let forecast = scheduler::forecast(&spec, &members, &self.quota.read())
+        let configs = rt_providers::config::load(&self.data_dir)?;
+        let forecast = scheduler::forecast_with_config(&spec, &members, &self.quota.read(), &configs)
             .map(|cost| format!("预计 {} 分钟", cost.minutes))
             .unwrap_or_else(|error| error.to_string());
         Ok(Plan {

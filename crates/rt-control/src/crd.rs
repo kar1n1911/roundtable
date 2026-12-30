@@ -4,6 +4,8 @@ pub type Charter = ApiResource<CharterSpec, CharterStatus>;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct CharterSpec {
+    #[serde(default = "default_charter_kind")]
+    pub kind: String,
     pub title: String,
     pub goal: String,
     pub cwd: String,
@@ -181,6 +183,12 @@ pub struct RunSummary {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct RunSnapshot {
+    #[serde(default)]
+    pub explanations: Vec<StageExplanation>,
+    #[serde(default)]
+    pub parent_run_id: Option<String>,
+    #[serde(default)]
+    pub revised_target: Option<String>,
     pub run_id: String,
     pub running: bool,
     pub charter: Charter,
@@ -190,4 +198,22 @@ pub struct RunSnapshot {
     pub work_items: Vec<WorkItem>,
     pub delivery: Delivery,
     pub events: Vec<ControlEvent>,
+}
+
+fn default_charter_kind() -> String {
+    "goal".into()
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct StageExplanation {
+    pub id: String,
+    pub target_kind: String,
+    pub target_id: String,
+    pub question: String,
+    pub answer_markdown: String,
+    pub answered_by: String,
+    pub company: String,
+    pub duration_ms: u64,
+    pub at: String,
 }

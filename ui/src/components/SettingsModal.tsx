@@ -1,6 +1,7 @@
-/** Cmd/Ctrl + comma: models and CLIs, appearance, and external tools. */
+/** Cmd/Ctrl + comma: models and CLIs, appearance, seats of the project, and external tools. */
 import { type ReactNode, useEffect } from 'react'
 import { useStudio, useStudioState } from '../app/studio'
+import { SeatsSettings } from '../features/members/SeatsSettings'
 import { McpSettings } from '../features/settings/McpSettings'
 import { ProvidersSettings } from '../features/settings/ProvidersSettings'
 import { type Message, t } from '../i18n'
@@ -9,20 +10,24 @@ import { AppearanceSettings } from './AppearanceSettings'
 import { Icon, type IconName } from './icons'
 import { Modal } from './Modal'
 import { NoticeBar } from './NoticeBar'
-import { IconButton } from './ui'
+import { Hint, IconButton } from './ui'
 
 const PAGES: { id: SettingsTab; label: Message; icon: IconName; Page: () => ReactNode }[] = [
   { id: 'providers', label: '模型与 CLI', icon: 'terminal', Page: ProvidersSettings },
   { id: 'appearance', label: '外观与语言', icon: 'palette', Page: AppearanceSettings },
+  { id: 'seats', label: '高级席位', icon: 'members', Page: SeatsSettings },
   { id: 'mcp', label: '外部 MCP', icon: 'link', Page: McpSettings },
 ]
 
 function SettingsDialog({ tab }: { tab: SettingsTab }) {
   const { openSettings, providers, store } = useStudio()
   const { label, Page } = PAGES.find(({ id }) => id === tab) ?? PAGES[0]
+  const hasRoom = useStudioState((state) => state.snapshot !== null)
   const close = () => store.update({ settingsTab: null })
   useEffect(() => {
     void providers.refresh()
+    // The user may have logged in to a CLI while the dialog was open.
+    return () => void providers.refresh()
   }, [providers])
   return (
     <Modal label={t('设置')} onClose={close} className="mt-[7vh] w-[min(768px,94vw)] max-w-none">
@@ -55,7 +60,7 @@ function SettingsDialog({ tab }: { tab: SettingsTab }) {
           </header>
           <NoticeBar />
           <div key={tab} className="min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-5">
-            <Page />
+            {tab === 'seats' && !hasRoom ? <Hint>{t('正在读取圆桌…')}</Hint> : <Page />}
           </div>
         </div>
       </div>

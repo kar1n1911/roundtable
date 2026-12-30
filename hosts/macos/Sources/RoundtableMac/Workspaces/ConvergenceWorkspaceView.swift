@@ -1,99 +1,117 @@
 import SwiftUI
 
+/// 「工作台」: the result to read, the way it came about, and one input for everything.
 struct ConvergenceWorkspaceView: View {
+    /// Below this width the stage covers the result instead of standing beside it.
+    private static let splitWidth: CGFloat = 780
+
     @Environment(StudioStore.self) private var store
     @Environment(\.rtTheme) private var theme
-    @State private var selected = Evidence.charter
-    @State private var showFlow = true
+    @State private var selection = StageSelection()
 
     var body: some View {
+        let run = store.controlSnapshot.flatMap { $0.runId.isEmpty ? nil : $0 }
+        let drawer = run.flatMap(selection.drawer)
         GeometryReader { bounds in
-            ScrollViewReader { reader in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: theme.spacing) {
-                        controls
-                        if let run = store.controlSnapshot, !run.runId.isEmpty {
-                            let pick = Binding(get: { selected }, set: { value in
-                                selected = value
-                                reader.scrollTo(value == .result ? "result" : "evidence", anchor: .top)
-                            })
-                            if run.charter.status.phase == "Failed", let last = run.events.last {
-                                Text(last.message).foregroundStyle(theme.danger.ink).textSelection(.enabled)
-                            }
-                            DisclosureGroup(isExpanded: $showFlow) {
-                                ConvergenceFlowCanvas(run: run, selection: pick)
-                            } label: {
-                                Heading(tr("收敛路径", "Convergence flow"))
-                            }
-                            let wide = bounds.size.width >= 700
-                            let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 14))
-                                : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
-                            layout {
-                                ConvergenceResult(run: run, selection: pick).id("result")
-                                ConvergenceEvidence(run: run, selection: pick)
-                                    .frame(width: wide ? bounds.size.width * 0.39 : nil)
-                                    .id("evidence")
-                            }
-                        } else {
-                            ContentUnavailableView(
-                                tr("收敛 · 统一", "Convergence"), systemImage: Workspace.convergence.symbol,
-                                description: Text(tr("输入目标，查看独立提案、分歧裁决和统一成果。",
-                                                     "Enter a goal to compare proposals, trace decisions and read the unified result.")))
-                        }
-                    }
-                    .padding(theme.spacing)
+            let isSplit = bounds.size.width >= Self.splitWidth
+            HStack(spacing: 0) {
+                main(run)
+                if isSplit, let run, let drawer {
+                    Divider()
+                    stage(drawer, in: run).frame(width: min(560, bounds.size.width * 0.42))
                 }
-                .onChange(of: store.controlSnapshot?.runId) { _, _ in selected = .charter }
+            }
+            .overlay(alignment: .trailing) {
+                if !isSplit, let run, let drawer {
+                    stage(drawer, in: run)
+                        .frame(width: min(520, bounds.size.width * 0.86))
+                        .compositingGroup()
+                        .shadow(color: .black.opacity(0.18), radius: 14)
+                }
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            OmniComposerView(run: run, target: run.flatMap(selection.target)) { if let run { selection.close(in: run) } }
+                .frame(maxWidth: 900)
+                .padding([.horizontal, .bottom], theme.spacing)
+        }
+        .onExitCommand { if let run, drawer != nil { selection.close(in: run) } }
+        .animation(.spring(duration: 0.28), value: drawer == nil)
         .task { do { try await store.refreshControl(store.room) } catch { store.report(error) } }
     }
 
-    private var controls: some View {
-        @Bindable var store = store
-        let live = store.controlRunning
-        let run = store.controlSnapshot
+    private func main(_ run: RunSnapshot?) -> some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                VStack(alignment: .leading, spacing: theme.spacing) {
+                    PlanBanner().id("top")
+                    if let run {
+                        RunHeader(run: run)
+                        ConvergenceFlowCanvas(run: run, selection: selection.shown(in: run)) { stage in
+                            selection.toggle(stage, in: run)
+                            if stage == .result { withAnimation { reader.scrollTo("result", anchor: .top) } }
+                        }
+                        ConvergenceResult(run: run) { selection.toggle($0, in: run) }
+                            .frame(maxWidth: 860)
+                            .frame(maxWidth: .infinity)
+                            .id("result")
+                    } else if let brief = store.projectBrief {
+                        ProjectBriefView(brief: brief).frame(maxWidth: 860).frame(maxWidth: .infinity)
+                    } else {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+                .padding(theme.spacing)
+            }
+            .softScrollEdge(.bottom)
+            .onChange(of: run?.runId) { reader.scrollTo("top", anchor: .top) }
+        }
+    }
+
+    private func stage(_ evidence: Evidence, in run: RunSnapshot) -> some View {
+        ConvergenceEvidence(run: run, evidence: evidence) {
+            selection.toggle($0, in: run)
+        } onClose: {
+            selection.close(in: run)
+        }
+    }
+}
+
+/// The state of the run, and other versions when there are any.
+private struct RunHeader: View {
+    @Environment(StudioStore.self) private var store
+    var run: RunSnapshot
+
+    var body: some View {
+        let phase = run.charter.status.phase
+        FlowLayout(spacing: 6) {
+            Badge(controlLabel(phase), run.running ? \.info : phase == "Failed" ? \.danger : \.good)
+            if let revised = run.revisedTarget {
+                Badge(tr("增量修订 · ", "Revised · ") + revised, \.info).help(run.parentRunId ?? "")
+            }
+            ForEach(run.nodes) { node in
+                let state = node.status.state
+                let detail = [node.id, state == "Ready" ? nil : controlLabel(state)].compactMap { $0 }
+                Badge(detail.joined(separator: " · "), state == "Degraded" ? \.danger : state == "Busy" ? \.info : \.neutral)
+                    .help([node.spec.model, node.status.lastError].compactMap { $0 }.joined(separator: "\n"))
+            }
+            if store.controlRuns.count > 1 { versions }
+            if phase == "Completed", store.projectBrief?.hasProject == false { BlueprintButton(run: run) }
+        }
+    }
+
+    private var versions: some View {
         let selection = Binding(get: { store.selectedControlRunId ?? "" }, set: { id in
             store.perform { try await store.selectControl(id.isEmpty ? nil : id) }
         })
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Picker(tr("运行记录", "Saved runs"), selection: selection) {
-                    Text(tr("当前 · 最新", "Current / latest")).tag("")
-                    ForEach(store.controlRuns, id: \.runId) { item in
-                        Text("\(item.title) · \(item.startedAt.prefix(16))").tag(item.runId)
-                    }
-                }
-                .labelsHidden().frame(maxWidth: 270)
-                Spacer()
-                ProviderLink()
-                if let run { Badge(controlLabel(run.charter.status.phase), run.running ? \.info : \.neutral) }
-            }
-            FlowLayout(spacing: 6) {
-                ForEach(run?.nodes ?? []) { node in
-                    let state = node.status.state
-                    let detail = [node.id, controlLabel(state), node.status.activeLease].compactMap { $0 }
-                    Badge(detail.joined(separator: " · "), state == "Degraded" ? \.danger : state == "Busy" ? \.info : \.good)
-                        .help(node.status.lastError ?? node.spec.model)
-                }
-            }
-            HStack {
-                if live {
-                    Text(store.liveControls[store.room] ?? run?.charter.spec.title ?? "").lineLimit(2)
-                    Spacer()
-                } else {
-                    TextField(tr("想解决什么问题？", "What do you want to resolve?"),
-                              text: $store.draft.controlGoal, axis: .vertical)
-                        .lineLimit(1...5).textFieldStyle(.plain).font(theme.body)
-                }
-                Button(live ? tr("停止", "Stop") : tr("开始收敛", "Start Convergence")) {
-                    store.perform(store.changeControl)
-                }
-                .rtButton(live ? .danger : .primary)
-                .disabled(store.controlPending.contains(store.room) || (!live && store.draft.controlGoal.trimmed.isEmpty))
+        return Picker(tr("运行记录", "Saved runs"), selection: selection) {
+            Text(tr("当前 · 最新", "Current / latest")).tag("")
+            ForEach(store.controlRuns, id: \.runId) { item in
+                Text("\(item.title) · \(item.startedAt.prefix(16))").tag(item.runId)
             }
         }
-        .card()
+        .labelsHidden()
+        .frame(maxWidth: 250)
     }
 }
 

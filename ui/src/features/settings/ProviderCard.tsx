@@ -17,8 +17,12 @@ function useProviderTest(provider: ProviderStatus) {
   const [testing, setTesting] = useState(false)
   const [result, setResult] = useState<ProviderTestResult | null>(null)
   const { id, enabled, binaryPath, endpoint, defaultModel, maskedApiKey } = provider
+  const command = JSON.stringify([provider.args, provider.promptMode, provider.apiKeyEnv])
   // A result says nothing about other settings than those it was made with.
-  useEffect(() => setResult(null), [enabled, binaryPath, endpoint, defaultModel, maskedApiKey])
+  useEffect(
+    () => setResult(null),
+    [enabled, binaryPath, endpoint, defaultModel, maskedApiKey, command],
+  )
   const test = async () => {
     if (testing) return
     setTesting(true)
@@ -78,6 +82,7 @@ export function ProviderCard({ provider, expanded, onToggle }: ProviderCardProps
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <strong className="font-medium">{engineText(provider.label)}</strong>
               {company && <Badge>{company}</Badge>}
+              {provider.isCustom && <Badge tone="info">{t('自定义')}</Badge>}
               <Badge tone={tone}>
                 <span className="size-1.5 rounded-full bg-current" />
                 {stateLabel(provider)}

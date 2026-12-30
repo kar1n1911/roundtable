@@ -21,6 +21,7 @@ struct ProviderDetailCard: View {
                             HStack {
                                 Heading(status.label, size: 15)
                                 Badge(status.company)
+                                if status.isCustom { Badge(tr("自定义", "Custom"), \.info) }
                                 if !status.connected { Badge(status.stateLabel, status.enabled ? \.warn : \.neutral) }
                             }
                             if status.connected {

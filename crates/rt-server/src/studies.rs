@@ -36,7 +36,8 @@ impl AppService {
             topic.1 = participants.len();
         }
         let peers = self.enabled_members(room)?;
-        let selection = choose_study_seats(&peers, &self.quota.read(), topic, participants)?;
+        let configs = rt_providers::config::load(&self.data_dir)?;
+        let selection = choose_with_config(&peers, &self.quota.read(), topic, participants, &configs)?;
         ensure!(selection.participants.len() <= 26, "参与者过多");
         Ok(selection)
     }

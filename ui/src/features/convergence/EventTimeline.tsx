@@ -16,7 +16,7 @@ export function EventTimeline() {
   const { events } = useRun().run
   if (!events.length) return null
   return (
-    <Disclosure className="cv-events" summary={t('协调事件 {count} 条', { count: events.length })}>
+    <Disclosure className="cv-fold cv-events" summary={t('协调事件 {count} 条', { count: events.length })}>
       <ol>
         {events.toReversed().map((event) => (
           <li key={event.seq} data-level={event.level}>

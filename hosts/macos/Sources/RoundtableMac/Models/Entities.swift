@@ -2,9 +2,6 @@ import Foundation
 
 /// Wire entities. They mirror `crates/rt-protocol/src/entities.rs`, field for field.
 
-/// Name the engine records for the person at this Mac (`DEFAULT_USER_NAME`).
-let userName = "用户"
-
 enum WorkspacePermission: String, Codable, CaseIterable, Sendable {
     case read, workspace, full
 }

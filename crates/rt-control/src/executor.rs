@@ -6,6 +6,7 @@ use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
+    Explain,
     Proposal,
     Critique,
     Rfc,

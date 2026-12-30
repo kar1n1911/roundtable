@@ -71,6 +71,8 @@ Isolate each blind call (`Request.blind`). Start a fresh session and omit author
 
 The web app, Windows desktop app and Orca plugin share one build of `ui/` using React 19 and Tailwind CSS v4. See [macOS app](#macos-app) for the native client.
 
+Every project opens in one studio with one input. The left rail lists projects only. See [Convergence](docs/frontend-and-hosts.md#convergence) for project states, stage questions and incremental reruns.
+
 ```
 ui/src/
   protocol/     Types matching Rust
@@ -80,9 +82,8 @@ ui/src/
   app/          create-studio.ts assembles services, studio.tsx provides hooks,
                 App.tsx defines the window layout
   components/   Title bar, sidebar, command palette, forms, icons, Markdown and diffs
-  features/     Components grouped by research, plan, tasks, members and rooms
-  pages/        Seven pages, one per file
-  materials/    Browser-side text extraction from attachments
+  features/     Components grouped by convergence, plan, projects, records, settings and more
+  pages/        ConvergencePage is the studio, PlanPage is the code plan
   styles/       themes.css defines variables for four styles.
                 Other files style controls and body text
 ```
@@ -103,7 +104,7 @@ Ordinary commands run serially within each room. Rooms proceed independently. Dr
 
 ### Styles
 
-The web app, Windows desktop app and Orca Studio 2.0 share the top-bar Appearance and language popover and the command palette (`⌘K` or `Ctrl+K`). Both update preferences through `state/theme.ts`. On macOS, use Settings (`⌘,`) → Appearance, the Appearance menu, toolbar or `⌘K` command palette.
+The web app, Windows desktop app and Orca Studio 2.0 share Settings → Appearance and language and the command palette (`⌘K` or `Ctrl+K`). Both update preferences through `state/theme.ts`. On macOS, use Settings (`⌘,`) → Appearance, the Appearance menu, toolbar or `⌘K` command palette.
 
 | Preference | 2.0 choices in default-first order | React `HostStorage` | macOS `UserDefaults` |
 |---|---|---|---|
@@ -115,19 +116,20 @@ React applies the resolved language to `lang` and the typography choices to `dat
 
 The 1.x plugin keeps its own defaults in `src/orca/prefs.ts`. The left rail (`#prefs`) and Members tab share the same controls. The sidebar reads the saved language, 中文 by default or English. Typography applies to the main page, with Modern Sans as the default and no style-based option.
 
-Choose `paper` (default), `minimal`, `obsidian` or `glass` in the title bar or command palette (Cmd/Ctrl + K). `HostBridge.storage` saves the choice under `rt-ui-style`. The root element applies it through `data-style`.
+Choose `paper` (default), `minimal`, `obsidian` or `glass` in those settings or the command palette (Cmd/Ctrl + K). `HostBridge.storage` saves the choice under `rt-ui-style`. The root element applies it through `data-style`.
 
 Use variable-backed classes such as `bg-surface` and `text-muted`. Avoid literal colors in components. To add a style, make two changes.
 
 1. Add a set of `[data-style='name']` variables to `styles/themes.css`.
-2. Register the name and description in `VISUAL_STYLES` in `state/theme.ts`. The title bar and command palette list it automatically.
+2. Register the name and description in `VISUAL_STYLES` in `state/theme.ts`. The settings and command palette list it automatically.
 
 ### Adding a page
 
+Prefer the studio drawer or a settings tab. If a full page is unavoidable, follow these steps.
+
 1. Create `XxxPage.tsx` under `ui/src/pages/` and wrap its contents in `PageFrame`.
-2. Add the ID to `StudioTab` in `state/store.ts`.
-3. Follow type errors to supply the name in `features/labels.ts`, icon in `components/WorkspaceRail.tsx` and page mapping in `app/App.tsx`.
-4. Insert the page into `TAB_ORDER` in `features/labels.ts`. Type checking misses this step.
+2. Add the ID to `StudioView` in `state/store.ts`.
+3. Select the page in `ActivePage` in `app/App.tsx` and open it with `navigate`.
 
 ### Build
 
@@ -177,7 +179,7 @@ The last command also builds the engine and produces `dist/macos/Roundtable.app`
 | `Engine/` | Engine lookup, startup and shutdown, RPC and event streaming |
 | `State/` | One `StudioStore` shared by all views for the current room, drafts, commands and notices |
 | `Theme/`, `Components/` | Four palettes and shared controls, including Markdown, formulas, diffs and dependency graphs |
-| `App/`, `Workspaces/` | Windows, menu bar, settings and seven workspaces |
+| `App/`, `Workspaces/` | Windows, project sidebar, menu bar, settings, the studio, the code plan and the archive |
 
 #### Engine connection
 
@@ -193,10 +195,10 @@ Closing the window leaves the app in the menu bar and work continues. The app as
 
 - Mirror protocol changes in `crates/` to `Models/` and `ui/src/protocol/`.
 - Add styles in `VisualStyle` and `Palettes.swift`. Tests check text contrast.
-- `Theme/LiquidGlass.swift` uses the system `glassEffect` on macOS 26 and later and translucent materials on earlier systems. The `#if compiler(>=6.2)` guard keeps older Xcode versions compatible. Use glass for floating elements such as the input area, pill selectors (`GlassPills`), command palette, popovers and status island (`LiveIsland`). Keep long text, diffs and large groups of cards solid with `.card(isSolid: true)`. The Liquid Glass style also applies glass to other cards and buttons.
+- `Theme/LiquidGlass.swift` uses the system `glassEffect` on macOS 26 and later and translucent materials on earlier systems. The `#if compiler(>=6.2)` guard keeps older Xcode versions compatible. Use glass for floating elements such as the input area, pill selectors (`GlassPills`), command palette and popovers. Keep long text, diffs and large groups of cards solid with `.card(isSolid: true)`. The Liquid Glass style also applies glass to other cards and buttons.
 - Place text inside the glass view. Glass layered behind text can obscure sibling content in the same group.
 - Apply `.themedPopover()` to popovers. Toolbar popovers do not inherit the window theme.
-- Add workspaces to the `Workspace` enum and `MainWindowView`. The enum supplies the sidebar, menus, shortcuts and command palette.
+- Extend the studio instead of adding workspaces. `Workspace` has two cases, `convergence` and `plan`. The sidebar, the Projects menu and `⌘1` to `⌘9` list projects.
 
 ### Windows desktop app
 

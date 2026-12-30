@@ -6,7 +6,6 @@ import type {
   RoomListEntry,
   RoomSnapshot,
   StudioCommand,
-  WorkflowTemplate,
 } from '../protocol/types'
 import { errorMessage } from './errors'
 import { readPlan, roomStatus } from './room-views'
@@ -56,9 +55,8 @@ export class StudioController {
   async refresh(): Promise<void> {
     if (!this.store.state.room) return this.loadInitialRoom()
     this.store.markRoomChanged()
-    await Promise.all([this.loadSnapshot(), this.loadRooms(), this.loadWorkflows()])
+    await Promise.all([this.loadSnapshot(), this.loadRooms()])
     void this.loadRoomStatuses(this.store.state.rooms)
-    if (this.store.state.activeTab === 'history') await this.loadHistory()
   }
 
   async selectRoom(room: string): Promise<void> {
@@ -126,19 +124,6 @@ export class StudioController {
     this.store.update({ providers })
   }
 
-  async saveWorkflow(workflow: WorkflowTemplate): Promise<WorkflowTemplate[]> {
-    const room = this.store.state.room
-    const { items } = await this.bridge.request('workflows.save', { room, workflow })
-    if (room === this.store.state.room) this.store.update({ workflows: items })
-    return items
-  }
-
-  async deleteWorkflow(id: string): Promise<void> {
-    const room = this.store.state.room
-    const { items } = await this.bridge.request('workflows.delete', { room, id })
-    if (room === this.store.state.room) this.store.update({ workflows: items })
-  }
-
   private async loadInitialRoom(): Promise<void> {
     const navigation = ++this.navigationVersion
     const { current, rooms } = await this.bridge.request('studio.rooms', {})
@@ -146,14 +131,13 @@ export class StudioController {
     this.store.update({ rooms })
     this.store.enterRoom(current || rooms[0]?.room || 'main')
     void this.loadRoomStatuses(rooms)
-    await Promise.all([this.loadSnapshot(), this.loadWorkflows()])
+    await this.loadSnapshot()
   }
 
   private async enterRoom(snapshot: RoomSnapshot): Promise<void> {
     this.store.enterRoom(snapshot.room)
     this.acceptSnapshot(snapshot)
-    await Promise.all([this.loadRooms(), this.loadWorkflows()])
-    if (this.store.state.activeTab === 'history') await this.loadHistory()
+    await this.loadRooms()
   }
 
   private async loadRooms(): Promise<void> {
@@ -173,12 +157,6 @@ export class StudioController {
     }
     const others = rooms.filter(({ room }) => room !== this.store.state.room)
     await Promise.allSettled(others.map(readStatus))
-  }
-
-  private async loadWorkflows(): Promise<void> {
-    const room = this.store.state.room
-    const { items } = await this.bridge.request('workflows.list', { room })
-    if (room === this.store.state.room) this.store.update({ workflows: items })
   }
 
   private async loadSnapshot(): Promise<void> {

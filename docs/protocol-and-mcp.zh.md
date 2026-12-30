@@ -17,7 +17,7 @@ English: [protocol-and-mcp.md](protocol-and-mcp.md)
 
 | 请求 | 返回 |
 |---|---|
-| `GET /api/health` | `{"ok":true,"online":true,"version":"2.0.0-alpha.4"}` |
+| `GET /api/health` | `{"ok":true,"online":true,"version":"2.0.0-alpha.5"}` |
 | `POST /api/rpc` | 见 [RPC 方法](#rpc-方法) |
 | `GET /api/events` | SSE 事件流 |
 | `GET /`、`/app.js`、`/app.css`、`/assets/*` | 网页文件，来自 `--ui-dir`，默认为当前目录的 `dist/ui`。文件不存在时返回 404 |
@@ -64,21 +64,27 @@ curl -s http://127.0.0.1:4317/api/rpc \
 {"ok":false,"error":"未知方法 nope"}
 ```
 
-共 21 个方法。省略 `room` 时使用 `main`。
+共 27 个方法。省略 `room` 时使用 `main`。
 
 | 方法 | 参数 | 结果 |
 |---|---|---|
 | `studio.command` | [`StudioCommand`](#studiocommand) | [`RoomSnapshot`](#roomsnapshot) |
 | `control.runs` | 可选 `room` | `{runs: RunSummary[]}`，最新在前 |
 | `control.snapshot` | 可选 `room`、`runId` | 按指定编号、当前运行、最近记录、空闲状态的顺序返回 `RunSnapshot` |
-| `control.start` | `goal`，可选 `room`、`title`、`nodes: string[]` | 初始 `RunSnapshot`，同一房间已有运行时拒绝重复启动 |
+| `control.start` | `goal`，可选 `room`、`title`、`kind`、`nodes: string[]` | 初始 `RunSnapshot`，同一房间已有运行时拒绝重复启动 |
 | `control.cancel` | 可选 `room` | 停止后的 `RunSnapshot`，阶段为 `Failed`，事件注明取消 |
+| `control.project_brief` | 可选 `room` | `ProjectBrief`，只读取本机文件，不调用模型 |
+| `control.analyze_project` | 可选 `room`、`focus`、`nodes: string[]` | 只读项目分析的初始 `RunSnapshot`，房间必须有项目目录 |
+| `control.explain` | `targetKind`、`targetId`、`question`，可选 `room`、`runId` | 增加一条 `explanations` 的 `RunSnapshot`，等模型回答后返回 |
+| `control.revise_stage` | `targetKind`、`targetId`、`instruction`，可选 `room`、`runId`、`nodes: string[]` | 新运行的初始 `RunSnapshot` |
+| `control.materialize_project` | `path`，可选 `sourceRoom`、`runId` | `{room, project, runId}`，新房间成为当前房间 |
 | `studio.rooms` | 无 | `current`、`rooms[]`（`room`、`project`） |
 | `studio.history` | `room` | `items[]`（`round`、`question`、`phases`、`source`），新的在前 |
 | `studio.report` | `room`、`round`、`phase` | `documents[]`（`label`、`who`、`body`） |
 | `providers.list` | 无 | `providers[]` |
 | `providers.status` | 无 | `{providers: ProviderStatus[]}` |
 | `providers.configure` | `id` 和要修改的字段 | `{provider: ProviderStatus}` |
+| `providers.remove` | `id`（仅自定义入口） | `{ok: true, providers: ProviderStatus[]}` |
 | `providers.test` | `id`，可选 `model`（字符串或 null） | `{ok, latencyMs, model, reply, error}` |
 | `providers.models` | `provider`，本地 HTTP 可带 `port` | `ids`、`source`、`efforts`（目前为空对象） |
 | `workflows.list` | `room` | `items[]`，内置工作流在前 |
@@ -102,11 +108,52 @@ curl -s http://127.0.0.1:4317/api/rpc \
 
 `providers.test` 使用指定模型或默认模型。两者都没有时，本地 HTTP 尝试 `/models` 返回的第一个模型。接口可达但列表为空时，测试成功并报告模型数为零。即使 HTTP 返回 200 且外层 RPC 成功，也要检查 `result.ok`。失败时 `result.error` 包含诊断信息，成功时为 null。
 
+### 自定义入口
+
+新建入口时发送 `custom: true`、匹配 `^[a-z0-9][a-z0-9_-]{1,31}$` 的唯一 `id`、非空 `label` 和 `kind`。内置 ID、`orca-session`、`gemini`、`oauth` 均为保留名称。`http`（OpenRouter、DeepSeek 或 vLLM）需填 `baseUrl`，`cli`（OpenCode 或 Aider）需填 `binaryPath`。`company` 指定跨公司复核的厂商分组。后续只需提交 ID 和变更字段。
+
+状态新增 `isCustom`、`args`、`promptMode`、`apiKeyEnv` 和 `customModels`，后四项可通过配置接口设置。参数以字符串数组传递。引擎替换 `{model}`，在 `arg` 模式下还会替换 `{prompt}`。默认模式为 `stdin`。内置 `local` 也支持 `customModels`。`providers.remove` 删除自定义入口并返回剩余入口状态。
+
+```json
+{"method":"providers.configure","params":{"id":"my-agent","custom":true,"label":"OpenCode","company":"OpenCode","kind":"cli","binaryPath":"opencode","args":["run","-m","{model}"],"promptMode":"arg"}}
+```
+
 ### 收敛快照
 
-四个控制面方法的默认房间均为 `main`。启动请求立即返回。订阅 `/api/events` 的 `room.updated` 事件后，按房间重新读取快照。独立 CLI 或 MCP 进程发起的运行需轮询更新，发起进程需保持运行直至交付。
+控制面方法的默认房间均为 `main`。启动、分析和修改请求立即返回。订阅 `/api/events` 的 `room.updated` 事件后，按房间重新读取快照。独立 CLI 或 MCP 进程发起的运行需轮询更新，发起进程需保持运行直至交付。
 
-摘要包含 `runId`、`title`、`phase`、`startedAt` 和可为空的 `finishedAt`。快照包含 `runId`、`running`、`charter`、`nodes`、`proposals`、`rfc`、`workItems`、`delivery` 和 `events`。空闲快照的编号为空字符串。完成后读取 `delivery.status.unifiedMarkdown`，用 `lineage[].sourceWorkItems` 对照各任务的 `meta.name`。只有末次复核为 OK 的复核者才计入 `verifiedBy`。
+摘要包含 `runId`、`title`、`phase`、`startedAt` 和可为空的 `finishedAt`。快照包含 `runId`、`running`、`charter`、`nodes`、`proposals`、`rfc`、`workItems`、`delivery`、`events`、`explanations`、`parentRunId` 和 `revisedTarget`。空闲快照的编号为空字符串。完成后读取 `delivery.status.unifiedMarkdown`，用 `lineage[].sourceWorkItems` 对照各任务的 `meta.name`。只有末次复核为 OK 的复核者才计入 `verifiedBy`。
+
+### 项目状态与阶段操作
+
+`ProjectBrief` 包含 `room`、`projectState`、`hasProject`、`projectName`、`projectPath`、`gitBranch`、`fileCount`、`manifests`、`topEntries`、`readmeSummary` 和 `runCount`。`projectState` 决定工作台显示什么：
+
+| 值 | 含义 |
+|---|---|
+| `idea_only` | 房间没有可用的项目目录 |
+| `untouched_project` | 有项目目录，还没有运行记录 |
+| `worked_project` | 有项目目录，并且有运行记录或正在运行 |
+
+`control.explain` 和 `control.revise_stage` 用 `targetKind` 与 `targetId` 指定阶段。`targetKind` 为 `charter`、`proposal`、`rfc`、`work_item` 或 `delivery`，`targetId` 使用该资源的 `meta.name`。省略 `runId` 时使用正在运行或最近保存的记录。
+
+- 解释优先由该阶段的作者回答，保存 `id`、`targetKind`、`targetId`、`question`、`answerMarkdown`、`answeredBy`、`company`、`durationMs` 和 `at`。它不改变任何阶段。
+- 修改要求原运行已经结束，并且房间没有其他运行。新运行的 `parentRunId` 指向原运行，`revisedTarget` 形如 `work_item:wi-2`，原运行保持不变。
+
+| 修改的阶段 | 重算 | 保留 |
+|---|---|---|
+| `charter` | 全部 | 无 |
+| `proposal` | 该提案、RFC、任务和交付 | 其他提案 |
+| `rfc` | RFC、任务和交付 | 全部提案与互评 |
+| `work_item` | 该任务、下游任务和交付 | 提案、RFC 和其他任务 |
+| `delivery` | 交付 | 其他全部内容 |
+
+`nodes` 指定由哪些模型重算。省略时的规则见[修改运行的席位](backend-and-providers.zh.md#修改运行的席位)。
+
+`control.materialize_project` 接受已完成的运行。它初始化 Git 仓库，写入并提交 `BLUEPRINT.md`，登记项目房间，并把运行复制过去。省略 `runId` 时使用源房间最近完成的运行。
+
+```json
+{"method":"control.revise_stage","params":{"room":"main","targetKind":"work_item","targetId":"wi-2","instruction":"改用 p95 延迟"}}
+```
 
 ### 示例
 
@@ -275,7 +322,7 @@ macOS 一列的路径相对于 `hosts/macos/Sources/RoundtableMac/`。
 1. 先改 Rust 和它的测试，再改两个客户端。
 2. 新增字段加 `#[serde(default)]`，使旧数据和旧客户端仍能读取。
 3. `rename_all` 只影响变体名，命令的多词字段在 JSON 中保持 snake_case。
-4. 网页没有使用 `materials.extract` 和 `templates.presets`，它在浏览器内提取文字，并把预设打包进脚本。
+4. 网页在浏览器内读取附件，并把预设打包进脚本，不使用 `materials.extract` 和 `templates.presets`。
 5. 分别运行 `cargo test --workspace`、`npm run typecheck:ui` 和 `swift test --package-path hosts/macos`。
 
 ## MCP 工具

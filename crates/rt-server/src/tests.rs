@@ -1,3 +1,4 @@
+mod lifecycle;
 mod providers;
 mod control;
 mod recovery;

@@ -1,27 +1,14 @@
 /** Convergence runs: goal, flow graph, unified result and evidence. */
 export const CONVERGENCE = {
-  '收敛 · 统一': 'Convergence',
-  收敛中: 'Converging',
   '正在读取收敛记录…': 'Loading convergence runs…',
 
   // Goal and seats
-  把多个模型的意见收敛成一个结果: 'Turn the views of several models into one result',
-  '成员先独立提案，再匿名互评、消解分歧，然后分工执行并互相复核，最后合成一份结果。':
-    'Members first propose independently, review each other anonymously and settle their disagreements. Then they share the work, check it and write one result.',
-  '将由 {seats} 参与。': 'Taking part: {seats}.',
-  '本房间还没有可用的成员。': 'This room has no available members yet.',
   运行记录: 'Saved runs',
   参与成员: 'Members taking part',
   目标: 'Goal',
   请先写下目标: 'Write a goal first',
-  '写下目标，成员会独立作答，再收敛成一个结果':
-    'Describe a goal. Members answer independently, then converge on one result',
-  '使用当前项目和本房间的成员，会消耗对应账号的额度。':
-    'Uses the current project and the members of this room, and spends the quota of their accounts.',
   开始收敛: 'Start convergence',
   停止运行: 'Stop run',
-  '运行进行中，可以切换页面或项目，不会中止。':
-    'The run is in progress. It continues when you switch pages or projects.',
 
   // Phases
   未开始: 'Not started',
@@ -48,8 +35,6 @@ export const CONVERGENCE = {
 
   // Flow graph
   收敛过程: 'How the result converged',
-  '实线是结果的流向，虚线是成员之间的提问。点击任一步骤查看原文。':
-    'Solid lines carry results, dashed lines are questions between members. Select a step to read it.',
   分工与复核: 'Work and review',
   '评审 {count} 份': 'Reviews: {count}',
   '消解分歧 {count} 处': 'Resolved: {count}',
@@ -77,29 +62,19 @@ export const CONVERGENCE = {
   '达成一致的 {count} 点': 'Points of agreement: {count}',
   '由 {who} 统一': 'Unified by {who}',
   统一结果已复制: 'Unified result copied',
-  章节溯源: 'Where each section comes from',
   来源任务: 'Source items',
   复核通过: 'Verified by',
   涉及分歧: 'Settled disputes',
 
   // Handing over to a plan
-  转为实施计划: 'Draft plan',
-  '把目标和结论填入计划，由你确认后起草':
-    'Fills the goal and the conclusion into the plan page. You start the draft there',
   请先处理当前计划: 'Finish the current plan first',
   收敛结论: 'Converged conclusion:',
-  '计划页还有未提交的想法，用收敛结论替换它？':
-    'The plan page has an idea you have not submitted. Replace it with the converged conclusion?',
-  替换: 'Replace',
 
   // Evidence
   中间流程详情: 'Evidence for the selected step',
   '这一步还没有内容。': 'Nothing from this step yet.',
   开始: 'Started',
   结束: 'Finished',
-  用时: 'Duration',
-  格式: 'Format',
-  统一者: 'Unified by',
   原文: 'Full text',
   对比提案: 'Compare proposals',
   核心主张: 'Thesis',

@@ -115,7 +115,8 @@ private struct RoomRow: View {
             AppDelegate.showMainWindow()
             store.perform {
                 try await store.selectRoom(entry.room)
-                store.workspace = status == .studying ? .research : .plan
+                store.workspace = status == .studying ? .convergence : .plan
+                store.isArchiveOpen = status == .studying
             }
         } label: {
             HStack {

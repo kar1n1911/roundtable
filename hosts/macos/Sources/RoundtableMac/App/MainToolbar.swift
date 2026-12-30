@@ -7,6 +7,7 @@ struct MainToolbar: ToolbarContent {
     var body: some ToolbarContent {
         ToolbarItem(placement: .navigation) { Breadcrumb() }
         ToolbarItem { Spacer() }
+        ToolbarItem(placement: .primaryAction) { AccessBadge() }
         ToolbarItem(placement: .primaryAction) { ProviderLink(compact: true) }
         ToolbarItemGroup(placement: .primaryAction) {
             Button(tr("命令面板", "Command Palette"), systemImage: "magnifyingglass") { store.isPaletteOpen.toggle() }
@@ -23,8 +24,6 @@ struct MainToolbar: ToolbarContent {
                         }.padding(16)
                     }.frame(width: 520, height: 480).themedPopover()
                 }
-            Button(tr("席位栏", "Seats"), systemImage: "sidebar.trailing") { store.isInspectorOpen.toggle() }
-                .help(tr("显示或隐藏席位栏 ⌥⌘I", "Show or hide seats ⌥⌘I"))
         }
     }
 }
@@ -38,24 +37,56 @@ private struct Breadcrumb: View {
             Text(store.room.isEmpty ? "Roundtable" : store.roomTitle(store.room))
                 .font(theme.heading(14))
                 .lineLimit(1)
-            Text(store.workspace.title).foregroundStyle(theme.muted).lineLimit(1)
+            if store.workspace == .plan { Text(store.workspace.title).foregroundStyle(theme.muted).lineLimit(1) }
             ConnectionBadge()
         }
         .padding(.horizontal, 6)
-        .help(store.project?.path ?? tr("无项目讨论室", "No Project"))
+        .help(store.project?.path ?? tr("还没有项目", "No project yet"))
     }
 }
 
+/// Silent while everything is normal.
 private struct ConnectionBadge: View {
     @Environment(StudioStore.self) private var store
 
     var body: some View {
         if store.submitting.contains(store.room) {
             Badge(tr("处理中", "Sending"), \.info)
-        } else if store.isOnline {
-            Badge(tr("在线", "Online"), \.good)
-        } else {
+        } else if !store.isOnline {
             Badge(tr("离线", "Offline"), \.warn)
+        }
+    }
+}
+
+/// Members may write here. The permission itself is changed in the settings.
+private struct AccessBadge: View {
+    @Environment(StudioStore.self) private var store
+
+    var body: some View {
+        if let snapshot = store.snapshot, snapshot.project != nil, snapshot.permission != .read {
+            SettingsTabButton(tab: .seats) {
+                Badge(snapshot.permission.label, snapshot.permission == .full ? \.danger : \.warn)
+            }
+            .buttonStyle(.plain)
+            .help(snapshot.permission.explanation)
+        }
+    }
+}
+
+/// Opens the settings at one page.
+struct SettingsTabButton<Label: View>: View {
+    @Environment(StudioStore.self) private var store
+    @Environment(\.openSettings) private var openSettings
+    var tab: SettingsTab
+    @ViewBuilder var label: Label
+
+    var body: some View {
+        Button {
+            store.selectedSettingsTab = tab
+            NSApp.activate()
+            openSettings()
+        } label: {
+            label
         }
     }
 }

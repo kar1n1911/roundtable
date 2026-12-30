@@ -1,5 +1,5 @@
 /** Labelled form controls. All are controlled: the value always comes from the caller. */
-import { type KeyboardEvent, type Ref, useId } from 'react'
+import { type KeyboardEvent, type Ref, useId, useRef } from 'react'
 import { useStudio } from '../app/studio'
 
 export interface SelectOption {
@@ -15,6 +15,7 @@ interface TextFieldProps {
   placeholder?: string
   maxLength?: number
   suggestions?: string[]
+  type?: 'text' | 'password'
   className?: string
 }
 
@@ -25,6 +26,8 @@ export function TextField(props: TextFieldProps) {
       <span className="field-label">{props.label}</span>
       <input
         id={props.id}
+        type={props.type}
+        autoComplete={props.type === 'password' ? 'new-password' : undefined}
         className="input"
         value={props.value}
         placeholder={props.placeholder}
@@ -52,6 +55,8 @@ interface TextAreaProps {
   onChange(value: string): void
   /** Called on Cmd/Ctrl + Enter. */
   onSubmit?: () => unknown
+  /** Enter alone submits as well. Shift + Enter then starts a new line. */
+  submitOnEnter?: boolean
   placeholder?: string
   maxLength?: number
   rows?: number
@@ -61,12 +66,18 @@ interface TextAreaProps {
 
 export function TextArea(props: TextAreaProps) {
   const { run } = useStudio()
-  const { onSubmit } = props
+  const { onSubmit, submitOnEnter } = props
+  const isSubmitting = useRef(false)
   const submitOnShortcut = (event: KeyboardEvent) => {
-    const isShortcut = event.key === 'Enter' && (event.metaKey || event.ctrlKey)
-    if (!onSubmit || !isShortcut || event.nativeEvent.isComposing) return
+    const isShortcut = event.key === 'Enter' && (event.metaKey || event.ctrlKey || (submitOnEnter && !event.shiftKey))
+    // Enter also confirms a word in an input method. Safari reports that only through the key code.
+    const isComposing = event.nativeEvent.isComposing || event.keyCode === 229
+    if (!onSubmit || !isShortcut || isComposing) return
     event.preventDefault()
-    void run(onSubmit)
+    // A second Enter must not send the same text twice.
+    if (isSubmitting.current) return
+    isSubmitting.current = true
+    void run(onSubmit).finally(() => (isSubmitting.current = false))
   }
   return (
     <textarea

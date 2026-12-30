@@ -5,6 +5,7 @@
 @import './surfaces.css' layer(components);
 @import './content.css' layer(components);
 @import './convergence.css' layer(components);
+@import './studio.css' layer(components);
 
 @theme inline {
   --color-*: initial;

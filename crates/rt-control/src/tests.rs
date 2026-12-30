@@ -188,7 +188,7 @@ async fn one_unusable_answer_is_retried() -> Result<()> {
 
 #[test]
 fn seats_keep_their_real_company() {
-    let nodes = |ids: &[&str]| seats::nodes(ids.iter().map(|s| s.to_string()).collect());
+    let nodes = |ids: &[&str]| seats::nodes(ids.iter().map(|s| s.to_string()).collect(), &Default::default());
     let list = nodes(&["claude", "claude:architect", "claude-skeptic", "agy"]).unwrap();
     assert_eq!(list[1].meta.name, "claude-architect");
     assert!(list[..3].iter().all(|n| n.spec.runtime == "claude"

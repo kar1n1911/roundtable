@@ -32,21 +32,13 @@ export const MEMBERS = {
   工作中: 'Working',
   已排除: 'Excluded',
   已暂停: 'Paused',
-  '圆桌调度次数，不是账号额度': 'Calls Roundtable may still make, not your account quota',
-  '剩 {credit} 次': '{credit} left',
   '本轮剩余 {credit} 次': '{credit} calls left this round',
-  '{enabledCount} / {count} 启用': '{enabledCount} of {count} enabled',
-  管理成员: 'Manage members',
 
   // Members page
   '成员 · {count}': 'Members · {count}',
   自动组队: 'Form team',
   检测本机已登录的模型并分配角色: 'Detects the models you are signed in to and assigns roles',
   '正在检测本机可用的模型…': 'Detecting the models available on this machine…',
-  '还没有成员。自动组队会检测本机已登录的模型。':
-    'No members yet. Form team detects the models you are signed in to.',
-  '还没有成员。自动组队会检测本机已登录的模型并分配角色，也可以手动添加。':
-    'No members yet. Form team detects the models you are signed in to and assigns roles. You can also add members by hand.',
   '研究或计划进行中，成员配置暂不可改。':
     'A study or plan is running. Members cannot be changed until it ends.',
   默认模型: 'default model',

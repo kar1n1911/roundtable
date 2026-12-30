@@ -1,4 +1,4 @@
-use crate::{ProviderRegistry, Request, SessionMode, config};
+use crate::{ProviderRegistry, Request, SessionMode};
 use rt_infra::{Context, Result, ensure};
 use serde::Serialize;
 use std::time::{Duration, Instant};
@@ -19,14 +19,15 @@ pub async fn test(registry: &ProviderRegistry, id: &str, selected: Option<&str>)
     let cancel = CancellationToken::new();
     let mut model = selected.unwrap_or_default().trim().to_owned();
     let check = async {
-        ensure!(config::IDS.contains(&id), "未知供应商");
         let adapter = registry.get(id).context("供应商不可用")?;
         let cfg = adapter.config()?;
+        ensure!(cfg.custom || crate::config::IDS.contains(&id), "未知供应商");
         ensure!(cfg.enabled, "供应商已停用");
         if model.is_empty() {
             model = cfg.model(id)
         }
-        if id == "local" && model.is_empty() {
+        if (id == "local" || cfg.custom && cfg.kind.as_deref() == Some("http")) && model.is_empty()
+        {
             let ids = crate::adapters::local_http::models(&cfg, None).await?;
             let Some(first) = ids.first() else {
                 return Ok("已连接，0 个模型".to_owned());

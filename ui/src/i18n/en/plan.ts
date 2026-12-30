@@ -1,15 +1,6 @@
 /** Plans: drafting, approval, tasks, delivery and the diff viewer. */
 export const PLAN = {
   // Drafting
-  从想法生成计划: 'Turn an idea into a plan',
-  开始新计划: 'Start a new plan',
-  想法: 'Idea',
-  '哪里不方便，或者想做成什么样？圆桌会提出目标、任务和验收标准。':
-    'What bothers you, or what should it become? Roundtable proposes a goal, tasks and acceptance criteria.',
-  测试方式: 'Tests',
-  自动推断: 'Detect automatically',
-  生成草案: 'Create draft',
-  请先写下想改善什么: 'Describe what you want to improve first',
   '正在起草计划…': 'Drafting the plan…',
   '通常需要几分钟，期间可以切换到其他项目。':
     'This usually takes a few minutes. You can switch to another project meanwhile.',
@@ -23,7 +14,6 @@ export const PLAN = {
   '{room}：{text}': '{room}: {text}',
   '正在起草计划，请等待完成或先停止': 'A plan is being drafted. Wait for it or stop it first',
   回答或修改: 'Answer or change',
-  提出修改: 'Request a change',
   修改要求: 'Requested change',
   '想怎么改？例如：先不做第二个任务。没提到的部分保持不变。':
     'What should change? For example: leave out the second task for now. Everything you do not mention stays as it is.',
@@ -33,7 +23,6 @@ export const PLAN = {
   // Header and approval
   '计划 v{version}': 'Plan v{version}',
   '计划 v{version} {label}': 'Plan v{version} · {label}',
-  查看计划: 'View plan',
   '约束 · {constraints}': 'Constraints · {constraints}',
   最初的想法: 'Original idea',
   等你批准: 'Waiting for your approval',

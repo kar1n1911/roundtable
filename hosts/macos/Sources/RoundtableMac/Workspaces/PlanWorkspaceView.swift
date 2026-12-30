@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 「计划 · 交付」: turn an idea into a draft, revise it in words, approve it, take the delivery.
+/// Inspect and approve a draft created from Studio.
 struct PlanWorkspaceView: View {
     @Environment(StudioStore.self) private var store
     var snapshot: RoomSnapshot
@@ -12,10 +12,15 @@ struct PlanWorkspaceView: View {
             ScrollViewReader { proxy in
                 PageLayout {
                     HStack {
+                        Button(tr("返回工作台", "Back to Studio"), systemImage: "arrow.left") {
+                            store.workspace = .convergence
+                        }
+                        .rtButton()
                         Label(project.name, systemImage: "folder").fontWeight(.medium)
                         Spacer()
                         ProjectButtons(project: project)
                     }
+                    if isDrafting { DraftingCard() }
                     if StudyView(snapshot)?.isActive == true, plan?.status != "running" {
                         Hint(tr("独立研究结束后可生成或修订计划。", "Draft or revise plans after research finishes."))
                     }
@@ -29,13 +34,15 @@ struct PlanWorkspaceView: View {
                             }
                         }
                     }
-                } footer: {
-                    if !isDrafting, StudyView(snapshot)?.isActive != true {
-                        if plan?.status == "draft" {
-                            RevisionComposer(question: plan?.question ?? "")
-                        } else if plan?.isReplaceable ?? true {
-                            IdeaComposer()
-                        }
+                    if !isDrafting, plan?.status == "draft" {
+                        Button(tr("在工作台修订草案", "Revise Draft in Studio")) {
+                            store.draft.editingPlan = true
+                            store.workspace = .convergence
+                        }.rtButton()
+                    } else if !isDrafting, plan?.isReplaceable ?? true {
+                        Button(tr("前往工作台，从统一成果起草计划", "Open Studio to draft from a unified result")) {
+                            store.workspace = .convergence
+                        }.rtButton()
                     }
                 }
             }
@@ -86,11 +93,11 @@ private struct PlanHeader: View {
                     ActionButton(tr("停止执行", "Stop Execution"), symbol: "stop.fill", kind: .danger, action: requestStop)
                 }
             }
-            Heading(plan.goal.isEmpty ? plan.originalIdea : plan.goal, size: 21).textSelection(.enabled)
+            Heading(plan.goal.isEmpty ? plan.originalIdea.shortened() : plan.goal, size: 21).textSelection(.enabled)
             if !plan.constraints.isEmpty { Hint(tr("约束 · \(plan.constraints)", "Constraints · \(plan.constraints)")) }
             if !plan.error.isEmpty { Warning(Labels.diagnostic(plan.error)) }
             if !plan.notice.isEmpty { Hint(plan.notice) }
-            if !plan.goal.isEmpty, !plan.originalIdea.isEmpty, plan.goal != plan.originalIdea {
+            if !plan.originalIdea.isEmpty, plan.goal != plan.originalIdea {
                 DisclosureGroup(tr("最初的想法", "Original idea")) {
                     Text(plan.originalIdea)
                         .textSelection(.enabled)

@@ -17,7 +17,7 @@ The daemon listens only on `127.0.0.1`. The default port is 4317.
 
 | Request | Response |
 |---|---|
-| `GET /api/health` | `{"ok":true,"online":true,"version":"2.0.0-alpha.4"}` |
+| `GET /api/health` | `{"ok":true,"online":true,"version":"2.0.0-alpha.5"}` |
 | `POST /api/rpc` | See [RPC methods](#rpc-methods) |
 | `GET /api/events` | Server-sent events (SSE) |
 | `GET /`, `/app.js`, `/app.css`, `/assets/*` | Static files from `--ui-dir`, defaulting to `dist/ui` under the working directory. Missing files return 404 |
@@ -64,21 +64,27 @@ Application errors still return HTTP 200.
 {"ok":false,"error":"未知方法 nope"}
 ```
 
-The API has 21 methods. Where optional, `room` defaults to `main`.
+The API has 27 methods. Where optional, `room` defaults to `main`.
 
 | Method | Parameters | Result |
 |---|---|---|
 | `studio.command` | [`StudioCommand`](#studiocommand) | [`RoomSnapshot`](#roomsnapshot) |
 | `control.runs` | Optional `room` | `{runs: RunSummary[]}`, newest first |
 | `control.snapshot` | Optional `room`, `runId` | Requested, active, latest saved or idle `RunSnapshot` |
-| `control.start` | `goal`, optional `room`, `title`, `nodes: string[]` | Initial `RunSnapshot`. Rejects a second active run in the room |
+| `control.start` | `goal`, optional `room`, `title`, `kind`, `nodes: string[]` | Initial `RunSnapshot`. Rejects a second active run in the room |
 | `control.cancel` | Optional `room` | Stopped `RunSnapshot` with phase `Failed` and a cancellation event |
+| `control.project_brief` | Optional `room` | `ProjectBrief` from local files, without a model call |
+| `control.analyze_project` | Optional `room`, `focus`, `nodes: string[]` | Initial `RunSnapshot` of a read-only analysis. The room must have a project directory |
+| `control.explain` | `targetKind`, `targetId`, `question`, optional `room`, `runId` | `RunSnapshot` with one more entry in `explanations`, returned after the model answers |
+| `control.revise_stage` | `targetKind`, `targetId`, `instruction`, optional `room`, `runId`, `nodes: string[]` | Initial `RunSnapshot` of a new run |
+| `control.materialize_project` | `path`, optional `sourceRoom`, `runId` | `{room, project, runId}`. The new room becomes current |
 | `studio.rooms` | None | `current`, `rooms[]` (`room`, `project`) |
 | `studio.history` | `room` | `items[]` (`round`, `question`, `phases`, `source`), newest first |
 | `studio.report` | `room`, `round`, `phase` | `documents[]` (`label`, `who`, `body`) |
 | `providers.list` | None | `providers[]` |
 | `providers.status` | None | `{providers: ProviderStatus[]}` |
 | `providers.configure` | `id` and optional changes | `{provider: ProviderStatus}` |
+| `providers.remove` | `id` (custom only) | `{ok: true, providers: ProviderStatus[]}` |
 | `providers.test` | `id`, optional `model` (string or null) | `{ok, latencyMs, model, reply, error}` |
 | `providers.models` | `provider`, optional `port` for local HTTP | `ids`, `source`, `efforts` (currently an empty object) |
 | `workflows.list` | `room` | `items[]`, built-in workflows first |
@@ -102,11 +108,52 @@ These methods share the engine's data directory across rooms. `providers.status`
 
 `providers.test` uses the requested model or the configured default. With neither, local HTTP tries the first model from `/models`. A reachable empty catalog succeeds with a count of zero. Check `result.ok` even when HTTP returns 200 and the outer RPC call succeeds. On failure, `result.error` contains the diagnostic. On success it is null.
 
+### Custom providers
+
+To create a provider, send `custom: true`, a unique `id` matching `^[a-z0-9][a-z0-9_-]{1,31}$`, a nonempty `label` and a `kind`. Built-in IDs, `orca-session`, `gemini` and `oauth` are reserved. Use `baseUrl` for `http` (OpenRouter, DeepSeek or vLLM) or `binaryPath` for `cli` (OpenCode or Aider). Set `company` for cross-company review. Later edits need only the ID and changed fields.
+
+Status adds `isCustom`, `args`, `promptMode`, `apiKeyEnv` and `customModels`. Configure accepts those last four fields. Pass arguments as a string array. The engine substitutes `{model}` and, in `arg` mode, `{prompt}`. The default mode is `stdin`. The built-in `local` also accepts `customModels`. Calling `providers.remove` deletes a custom entry and returns the remaining statuses.
+
+```json
+{"method":"providers.configure","params":{"id":"my-agent","custom":true,"label":"OpenCode","company":"OpenCode","kind":"cli","binaryPath":"opencode","args":["run","-m","{model}"],"promptMode":"arg"}}
+```
+
 ### Convergence snapshots
 
-All four control methods default to room `main`. Start returns immediately. Subscribe to `room.updated` on `/api/events` and fetch the snapshot again for that room. For a run owned by a separate CLI or MCP process, poll for changes. The owner must stay alive until delivery.
+Control methods default to room `main`. Start, analysis and revision requests return immediately. Subscribe to `room.updated` on `/api/events` and fetch the snapshot again for that room. For a run owned by a separate CLI or MCP process, poll for changes. The owner must stay alive until delivery.
 
-A summary contains `runId`, `title`, `phase`, `startedAt` and nullable `finishedAt`. A snapshot contains `runId`, `running`, `charter`, `nodes`, `proposals`, `rfc`, `workItems`, `delivery` and `events`. An idle snapshot has an empty ID. For completed runs, read `delivery.status.unifiedMarkdown` and follow each `lineage[].sourceWorkItems` entry to a work item’s `meta.name`. Only an OK final review contributes to `verifiedBy`.
+A summary contains `runId`, `title`, `phase`, `startedAt` and nullable `finishedAt`. A snapshot contains `runId`, `running`, `charter`, `nodes`, `proposals`, `rfc`, `workItems`, `delivery`, `events`, `explanations`, `parentRunId` and `revisedTarget`. An idle snapshot has an empty ID. For completed runs, read `delivery.status.unifiedMarkdown` and follow each `lineage[].sourceWorkItems` entry to a work item’s `meta.name`. Only an OK final review contributes to `verifiedBy`.
+
+### Project states and stage actions
+
+`ProjectBrief` contains `room`, `projectState`, `hasProject`, `projectName`, `projectPath`, `gitBranch`, `fileCount`, `manifests`, `topEntries`, `readmeSummary` and `runCount`. The studio chooses its layout from `projectState`.
+
+| Value | Meaning |
+|---|---|
+| `idea_only` | The room has no usable project directory |
+| `untouched_project` | The project has no runs yet |
+| `worked_project` | The project has saved runs or an active one |
+
+`control.explain` and `control.revise_stage` address a stage with `targetKind` and `targetId`. The kind is `charter`, `proposal`, `rfc`, `work_item` or `delivery`. The ID is the resource's `meta.name`. Without `runId` they use the active or latest saved run.
+
+- The author of the stage answers an explanation when available. Each entry stores `id`, `targetKind`, `targetId`, `question`, `answerMarkdown`, `answeredBy`, `company`, `durationMs` and `at`. Explaining changes no stage.
+- A revision requires a finished run and no other active run in the room. The new run stores the original ID in `parentRunId` and a target such as `work_item:wi-2` in `revisedTarget`. The original run stays unchanged.
+
+| Revised stage | Recomputed | Kept |
+|---|---|---|
+| `charter` | Everything | Nothing |
+| `proposal` | That proposal, RFC, work items and delivery | Other proposals |
+| `rfc` | RFC, work items and delivery | All proposals and critiques |
+| `work_item` | That item, its dependents and the delivery | Proposals, RFC and other items |
+| `delivery` | Delivery | Everything else |
+
+Use `nodes` to choose the models that recompute the stage. See [Seats for a revision](backend-and-providers.md#seats-for-a-revision) for the rules when it is absent.
+
+`control.materialize_project` accepts a completed run. It initializes a Git repository, writes and commits `BLUEPRINT.md`, registers the project room and copies the run into it. Without `runId` it uses the latest completed run of the source room.
+
+```json
+{"method":"control.revise_stage","params":{"room":"main","targetKind":"work_item","targetId":"wi-2","instruction":"Measure p95 latency instead"}}
+```
 
 ### Examples
 
@@ -275,7 +322,7 @@ macOS paths are relative to `hosts/macos/Sources/RoundtableMac/`.
 1. Update Rust and its tests first, then both clients.
 2. Add `#[serde(default)]` to new fields for compatibility with older data and clients.
 3. `rename_all` affects variant names only. Multiword command fields retain snake_case in JSON.
-4. The web client extracts text in the browser and bundles presets in JavaScript. It skips `materials.extract` and `templates.presets`.
+4. The web client reads attachments in the browser and bundles presets in JavaScript. It skips `materials.extract` and `templates.presets`.
 5. Run `cargo test --workspace`, `npm run typecheck:ui` and `swift test --package-path hosts/macos`.
 
 ## MCP tools
@@ -284,7 +331,7 @@ macOS paths are relative to `hosts/macos/Sources/RoundtableMac/`.
 
 | Tool | Required | Common options | Behavior |
 |---|---|---|---|
-| `converge` | `action`, plus `goal` for `start` | `room`, `nodes`, `run_id` | `start`, `status`, `runs` and `cancel` map to the four control RPCs |
+| `converge` | `action`, plus `goal` for `start` | `room`, `nodes`, `run_id` | `start`, `status`, `runs` and `cancel` map to `control.start`, `control.snapshot`, `control.runs` and `control.cancel` |
 | `goal` | `goal` | `project`, `kind`, `replace` | Draft a plan or start research. Form a team automatically if the room has no members |
 | `wait_result` |  | `round`, `seconds` | Wait for a result. Defaults to 45 seconds, maximum 600 |
 | `plan_revise` | `round`, `change` |  | Revise a draft awaiting approval using the user's feedback |

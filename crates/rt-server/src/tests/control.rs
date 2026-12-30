@@ -160,3 +160,41 @@ async fn project_members_and_legacy_history() -> Result<()> {
     );
     Ok(())
 }
+
+/// Every model of the first run is gone, so the connected one steps in, in two roles.
+#[cfg(unix)]
+#[tokio::test]
+async fn revision_falls_back_to_connected_models() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let configure = |id: &str| {
+        let mut all = json!({});
+        for builtin in rt_providers::config::IDS {
+            all[builtin] = json!({"enabled":false});
+        }
+        all[id] = json!({"custom":true,"label":id,"kind":"cli","company":"Acme","binaryPath":"/bin/echo","defaultModel":"m"});
+        std::fs::write(dir.path().join("providers.local.json"), all.to_string())
+    };
+    configure("old")?;
+    let app = AppService::with_executor(
+        dir.path(),
+        ProviderRegistry::default(),
+        Arc::new(MockExecutor),
+    )?;
+    let run = app
+        .rpc("control.start", json!({"goal":"x","nodes":["old"]}))
+        .await?;
+    let plane = app.controls.lock()["main"].clone();
+    plane.wait(run["runId"].as_str().unwrap()).await?;
+    let change = json!({"runId":run["runId"],"targetKind":"rfc","targetId":"shared","instruction":"y"});
+
+    let kept = app.rpc("control.revise_stage", change.clone()).await?;
+    assert_eq!(kept["nodes"][0]["meta"]["name"], "old");
+    plane.wait(kept["runId"].as_str().unwrap()).await?;
+
+    configure("new")?;
+    let moved = app.rpc("control.revise_stage", change).await?;
+    assert_eq!(moved["nodes"][0]["meta"]["name"], "new-architect");
+    assert_eq!(moved["nodes"][1]["meta"]["name"], "new-skeptic");
+    plane.wait(moved["runId"].as_str().unwrap()).await?;
+    Ok(())
+}

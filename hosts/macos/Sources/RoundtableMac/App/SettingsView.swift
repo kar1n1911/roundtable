@@ -21,6 +21,10 @@ struct SettingsView: View {
             }
             .tabItem { Label(tr("外观", "Appearance"), systemImage: "paintpalette") }
                 .tag(SettingsTab.appearance)
+            SeatsSettingsView()
+                .background { CanvasBackground() }
+                .tabItem { Label(tr("高级席位", "Advanced Seats"), systemImage: "person.2") }
+                .tag(SettingsTab.seats)
             EngineSettings()
                 .settingsPage()
                 .tabItem { Label(tr("引擎", "Engine"), systemImage: "bolt.horizontal") }
@@ -31,6 +35,8 @@ struct SettingsView: View {
                 .tag(SettingsTab.mcp)
         }
         .frame(width: 760, height: 630)
+        .overlay(alignment: .top) { ToastView() }
+        .confirmation($store.confirmation, in: .settings)
     }
 }
 

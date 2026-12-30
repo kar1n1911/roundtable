@@ -51,11 +51,6 @@ extension View {
     func floatingBar(needsAttention: Bool = false) -> some View {
         modifier(FloatingBar(needsAttention: needsAttention))
     }
-
-    /// A short remark in place of the composer.
-    func floatingNote() -> some View {
-        padding(.horizontal, 14).padding(.vertical, 8).liquidGlass(in: .capsule)
-    }
 }
 
 /// Loads a value and shows progress, the failure or the content. A new `key` loads again.

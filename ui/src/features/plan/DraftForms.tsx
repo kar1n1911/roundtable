@@ -1,16 +1,10 @@
-/** From idea to draft: the generator, the banner while a model drafts, and changes in words. */
+/** The banner while a model drafts, and changes to a draft in words. */
 import { useRoomForm, useSnapshot, useStudio, useStudioState } from '../../app/studio'
-import { SelectField, TextArea } from '../../components/fields'
-import { Button, Card, Hint, Row, Warning } from '../../components/ui'
+import { TextArea } from '../../components/fields'
+import { Button, Card, Disclosure, Hint, Row, Warning } from '../../components/ui'
 import type { PlanView } from '../../state/room-views'
 import { runDraft, stopDraft } from './plan-drafting'
 import { t } from '../../i18n'
-
-/** An empty value asks the engine to detect the runner from the project. */
-const testRunners = () => [
-  { value: '', label: t('自动推断') },
-  ...['node', 'npm', 'python', 'cargo', 'go'].map((value) => ({ value, label: value })),
-]
 
 export function DraftingBanner() {
   const studio = useStudio()
@@ -43,46 +37,7 @@ export function DraftingBanner() {
   )
 }
 
-export function GenerateForm({ repo, title }: { repo: string; title: string }) {
-  const studio = useStudio()
-  const { room, online } = useSnapshot()
-  const [goal, setGoal] = useRoomForm('plan', '')
-  const [testRunner, setTestRunner] = useRoomForm('plan-runner', '')
-  const generate = async () => {
-    const text = goal.trim()
-    if (!text) throw new Error(t('请先写下想改善什么'))
-    const payload = { action: 'generate_draft', room, repo, goal: text, test_runner: testRunner } as const
-    if (await runDraft(studio, payload)) studio.store.clearSentText(room, 'plan', text)
-  }
-  return (
-    <Card className="flex flex-col gap-3">
-      <h3 className="text-[17px]">{title}</h3>
-      <TextArea
-        id="plan-goal"
-        label={t('想法')}
-        value={goal}
-        maxLength={4000}
-        rows={4}
-        placeholder={t('哪里不方便，或者想做成什么样？圆桌会提出目标、任务和验收标准。')}
-        onChange={setGoal}
-        onSubmit={generate}
-      />
-      <Row className="items-end justify-between">
-        <SelectField
-          id="plan-runner"
-          label={t('测试方式')}
-          value={testRunner}
-          options={testRunners()}
-          onChange={setTestRunner}
-        />
-        <Button variant="primary" trailingIcon="arrowRight" disabled={!online} onPress={generate}>
-          {t('生成草案')}
-        </Button>
-      </Row>
-    </Card>
-  )
-}
-
+/** New goals start in the studio. This only answers or corrects the draft, so it stays folded away. */
 export function RevisionForm({ plan, repo }: { plan: PlanView; repo: string }) {
   const studio = useStudio()
   const { room, online } = useSnapshot()
@@ -93,10 +48,8 @@ export function RevisionForm({ plan, repo }: { plan: PlanView; repo: string }) {
     const isRevised = await runDraft(studio, { action: 'revise_draft', room, repo, change: text })
     if (isRevised) studio.store.clearSentText(room, 'plan-change', text)
   }
-  return (
-    <Card attention={plan.question !== ''} className="flex flex-col gap-3">
-      <h3 className="text-[17px]">{plan.question ? t('回答或修改') : t('提出修改')}</h3>
-      {plan.question && <Warning>{plan.question}</Warning>}
+  const fields = (
+    <>
       <TextArea
         id="plan-change"
         label={t('修改要求')}
@@ -111,6 +64,14 @@ export function RevisionForm({ plan, repo }: { plan: PlanView; repo: string }) {
           {t('重新起草')}
         </Button>
       </Row>
+    </>
+  )
+  if (!plan.question) return <Disclosure summary={t('修改这份草案')}>{fields}</Disclosure>
+  return (
+    <Card attention className="flex flex-col gap-3">
+      <h3 className="text-[17px]">{t('回答或修改')}</h3>
+      <Warning>{plan.question}</Warning>
+      {fields}
     </Card>
   )
 }

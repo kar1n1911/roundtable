@@ -1,39 +1,44 @@
-/** Carries a converged result over to the plan page. */
+/** Turns a converged result into a code plan. */
 import type { Studio } from '../../app/create-studio'
 import type { RoomSnapshot, RunSnapshot } from '../../protocol/types'
-import { readPlan, readStudy } from '../../state/room-views'
-import { isReplaceable } from '../plan/plan-drafting'
+import { isPlanning, readPlan, readStudy } from '../../state/room-views'
+import { isReplaceable, runDraft } from '../plan/plan-drafting'
+import { formTeam } from '../members/member-info'
+import { splitAttachments } from './attachments'
 import { t } from '../../i18n'
 
 /** Limit of the engine for the idea behind a plan. */
 const MAX_IDEA_LENGTH = 4000
 
-/** Why the plan page has no form for a new idea right now, or null when it has one. */
+/** Why no new plan can start right now, or null when one can. */
 export function planObstacle(snapshot: RoomSnapshot): string | null {
   const plan = readPlan(snapshot)
   if (plan && !isReplaceable(plan)) return t('请先处理当前计划')
+  if (isPlanning(snapshot)) return t('请先处理当前计划')
   return readStudy(snapshot)?.active ? t('独立研究结束后可生成或修订计划。') : null
 }
 
-function planIdea({ charter, delivery }: RunSnapshot): string {
-  const idea = `${charter.spec.goal}\n\n${t('收敛结论')}\n${delivery.status.executiveSummary}`
-  return idea.trim().slice(0, MAX_IDEA_LENGTH)
+/** The goal and the conclusion come first, so the limit only ever cuts the details. */
+export function planIdea({ charter, delivery }: RunSnapshot): string {
+  const { executiveSummary, unifiedMarkdown } = delivery.status
+  const parts = [splitAttachments(charter.spec.goal).text, `${t('收敛结论')}\n${executiveSummary}`, `${t('统一结果')}\n${unifiedMarkdown}`]
+  const characters = [...parts.join('\n\n').trim()]
+  if (characters.length <= MAX_IDEA_LENGTH) return characters.join('')
+  const note = `\n${t('（后文已省略）')}`
+  return characters.slice(0, MAX_IDEA_LENGTH - note.length).join('') + note
 }
 
-/** Only fills in the form. Drafting costs quota, so the user starts it after reading the idea. */
-export function draftPlanFrom(studio: Studio, run: RunSnapshot): void {
-  const { store, navigate, confirm } = studio
+/** Starts the draft and shows it. Nothing is written to the project before the user approves it. */
+export function draftPlanFrom(studio: Studio, run: RunSnapshot, repo: string): void {
+  const { store, navigate } = studio
+  const goal = planIdea(run)
   const { room } = store.state
-  const idea = planIdea(run)
-  const open = () => {
-    store.setForm(room, 'plan', idea)
-    navigate('plan')
-  }
-  const unsent = store.form(room, 'plan')
-  if (typeof unsent !== 'string' || !unsent.trim() || unsent === idea) return open()
-  confirm({
-    message: t('计划页还有未提交的想法，用收敛结论替换它？'),
-    confirmLabel: t('替换'),
-    onConfirm: open,
+  navigate('plan')
+  void studio.run(async () => {
+    // Runs work without seats, but the engine drafts and executes plans only with them.
+    if (!store.state.snapshot?.peers.some(({ paused }) => !paused)) await formTeam(studio)
+    // The user may have moved on while the team was formed.
+    if (store.state.room !== room) return
+    await runDraft(studio, { action: 'generate_draft', room, repo, goal, test_runner: '' })
   })
 }

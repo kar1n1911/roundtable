@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Sidebar, the active workspace and the seat inspector.
+/// The projects on the left, the open one on the right.
 struct MainWindowView: View {
     @Environment(StudioStore.self) private var store
     @Environment(\.rtTheme) private var theme
@@ -13,15 +13,9 @@ struct MainWindowView: View {
                 .navigationSplitViewColumnWidth(min: 210, ideal: 236, max: 320)
         } detail: {
             WorkspaceDetail()
-                .safeAreaInset(edge: .top, spacing: 0) { LiveIsland() }
                 .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
                 .background { CanvasBackground() }
                 .toolbarBackground(theme.canvas, for: .windowToolbar)
-        }
-        .inspector(isPresented: $store.isInspectorOpen) {
-            SeatInspectorView()
-                .background { ColumnBackground() }
-                .inspectorColumnWidth(min: 220, ideal: 256, max: 340)
         }
         .toolbar { MainToolbar() }
         .overlay(alignment: .top) { ToastView() }
@@ -29,8 +23,10 @@ struct MainWindowView: View {
             if store.isPaletteOpen { CommandPaletteView().transition(.opacity) }
         }
         .animation(.spring(duration: 0.22), value: store.isPaletteOpen)
-        .confirmation($store.confirmation)
+        .confirmation($store.confirmation, in: .main)
         .sheet(isPresented: $store.isCreatingProject) { NewProjectSheet() }
+        .sheet(isPresented: $store.isArchiveOpen) { ArchiveSheet().environment(store).themedRoot() }
+        .acceptsProjectsAndFiles()
         .frame(minWidth: 860, minHeight: 560)
         .onAppear {
             AppDelegate.openMainWindow = { openWindow(id: RoundtableMacApp.mainWindow) }
@@ -46,12 +42,7 @@ private struct WorkspaceDetail: View {
             Group {
                 switch store.workspace {
                 case .convergence: ConvergenceWorkspaceView()
-                case .research: ResearchWorkspaceView(snapshot: snapshot)
                 case .plan: PlanWorkspaceView(snapshot: snapshot)
-                case .discussion: DiscussionWorkspaceView(snapshot: snapshot)
-                case .tasks: TasksBoardView(snapshot: snapshot)
-                case .history: HistoryWorkspaceView()
-                case .members: MembersWorkspaceView(snapshot: snapshot)
                 }
             }
             // Every room gets its own view state.
@@ -84,7 +75,7 @@ private struct EngineStatusView: View {
     }
 }
 
-private struct ToastView: View {
+struct ToastView: View {
     @Environment(StudioStore.self) private var store
     @Environment(\.rtTheme) private var theme
 
@@ -104,7 +95,7 @@ private struct ToastView: View {
                 .padding(.vertical, 9)
                 .liquidGlass(in: .rect(cornerRadius: 18), tint: theme.surface.opacity(0.6))
                 .frame(maxWidth: 560)
-                .padding(.top, store.isRoomLocked ? 56 : 10)
+                .padding(.top, 10)
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .task(id: toast.id) {
                     // Errors stay long enough to read and copy.
@@ -119,17 +110,18 @@ private struct ToastView: View {
 
 extension View {
     /// Asks before a consequential action and runs it when confirmed.
-    func confirmation(_ request: Binding<ConfirmRequest?>) -> some View {
-        modifier(ConfirmationModifier(request: request))
+    func confirmation(_ request: Binding<ConfirmRequest?>, in place: ConfirmPlace) -> some View {
+        modifier(ConfirmationModifier(request: request, place: place))
     }
 }
 
 private struct ConfirmationModifier: ViewModifier {
     @Environment(StudioStore.self) private var store
     @Binding var request: ConfirmRequest?
+    var place: ConfirmPlace
 
     func body(content: Content) -> some View {
-        let isPresented = Binding(get: { request != nil }, set: { if !$0 { request = nil } })
+        let isPresented = Binding(get: { request?.place == place }, set: { if !$0, request?.place == place { request = nil } })
         content.alert(request?.title ?? "", isPresented: isPresented, presenting: request) { request in
             Button(tr("取消", "Cancel"), role: .cancel) {}
             Button(request.actionLabel, role: request.isDestructive ? .destructive : nil) {

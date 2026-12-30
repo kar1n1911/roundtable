@@ -16,14 +16,14 @@ import Testing
 
     @Test func labelsFollowLanguage() {
         L10n.$override.withValue(.zh) {
-            #expect(Workspace.research.title == "想法 · 盲审")
+            #expect(Workspace.plan.title == "代码计划")
             #expect(Labels.role("architect") == "架构师")
             #expect(Labels.phase("answer") == "独立作答")
             #expect(AppFont.mono.name == "工程等宽")
             #expect(WorkspacePermission.full.label == "完全访问")
         }
         L10n.$override.withValue(.en) {
-            #expect(Workspace.research.title == "Research")
+            #expect(Workspace.plan.title == "Code Plan")
             #expect(Labels.role("architect") == "Architect")
             #expect(Labels.phase("answer") == "Answers")
             #expect(Labels.effort("high") == "High")
@@ -61,12 +61,7 @@ import Testing
     }
 
     @Test func localizedCatalogLeavesUserContentIntact() {
-        let template = WorkflowTemplate(id: "paper", builtin: true, name: "论文审查")
-        let custom = WorkflowTemplate(id: "paper", name: "我的计划")
         L10n.$override.withValue(.en) {
-            #expect(template.displayCopy.name == "Paper review")
-            #expect(template.name == "论文审查")
-            #expect(custom.displayCopy == custom)
             #expect(Labels.diagnostic("房间忙") == "Room busy")
             #expect(Labels.diagnostic("custom") == "custom")
             #expect(Labels.preset("7 人 · Gemini 单入口") == "7 seats · Gemini only")

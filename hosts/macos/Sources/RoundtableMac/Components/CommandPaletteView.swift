@@ -16,7 +16,7 @@ struct PaletteCommand: Identifiable {
     }
 }
 
-/// `Cmd + K`: jump to a workspace or room, change the style, or run a common action.
+/// `Cmd + K`: jump to a project, change the style, or run a common action.
 struct CommandPaletteView: View {
     @Environment(StudioStore.self) private var store
     @Environment(\.rtTheme) private var theme
@@ -57,7 +57,7 @@ struct CommandPaletteView: View {
     private func searchField(_ matching: [PaletteCommand]) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").foregroundStyle(theme.muted)
-            TextField(tr("搜索工作区、项目、风格或操作", "Search workspaces, projects, appearance or actions"), text: $query)
+            TextField(tr("搜索项目、设置、风格或操作", "Search projects, settings, appearance or actions"), text: $query)
                 .textFieldStyle(.plain)
                 .font(theme.textFont(17))
                 .focused($isFocused)
@@ -128,18 +128,11 @@ struct CommandPaletteView: View {
     private func close() { store.isPaletteOpen = false }
 
     private var commands: [PaletteCommand] {
-        let workspaces = Workspace.allCases.enumerated().map { index, workspace in
-            PaletteCommand(
-                id: "workspace.\(workspace.id)", group: tr("工作区", "Workspaces"), title: workspace.title,
-                detail: "⌘\(index + 1)",
-                symbol: workspace.symbol
-            ) { store.workspace = workspace }
-        }
-        let rooms = store.rooms.map { entry in
+        let rooms = store.orderedRooms.enumerated().map { index, entry in
             PaletteCommand(
                 id: "room.\(entry.room)", group: tr("项目", "Projects"), title: entry.title,
-                detail: entry.room == store.room ? tr("当前项目", "Current project") : entry.project?.path ?? entry.room,
-                symbol: "folder"
+                detail: entry.room == store.room ? tr("当前", "Current") : entry.project?.path ?? "⌘\(index + 1)",
+                symbol: entry.project == nil ? "lightbulb" : "folder"
             ) { store.perform { try await store.selectRoom(entry.room) } }
         }
         let styles = VisualStyle.allCases.map { option in
@@ -155,6 +148,11 @@ struct CommandPaletteView: View {
                 store.selectedSettingsTab = .providers
                 openSettings()
             },
+            PaletteCommand(id: "seats.manage", group: tr("设置", "Settings"),
+                title: tr("高级席位与项目权限", "Advanced Seats and Project Access"), detail: "Seats", symbol: "person.2") {
+                store.selectedSettingsTab = .seats
+                openSettings()
+            },
             PaletteCommand(id: "providers.refresh", group: tr("设置", "Settings"),
                 title: tr("重新检测 CLI 连接", "Refresh CLI Connections"), detail: "Providers", symbol: "arrow.clockwise") {
                 Task { await store.refreshProviderStatuses() }
@@ -166,7 +164,7 @@ struct CommandPaletteView: View {
                 store.perform(store.formTeam)
             },
             PaletteCommand(
-                id: "action.open", group: tr("操作", "Actions"), title: tr("打开目录…", "Open Folder…"), detail: "⌘O",
+                id: "action.open", group: tr("操作", "Actions"), title: tr("打开已有项目…", "Open Project…"), detail: "⌘O",
                 symbol: "folder.badge.plus"
             ) {
                 store.chooseProject()
@@ -196,6 +194,10 @@ struct CommandPaletteView: View {
                 detail: option == scale ? "✓" : "", symbol: "textformat.size"
             ) { scale = option }
         }
-        return workspaces + rooms + styles + languages + fonts + sizes + actions
+        let archive = PaletteCommand(
+            id: "archive", group: tr("操作", "Actions"), title: tr("过往记录", "Archive"), detail: "",
+            symbol: "clock.arrow.circlepath"
+        ) { store.isArchiveOpen = true }
+        return rooms + (store.hasArchive ? [archive] : []) + styles + languages + fonts + sizes + actions
     }
 }

@@ -24,7 +24,7 @@ English: [testing-and-release.md](testing-and-release.md)
 
 ## 测试
 
-用锁定依赖的工作区测试验证 9 个 crate。确认 11 个 MCP 工具中包含 `converge`。逐一打开 7 个工作区，再选择一条收敛记录，从成果章节追溯到已复核的任务。
+用锁定依赖的工作区测试验证 9 个 crate。确认 11 个 MCP 工具中包含 `converge`。在两套界面中分别打开新想法、没有运行记录的项目和已有记录的项目。选择一条记录，从成果章节追溯到已复核的任务，追问该任务，再修改重算。
 
 | 命令 | 范围 |
 |---|---|
@@ -171,7 +171,7 @@ git grep -lIE '/(Users|home)/[A-Za-z0-9._-]{2,}|[A-Za-z]:[\\/]+Users[\\/]+[A-Za-
 | `hosts/orca/orca-plugin.json` | `version` |
 | `scripts/package-macos-app.sh` | `VERSION` |
 
-当前应用版本为 `2.0.0-alpha.4`，WiX 的数字版本为 `2.0.0.4`。`crates/rt-server/src/tests/transport.rs` 中的健康检查测试通过 `env!("CARGO_PKG_VERSION")` 读取版本号。更新三个锁文件后，用发布工作流的 `--locked` 参数复测。
+当前应用版本为 `2.0.0-alpha.5`，WiX 的数字版本为 `2.0.0.5`。`crates/rt-server/src/tests/transport.rs` 中的健康检查测试通过 `env!("CARGO_PKG_VERSION")` 读取版本号。更新三个锁文件后，用发布工作流的 `--locked` 参数复测。
 
 ```sh
 npm install --package-lock-only

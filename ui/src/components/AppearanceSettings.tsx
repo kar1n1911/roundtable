@@ -1,4 +1,4 @@
-/** Style, language, font and text size, for the title bar menu and the settings dialog. */
+/** Style, language, font and text size, for the settings dialog. */
 import type { ReactNode } from 'react'
 import { useStudio, useStudioState } from '../app/studio'
 import { LOCALE_SETTINGS, t } from '../i18n'

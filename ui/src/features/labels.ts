@@ -9,33 +9,14 @@ import type {
   WorkspacePermission,
 } from '../protocol/types'
 import type { RoomStatus } from '../state/room-views'
-import type { StudioTab } from '../state/store'
 import { getActiveLocale, localizedLabels, t } from '../i18n'
 
-export const TAB_LABELS = localizedLabels<StudioTab>({
-  convergence: '收敛 · 统一',
-  research: '想法 · 盲审',
-  plan: '计划 · 交付',
-  discussion: '讨论 · 协同',
-  tasks: '任务看板',
-  history: '研究历史',
-  members: '成员与接入',
-})
-
-/** What the user decides on comes first. */
-export const TAB_ORDER: StudioTab[] = [
-  'convergence',
-  'research',
-  'plan',
-  'discussion',
-  'tasks',
-  'history',
-  'members',
-]
+/** The room without a project, where ideas start. The engine always has it. */
+export const IDEA_ROOM = 'main'
 
 export function roomTitle(entry: RoomListEntry): string {
   if (entry.project) return entry.project.name
-  return entry.room === 'main' ? t('无项目讨论') : entry.room
+  return entry.room === IDEA_ROOM ? t('新想法') : entry.room
 }
 
 export const PHASE_LABELS: Readonly<Record<string, string>> = localizedLabels({
@@ -169,12 +150,6 @@ export function shorten(text: string, maxLength = 90): string {
 
 export function joinParts(...parts: (string | false | null | undefined)[]): string {
   return parts.filter(Boolean).join(' · ')
-}
-
-export function formatDuration(totalSeconds: number): string {
-  const minutes = Math.floor(totalSeconds / 60)
-  const seconds = Math.round(totalSeconds % 60)
-  return minutes ? t('{minutes} 分 {seconds} 秒', { minutes, seconds }) : t('{seconds} 秒', { seconds })
 }
 
 /** Board timestamps are UTC without a zone. Today shows only the clock. */

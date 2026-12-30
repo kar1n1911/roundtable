@@ -13,16 +13,39 @@ Implement each UI feature in both clients. For protocol changes, follow the [pro
 
 ## Convergence
 
-Convergence opens first. On macOS, `⌘1` selects it and `⌘2` through `⌘7` select the other workspaces. Both clients follow `room.updated` and load saved runs through the control RPCs. The picker lets you inspect earlier results while a new run continues.
+Both clients use two columns. The left lists projects, starting with New Idea (room `main`), with settings at the bottom. The right shows one studio for the selected project. There are no other pages to choose from. A code plan temporarily covers the studio, and the archive opens on top of it.
 
-React draws SVG edges in [FlowGraph.tsx](../ui/src/features/convergence/FlowGraph.tsx). SwiftUI draws the graph in [ConvergenceFlowCanvas.swift](../hosts/macos/Sources/RoundtableMac/Components/ConvergenceFlowCanvas.swift). Solid lines show dependencies and dashed lines show consultations. Select a proposal, RFC or task to inspect its evidence, including each revision and review. The disagreement table pairs competing positions with decisions. Section lineage links the unified Markdown back to tasks and verifiers. Draft Plan copies the goal and summary into the project’s plan form. The user starts drafting separately.
+`control.project_brief` supplies the project state, and the studio follows it.
+
+| `projectState` | Studio |
+|---|---|
+| `idea_only` | Goal input. A finished result offers `control.materialize_project` |
+| `untouched_project` | Project summary and `control.analyze_project`, or a goal of the user's own |
+| `worked_project` | Latest run and a version picker when there is more than one |
+
+Every state has one input. `OmniComposer.tsx` and `OmniComposerView.swift` choose its actions.
+
+- **Models.** Connected providers appear as chips. `seat-choice.ts` and `SeatChoice.swift` turn them into `nodes`. A single model becomes `:architect` and `:skeptic`. Two or more active seats in the room replace the chips.
+- **Attachments.** Up to five UTF-8 text or code files, each smaller than 32 KiB, travel inside the goal, question or change. Both clients write and read the same markers, so keep `attachments.ts` and `Attachments.swift` identical.
+- **Stage target.** Selecting a stage in the graph opens its evidence in a drawer and points the input at it. Explain calls `control.explain`. Modify & Re-run calls `control.revise_stage`. The hint about what will be recomputed only explains the engine's rules. Clicking the stage again, the close button or `Esc` clears the selection.
+- **Plan banner.** While a plan drafts, runs or needs the user, a banner above the studio opens it.
+
+During a run, the graph and the evidence follow the current stage until the user selects another. After it finishes, the unified document takes the page and disagreements stay collapsed. The drawer sits beside the document when the studio is at least 780 points wide and stacks otherwise.
+
+Both clients follow `room.updated` and load saved runs through the control RPCs. The picker lets you inspect earlier results while a new run continues.
+
+React draws SVG edges in [FlowGraph.tsx](../ui/src/features/convergence/FlowGraph.tsx). SwiftUI draws the graph in [ConvergenceFlowCanvas.swift](../hosts/macos/Sources/RoundtableMac/Components/ConvergenceFlowCanvas.swift). Solid lines show dependencies and dashed lines show consultations. The evidence includes each revision and review. The disagreement table pairs competing positions with decisions. Section lineage links the unified Markdown back to tasks and verifiers. Turn into Code Plan forms a team if the room has none, then drafts a plan from the goal and result. Execution still requires approval.
 
 ## Provider settings
 
 Click the top-bar connection pill to open **Settings → Providers**. Both clients group connected and unavailable providers, show login and version details, and let users test a model or edit its configuration. The status check runs automatically. A model request runs only when the user clicks Test.
 
 - React uses [SettingsModal](../ui/src/components/SettingsModal.tsx) for the web, Windows and Orca Studio. Press `⌘,` or `Ctrl+,` to open it. [ProviderController](../ui/src/features/settings/provider-controller.ts) probes on connection and reconnect, shares pending refreshes and serializes saves.
-- macOS opens [ProvidersSettingsView](../hosts/macos/Sources/RoundtableMac/App/ProvidersSettingsView.swift) in the first Settings tab (`⌘,`). `StudioStore` loads status at startup. The toolbar tooltip lists connected providers, authentication methods and versions. The menu bar, Members, Convergence and `⌘K` also open this tab.
+- macOS opens [ProvidersSettingsView](../hosts/macos/Sources/RoundtableMac/App/ProvidersSettingsView.swift) in the first Settings tab (`⌘,`). `StudioStore` loads status at startup. The toolbar tooltip lists connected providers, authentication methods and versions. The menu bar, the studio and `⌘K` also open this tab.
+
+[AddCustomProvider](../ui/src/features/settings/AddCustomProvider.tsx) and [AddCustomProviderView](../hosts/macos/Sources/RoundtableMac/App/AddCustomProviderView.swift) offer HTTP presets for OpenRouter, DeepSeek, SiliconFlow, Ollama and vLLM / LiteLLM, plus OpenCode, Aider and generic stdin templates. Switching presets clears the key. Both editors preserve quoted arguments, including spaces, and pass `{model}` and `{prompt}` through to the engine. CLI fields select `stdin` or `arg` and name the key variable (`apiKeyEnv`). Manual Models edits `customModels`. Vendor Group controls cross-company review. After a save or confirmed removal (`providers.remove`), the member picker reflects the updated provider list.
+
+Advanced Seats is another settings tab for adding, pausing and editing seats, applying presets and setting project permissions. React implements it in [SeatsSettings.tsx](../ui/src/features/members/SeatsSettings.tsx) and SwiftUI in [SeatsSettingsView.swift](../hosts/macos/Sources/RoundtableMac/App/SeatsSettingsView.swift). The top bar shows a badge only when access goes beyond read-only. Clicking it opens this tab.
 
 ## macOS app
 
@@ -42,13 +65,13 @@ Paths are relative to `hosts/macos/Sources/RoundtableMac/`.
 
 | Directory | Responsibility |
 |---|---|
-| `Models/` | Protocol types, `StudioCommand` and the snapshot projections `StudyView` and `PlanView`. No UI dependencies |
+| `Models/` | Protocol types, `StudioCommand`, the snapshot projections `StudyView` and `PlanView`, and pure rules for seats, stages and attachments. No UI dependencies |
 | `Engine/` | Engine discovery, startup and shutdown, RPC, event streaming and opening projects in external apps |
 | `State/` | One `StudioStore` shared by all views, plus system notifications |
 | `Theme/` | Palettes for four styles, cards and Liquid Glass |
 | `Components/` | Shared controls for Markdown, formulas, diffs, dependency graphs, the command palette and pill selectors |
-| `Workspaces/` | Pages for the seven workspaces |
-| `App/` | App entry point, main window, sidebar, seat bar, toolbar, menu bar popover and settings |
+| `Workspaces/` | The studio with its input, result, evidence and plan banner, plus the code plan and the archive |
+| `App/` | App entry point, main window, project sidebar, toolbar, menu bar popover, file drops and settings |
 
 ### Engine startup and connection
 
@@ -118,19 +141,20 @@ Each use has two guards.
 - `#if compiler(>=6.2)` excludes the APIs at compile time on older Xcode versions.
 - `if #available(macOS 26.0, *)` selects native glass on supported systems. Older systems use translucent materials and highlighted borders.
 
-Use glass for controls that float above content, including the input area, `GlassPills`, command palette, banners and `LiveIsland` status indicator.
+Use glass for controls that float above content, including the input area, `GlassPills`, command palette and banners.
 
 - Keep long text, code and large groups of cards on solid backgrounds with `.card(isSolid: true)`. Only the Liquid Glass style uses glass for other cards and buttons.
 - Place text inside the glass view. Glass can cover sibling content in the same group.
 - Apply `.themedPopover()` to popovers. Toolbar popovers do not inherit the window theme.
 
-### Adding a workspace
+### Extending the studio
 
-1. Add a case to `Workspace` in `State/StudioStore.swift` with a name and icon.
-2. Create a view under `Workspaces/`. Wrap the content in `PageLayout` and apply `.floatingBar()` to the bottom input area.
-3. Add a case to `WorkspaceDetail` in `App/MainWindowView.swift`.
+Prefer the existing studio over another workspace.
 
-The enum supplies the sidebar, menus, shortcuts and command palette.
+- Show details of a run in the drawer. Selection rules live in `Models/StageSelection.swift` and content in `Workspaces/ConvergenceEvidence.swift`.
+- Put new input actions in `OmniComposerView.swift` and their logic in a `StudioStore` extension.
+- Add rarely used options as a tab in `App/SettingsView.swift` with a case in `SettingsTab`.
+- `Workspace` has two cases, `convergence` and `plan`. The sidebar, the Projects menu and `⌘1` to `⌘9` list projects through `orderedRooms`.
 
 ## React UI
 
@@ -147,7 +171,7 @@ Build output goes to `dist/ui`. The last command rebuilds on source changes. Run
 
 ### Appearance and language
 
-Web, Windows and Orca Studio 2.0 use the top-bar Appearance and language popover (`StylePicker.tsx`) and command palette (`⌘K` or `Ctrl+K`, `palette-commands.tsx`). Both use `state/theme.ts` and the current host’s `HostStorage`.
+Web, Windows and Orca Studio 2.0 use Settings → Appearance and language (`AppearanceSettings.tsx`) and the command palette (`⌘K` or `Ctrl+K`, `palette-commands.tsx`). Both use `state/theme.ts` and the current host’s `HostStorage`.
 
 - `rt-ui-locale` stores System (`system`, default), 简体中文 (`zh`) or English (`en`). System checks `navigator.language` for Chinese and falls back to English.
 - `rt-ui-font` stores `theme`, `sans`, `serif`, `rounded` or `mono`. The labels are Style default, Modern sans, Editorial serif, Humanist rounded and Technical mono. The default keeps each style’s font choices.
@@ -164,9 +188,8 @@ Orca’s `panel.tsx` starts with `system`. The panel and worker use `sidebarLoca
 | `state/` | `StudioStore` holds state, `StudioController` exchanges data and `room-views.ts` parses metadata |
 | `app/` | Service setup, React hooks and window layout |
 | `components/` | Shared controls |
-| `features/` | Components grouped by feature |
-| `pages/` | Seven pages |
-| `materials/` | Browser-side text extraction from attachments |
+| `features/` | Components grouped by feature. `convergence` holds the studio, `records` the archive and `settings` the providers |
+| `pages/` | `ConvergencePage.tsx` for the studio and `PlanPage.tsx` for the code plan |
 | `styles/` | Design tokens and styles |
 
 ### HostBridge
@@ -202,12 +225,15 @@ The Swift equivalents are `DiffParser.swift`, `NativeDiffViewer.swift`, `TaskGra
 
 ### Adding a page or style
 
-To add a page, update these files.
+Prefer the studio drawer or a settings tab over a new page. For a settings tab, add the ID to `SettingsTab` in `state/store.ts` and an entry to `PAGES` in `components/SettingsModal.tsx`.
+
+If a full page is unavoidable, follow these steps.
 
 1. Create `XxxPage.tsx` in `pages/` and wrap its content in `PageFrame`.
-2. Add the ID to `StudioTab` in `state/store.ts`.
-3. Follow type errors to add the label in `features/labels.ts`, the icon in `components/WorkspaceRail.tsx` and the page mapping in `app/App.tsx`.
-4. Add the page to `TAB_ORDER` in `features/labels.ts`. Type checking will miss this step.
+2. Add the ID to `StudioView` in `state/store.ts`.
+3. Select the page in `ActivePage` in `app/App.tsx` and open it with `navigate`.
+
+`app/shortcuts.tsx` handles `⌘K` and `⌘,` (`Ctrl` on Windows). The digits 1 to 9 switch projects in the desktop window only, since browsers and Orca use them for tabs.
 
 The four style IDs are `paper`, `minimal`, `obsidian` and `glass`. To add another style, make two changes.
 

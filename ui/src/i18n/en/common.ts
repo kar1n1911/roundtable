@@ -20,21 +20,13 @@ export const COMMON = {
   重新显示: 'Show again',
 
   // Title bar, rail and palette
-  '想法 · 盲审': 'Ideas & studies',
-  '计划 · 交付': 'Plan',
-  '讨论 · 协同': 'Discussion',
-  任务看板: 'Task board',
-  研究历史: 'Study history',
-  成员与接入: 'Members & tools',
   在线: 'Online',
   离线: 'Offline',
   处理中: 'Working',
   'Roundtable · 圆桌': 'Roundtable',
-  项目与导航: 'Projects and navigation',
   页面: 'Pages',
   项目: 'Projects',
   '跳转、切换风格或执行操作': 'Go to a page, change the appearance or run an action',
-  搜索或跳转: 'Search or go to',
   命令面板: 'Command palette',
   搜索命令: 'Search commands',
   '搜索页面、项目、风格或操作': 'Search pages, projects, styles or actions',
@@ -49,7 +41,6 @@ export const COMMON = {
 
   // Appearance and language
   外观与语言: 'Appearance',
-  '外观与语言：{name}': 'Appearance: {name}',
   界面风格: 'Style',
   界面语言: 'Language',
   字体: 'Font',
@@ -80,18 +71,13 @@ export const COMMON = {
   确认: 'Confirm',
   取消: 'Cancel',
   重试: 'Retry',
-  移除: 'Remove',
-  删除: 'Delete',
   无: 'None',
   我: 'Me',
   '、': ', ',
-  '{minutes} 分 {seconds} 秒': '{minutes} min {seconds} s',
-  '{seconds} 秒': '{seconds} s',
   '{month}月{day}日 {clock}': '{day} {month} {clock}',
 
   // Rooms and permission
   无项目讨论: 'No project',
-  打开项目或房间: 'Open a project or room',
   项目目录: 'Project folder',
   绝对路径: 'Absolute path',
   请填写项目目录: 'Enter a project folder',
@@ -125,42 +111,10 @@ export const COMMON = {
 
   // Discussion
   新任务: 'New task',
-  请先输入内容: 'Write something first',
-  讨论内容: 'Message',
-  '向团队发言，@ 可指定成员，写「大家」请全员回应':
-    'Message the team. Use @ to name a member, or write “everyone” to ask them all',
-  '请 {who} 回应': 'Ask {who} to reply',
-  发送: 'Send',
-  '研究或计划进行中，结束后可继续讨论。':
-    'A study or plan is running. You can continue the discussion when it ends.',
-  '还没有讨论。': 'No messages yet.',
-  '{who} 正在回复…': '{who} is replying…',
 
   // Task board
-  全部: 'All',
-  我负责的: 'Mine',
-  等我复核: 'For my review',
-  请先输入任务说明: 'Describe the task first',
-  任务说明: 'Task description',
-  '输入任务说明…': 'Describe a task…',
-  发布任务: 'Add task',
-  '研究或计划进行中，任务暂不可改。':
-    'A study or plan is running. Tasks cannot be changed until it ends.',
-  筛选任务: 'Filter tasks',
-  '没有符合筛选的任务。': 'No tasks match the filter.',
-  '还没有任务。': 'No tasks yet.',
-  '提交证据：完成了什么，如何验证': 'Evidence: what is done and how to verify it',
-  需要修改的原因: 'What has to change, and why',
-  '任务将恢复为待领取，原负责人不再拥有此任务。':
-    'The task goes back to open, and its owner no longer holds it.',
-  '关闭后任务标记为已完成。': 'The task is then marked as done.',
-  '确认{label}任务 #{id}？{warning}': '{label} task #{id}? {warning}',
-  请填写内容: 'Write something first',
-  待分配: 'Unassigned',
-  提交说明: 'Submission',
   待领取: 'Open',
   进行中: 'In progress',
-  待复核: 'In review',
   已完成: 'Done',
   领取: 'Claim',
   退回: 'Release',

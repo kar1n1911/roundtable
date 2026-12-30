@@ -29,7 +29,8 @@ mod tests {
     #[test]
     fn sessions() {
         use crate::*;
-        let registry = ProviderRegistry::with_builtins();
+        let dir = tempfile::tempdir().unwrap();
+        let registry = ProviderRegistry::at(dir.path().into());
         assert_eq!(registry.iter().count(), 6);
         for (id, flag) in [("claude", "--no-session-persistence"), ("codex", "--ephemeral")] {
             let adapter = registry.get(id).unwrap();

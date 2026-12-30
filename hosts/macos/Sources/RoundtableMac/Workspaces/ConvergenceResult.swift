@@ -1,82 +1,138 @@
 import SwiftUI
 
+/// The page to read: the result first, and folded around it why it can be trusted.
 struct ConvergenceResult: View {
     @Environment(StudioStore.self) private var store
     @Environment(\.rtTheme) private var theme
     let run: RunSnapshot
-    @Binding var selection: Evidence
+    var onSelect: (Evidence) -> Void
 
     var body: some View {
-        let rfc = run.rfc.status
         let result = run.delivery.status
+        let digest = RunDigest(run)
         VStack(alignment: .leading, spacing: 14) {
-            Heading(run.charter.spec.title, size: 19)
-            metrics
-            if !result.executiveSummary.isEmpty {
-                NativeMarkdownView(source: result.executiveSummary)
-            }
-            if !rfc.disputesResolved.isEmpty {
-                Heading(tr("分歧与裁决", "Disagreements and decisions"))
-                ForEach(Array(rfc.disputesResolved.enumerated()), id: \.offset) { _, dispute in
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text(dispute.topic).fontWeight(.semibold)
-                        Text(dispute.positions).foregroundStyle(theme.muted)
-                        Label(tr("统一决策", "Decision"), systemImage: "checkmark.circle")
-                            .foregroundStyle(theme.good.ink)
-                        Text(dispute.resolution)
-                    }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).card()
-                }
-            }
-            if !result.unifiedMarkdown.isEmpty {
-                Heading(tr("统一成果", "Unified result"))
-                FlowLayout(spacing: 6) {
-                    Button(tr("复制 Markdown", "Copy Markdown")) {
-                        FilePanels.copy(result.unifiedMarkdown)
-                        store.notify(tr("已复制", "Copied"))
-                    }.rtButton()
-                    if store.project != nil {
-                        Button(tr("转为实施计划", "Draft Plan")) {
-                            store.draft.goal = run.charter.spec.goal + "\n\n" + result.executiveSummary
-                            store.workspace = .plan
-                        }.rtButton(.primary)
-                    }
-                }
+            Heading(run.charter.spec.title, size: 20).textSelection(.enabled)
+            if run.charter.status.phase == "Failed", let last = run.events.last { Warning(last.message) }
+            if !result.executiveSummary.isEmpty { NativeMarkdownView(source: result.executiveSummary) }
+            // An open objection must not hide inside the folded part.
+            if !digest.contested.isEmpty { contested(digest.contested) }
+            if !digest.isEmpty { resolutions(digest) }
+            if let stage = run.target(.result) { StageDialogue(run: run, stage: stage) }
+            if result.unifiedMarkdown.isEmpty {
+                if run.running { progress }
+            } else {
+                actions
                 NativeMarkdownView(source: result.unifiedMarkdown)
-                Heading(tr("章节溯源", "Section lineage"))
-                ForEach(Array(result.lineage.enumerated()), id: \.offset) { _, section in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(section.heading).fontWeight(.semibold)
-                        FlowLayout(spacing: 5) {
-                            ForEach(section.sourceWorkItems, id: \.self) { id in
-                                Button(id) { selection = .work(id) }.rtButton(.secondary)
-                            }
-                        }
-                        if !section.verifiedBy.isEmpty {
-                            Hint(tr("复核：", "Verified by: ") + section.verifiedBy.joined(separator: ", "))
-                        }
-                        ForEach(section.resolvedDisputes, id: \.self) { Text($0) }
-                    }.frame(maxWidth: .infinity, alignment: .leading).card()
-                }
-            } else if run.running {
-                ProgressView().controlSize(.small)
-                Text(run.events.last?.message ?? "").foregroundStyle(theme.muted)
+                if !result.lineage.isEmpty { lineage(result.lineage) }
             }
+            if !run.events.isEmpty { EventTimeline(events: run.events) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var metrics: some View {
-        let attempts = run.workItems.flatMap(\.status.attempts).filter { $0.review != nil }
-        let cross = attempts.count { $0.workerCompany != $0.review?.reviewerCompany }
-        let submitted = run.proposals.count { $0.status.phase == "Submitted" }
-        let integrated = run.workItems.count { $0.status.phase == "Integrated" }
-        return FlowLayout(spacing: 6) {
-            Badge(tr("提案", "Proposals") + " \(submitted)/\(run.proposals.count)")
-            Badge(tr("交叉审阅", "Critiques") + " \(run.rfc.status.critiques.count)")
-            Badge(tr("裁决", "Resolved") + " \(run.rfc.status.disputesResolved.count)")
-            Badge(tr("任务", "Work items") + " \(integrated)/\(run.workItems.count)")
-            Badge(tr("复核", "Reviews") + " \(attempts.count)")
-            Badge(tr("跨公司", "Cross-company") + " \(cross)", \.info)
+    private func contested(_ items: [String]) -> some View {
+        FlowLayout(spacing: 6) {
+            Warning(tr("\(items.count) 项任务仍有复核异议，请先确认", "Work items with open review objections: \(items.count). Check them first."))
+            ForEach(items, id: \.self) { id in Button(id) { onSelect(.work(id)) }.rtButton() }
+        }
+    }
+
+    private func resolutions(_ digest: RunDigest) -> some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 12) {
+                FlowLayout(spacing: 6) {
+                    Badge(tr("提案", "Proposals") + " \(digest.proposals)")
+                    Badge(tr("互评", "Critiques") + " \(digest.critiques)")
+                    Badge(tr("集成任务", "Integrated") + " \(digest.integrated)/\(digest.items)")
+                    Badge(tr("同伴复核", "Peer reviews") + " \(digest.reviews)")
+                    Badge(tr("其中跨公司", "Cross-company") + " \(digest.crossCompany)", \.info)
+                }
+                ForEach(Array(run.rfc.status.disputesResolved.enumerated()), id: \.offset) { _, dispute in
+                    Divider()
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(dispute.topic).fontWeight(.semibold)
+                        Text(dispute.positions).foregroundStyle(theme.muted)
+                        Label(dispute.resolution, systemImage: "checkmark.circle").foregroundStyle(theme.good.ink)
+                    }
+                    .textSelection(.enabled)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 10)
+        } label: {
+            Text(
+                tr(
+                    "已消解 \(digest.resolved) 处分歧 · \(digest.verified) 项分工核验",
+                    "Disagreements resolved: \(digest.resolved) · Work items verified: \(digest.verified)"))
+        }
+    }
+
+    private var actions: some View {
+        HStack(spacing: 8) {
+            Heading(store.projectBrief?.hasProject == false ? tr("统一蓝图", "Unified blueprint") : tr("统一结果", "Unified result"))
+            Spacer(minLength: 6)
+            Button(tr("复制 Markdown", "Copy Markdown"), systemImage: "doc.on.doc") {
+                FilePanels.copy(run.delivery.status.unifiedMarkdown)
+                store.notify(tr("已复制", "Copied"))
+            }
+            .rtButton()
+            if store.project != nil, run.charter.status.phase == "Completed" {
+                ActionButton(tr("转为代码实施计划", "Turn into Code Plan"), kind: .primary) { try await store.draftPlan(from: run) }
+                    .disabled(store.isRoomLocked || !store.isOnline)
+                    .help(tr("先起草计划，批准后才执行。", "Draft first. Execution requires approval."))
+            }
+        }
+        .padding(.top, 6)
+    }
+
+    private var progress: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text(run.events.last?.message ?? "").foregroundStyle(theme.muted)
+        }
+    }
+
+    private func lineage(_ sections: [SectionLineage]) -> some View {
+        DisclosureGroup(tr("章节溯源 · \(sections.count) 节", "Section lineage · \(sections.count)")) {
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+                    Divider()
+                    Text(section.heading).fontWeight(.semibold)
+                    FlowLayout(spacing: 5) {
+                        ForEach(section.sourceWorkItems, id: \.self) { id in
+                            Button(id) { onSelect(.work(id)) }.rtButton()
+                        }
+                        if !section.verifiedBy.isEmpty {
+                            Hint(tr("复核：", "Verified by: ") + section.verifiedBy.joined(separator: ", "))
+                        }
+                    }
+                    ForEach(section.resolvedDisputes, id: \.self) { Hint($0) }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 8)
+        }
+    }
+}
+
+private struct EventTimeline: View {
+    @Environment(\.rtTheme) private var theme
+    var events: [ControlEvent]
+
+    var body: some View {
+        DisclosureGroup(tr("协调事件 · \(events.count)", "Coordination events · \(events.count)")) {
+            LazyVStack(alignment: .leading, spacing: 8) {
+                ForEach(events, id: \.seq) { event in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(event.message)
+                        Hint("#\(event.seq) · \(event.reason) · \(event.kind)/\(event.object) · \(event.at)")
+                    }
+                    .foregroundStyle(event.level == "Warning" ? theme.warn.ink : theme.ink)
+                }
+            }
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 8)
         }
     }
 }

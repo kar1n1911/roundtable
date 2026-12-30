@@ -1,4 +1,5 @@
 /** What each step of the graph says about itself. */
+import { splitAttachments } from './attachments'
 import { Icon } from '../../components/icons'
 import { Peer, useRun } from './bits'
 import { DELIVERY_LABELS, PROPOSAL_LABELS, RFC_LABELS, WORK_LABELS } from './convergence-labels'
@@ -45,12 +46,39 @@ function WorkItemBody({ name }: { name: string }) {
   )
 }
 
+interface StepFlagsProps {
+  isRevised: boolean
+  isAsking: boolean
+  answers: number
+}
+
+/** Marks on the edge of a step: the user changed it, or asked about it. */
+export function StepFlags({ isRevised, isAsking, answers }: StepFlagsProps) {
+  if (!isRevised && !isAsking && !answers) return null
+  return (
+    <span className="cv-flags">
+      {isRevised && (
+        <span className="cv-flag">
+          <Icon name="pencil" size={11} />
+          {t('已修改')}
+        </span>
+      )}
+      {(isAsking || answers > 0) && (
+        <span className={`cv-flag ${isAsking ? 'pulse' : ''}`} title={isAsking ? t('正在解释…') : t('{count} 条解释', { count: answers })}>
+          <Icon name="discussion" size={11} />
+          {isAsking ? t('解释中') : answers}
+        </span>
+      )}
+    </span>
+  )
+}
+
 export function StepBody({ node }: { node: FlowNode }) {
   const { run } = useRun()
   const { charter, rfc, delivery } = run
   switch (node.kind) {
     case 'Charter':
-      return <span className="cv-step-text cv-step-goal">{charter.spec.goal || charter.spec.title}</span>
+      return <span className="cv-step-text cv-step-goal">{splitAttachments(charter.spec.goal).text || charter.spec.title}</span>
     case 'Proposal': {
       const proposal = run.proposals.find((candidate) => candidate.meta.name === node.name)
       if (!proposal) return null

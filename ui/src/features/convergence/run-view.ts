@@ -12,6 +12,9 @@ export interface Selection {
   name: string
 }
 
+export const isSameSelection = (one: Selection | null, other: Selection | null): boolean =>
+  one?.kind === other?.kind && one?.name === other?.name
+
 /** The colour of a company. Unknown companies share one, so a colour never names the wrong one. */
 export function companyKey(company: string | undefined): string {
   const name = (company ?? '').toLowerCase()
@@ -69,6 +72,11 @@ export function countEvidence(run: RunSnapshot) {
     resolved: run.rfc.status.disputesResolved.length,
     integrated: run.workItems.filter((item) => item.status.phase === 'Integrated').length,
     items: run.workItems.length,
+    /** Accepted by somebody else than their author. */
+    verified: run.workItems.filter((item) => {
+      const last = item.status.attempts.at(-1)
+      return item.status.phase === 'Integrated' && last?.review?.verdict === 'OK' && last.review.reviewer !== last.worker
+    }).length,
     reviews: reviews.length,
     crossCompany: attempts.filter(({ review, workerCompany }) => review && review.reviewerCompany !== workerCompany).length,
     sentBack: reviews.filter((review) => review.verdict === 'DISPUTE' && !contested.some((item) => item.status.attempts.at(-1)?.review === review)).length,
@@ -88,6 +96,7 @@ export function defaultSelection(run: RunSnapshot): Selection {
     const item = run.workItems.find(({ status }) => status.phase !== 'Integrated' && status.phase !== 'Open')
     if (item) return { kind: 'WorkItem', name: item.meta.name }
   }
+  if (phase === 'ConvergingRfc') return rfc
   if (phase === 'Unifying') return { kind: 'Delivery', name: run.delivery.meta.name }
   return run.rfc.status.critiques.length || run.rfc.status.sharedContract ? rfc : { kind: 'Charter', name: run.charter.meta.name }
 }

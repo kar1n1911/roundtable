@@ -8,6 +8,7 @@ impl PeerExecutor for MockExecutor {
         Box::pin(async move {
             tokio::task::yield_now().await;
             Ok(match c.stage{
+ Explain=>"根据阶段记录，选择配对采样以减少波动。",
  Proposal if c.peer.runtime=="claude"=>"```json\n{\"thesis\":\"比较均值\",\"proposedTasks\":[\"采样\"],\"markdown\":\"比较两组均值。\"}\n```",
  Proposal=>"比较配对样本的 p95，固定预热次数。",
  Critique=>r#"{"verdict":"DISPUTE","agreements":["配对采样"],"disputes":["均值还是 p95"],"summary":"均值掩盖尾延迟"}"#,

@@ -10,6 +10,11 @@ use std::{path::Path, time::Duration};
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderStatus {
+    pub is_custom: bool,
+    pub args: Vec<String>,
+    pub prompt_mode: String,
+    pub api_key_env: Option<String>,
+    pub custom_models: Vec<String>,
     pub id: String,
     pub label: String,
     pub company: String,
@@ -77,17 +82,26 @@ fn initial(id: &str, cfg: &ProviderConfig) -> Result<ProviderStatus> {
             "Ollama (127.0.0.1:11434/v1) / LM Studio (127.0.0.1:1234/v1)",
         ),
         "chatgpt" => ("ChatGPT OAuth", "OpenAI", "oauth", None, "ChatGPT OAuth"),
+        _ if cfg.custom => (
+            cfg.label.as_deref().unwrap_or(id),
+            cfg.company.as_deref().unwrap_or("Custom"),
+            cfg.kind.as_deref().unwrap_or("cli"),
+            None,
+            "",
+        ),
         _ => rt_infra::bail!("未知供应商"),
     };
+    let binary = (kind == "cli").then(|| cfg.binary(id)).flatten();
+    let installed = kind != "cli" || binary.is_some();
     let binary_path = if kind == "cli" {
-        cfg.binary(id)
+        binary
             .or_else(|| cfg.binary_path.as_ref().map(Into::into))
             .map(|p| p.to_string_lossy().into_owned())
     } else {
         None
     };
-    let installed = kind != "cli" || cfg.binary(id).is_some();
-    let endpoint = if id == "local" {
+
+    let endpoint = if kind == "http" {
         Some(
             local_http::endpoint(cfg, None, "")?
                 .trim_end_matches('/')
@@ -97,6 +111,11 @@ fn initial(id: &str, cfg: &ProviderConfig) -> Result<ProviderStatus> {
         None
     };
     Ok(ProviderStatus {
+        is_custom: cfg.custom,
+        args: cfg.args.clone(),
+        prompt_mode: cfg.prompt_mode.clone().unwrap_or_else(|| "stdin".into()),
+        api_key_env: cfg.api_key_env.clone(),
+        custom_models: cfg.custom_models.clone(),
         id: id.into(),
         label: label.into(),
         company: company.into(),
@@ -114,7 +133,11 @@ fn initial(id: &str, cfg: &ProviderConfig) -> Result<ProviderStatus> {
         has_api_key: cfg.api_key.is_some(),
         masked_api_key: cfg.api_key.as_deref().map(mask),
         default_model: cfg.model(id),
-        models: adapters::catalog(id),
+        models: if cfg.custom || id == "local" {
+            cfg.merged_models(vec![])
+        } else {
+            adapters::catalog(id)
+        },
         disabled_models: cfg.disabled_models.clone(),
         login_command: login.map(String::from),
         install_hint: hint.into(),
@@ -124,24 +147,8 @@ fn initial(id: &str, cfg: &ProviderConfig) -> Result<ProviderStatus> {
 
 async fn probe(s: &mut ProviderStatus, cfg: &ProviderConfig, dir: &Path) {
     match s.id.as_str() {
-        "local" => match local_http::models(cfg, None).await {
-            Ok(ids) => {
-                s.models = ids;
-                s.authenticated = true;
-                s.auth_method = Some(
-                    if s.has_api_key {
-                        "HTTP + API Key"
-                    } else {
-                        "Local HTTP"
-                    }
-                    .into(),
-                )
-            }
-            Err(err) => {
-                s.state = "unreachable".into();
-                s.diagnostic = Some(err.to_string())
-            }
-        },
+        _ if s.kind == "http" => local_http::probe(s, cfg).await,
+        _ if s.is_custom => crate::cli_probe::custom(s).await,
         "chatgpt" => {
             s.authenticated = chatgpt_oauth::signed_in(dir);
             if s.authenticated {
@@ -200,8 +207,23 @@ pub async fn status(dir: &Path, id: &str, cfg: ProviderConfig) -> Result<Provide
 
 pub async fn statuses(dir: &Path) -> Result<Vec<ProviderStatus>> {
     let configs = config::load(dir)?;
-    let check = |id| status(dir, id, configs.get(id).cloned().unwrap_or_default());
-    let [a, b, c, d, e] = config::IDS;
-    let (a, b, c, d, e) = tokio::join!(check(a), check(b), check(c), check(d), check(e));
-    Ok(vec![a?, b?, c?, d?, e?])
+    let mut ids = config::IDS.map(String::from).to_vec();
+    ids.extend(
+        configs
+            .iter()
+            .filter(|(_, c)| c.custom)
+            .map(|(id, _)| id.clone()),
+    );
+    let mut jobs = tokio::task::JoinSet::new();
+    for (index, id) in ids.into_iter().enumerate() {
+        let dir = dir.to_owned();
+        let cfg = configs.get(&id).cloned().unwrap_or_default();
+        jobs.spawn(async move { (index, status(&dir, &id, cfg).await) });
+    }
+    let mut rows = vec![];
+    while let Some(row) = jobs.join_next().await {
+        rows.push(row?);
+    }
+    rows.sort_by_key(|r| r.0);
+    rows.into_iter().map(|(_, result)| result).collect()
 }

@@ -1,9 +1,10 @@
 /** Settings page: which models Roundtable can reach, and how to connect the others. */
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useStudio, useStudioState } from '../../app/studio'
-import { Button, Hint, ResourceStatus } from '../../components/ui'
+import { Button, Hint, ResourceStatus, Row } from '../../components/ui'
 import { t } from '../../i18n'
 import type { ProviderStatus } from '../../protocol/types'
+import { AddCustomProvider } from './AddCustomProvider'
 import { ProviderCard } from './ProviderCard'
 import { isConnected } from './provider-view'
 
@@ -16,6 +17,17 @@ export function ProvidersSettings() {
   const providers = useStudioState((state) => state.providerStatuses)
   const { checking, checked, failure } = useStudioState((state) => state.providerCheck)
   const [expandedId, setExpandedId] = useState('')
+  const [adding, setAdding] = useState(false)
+  const [addedId, setAddedId] = useState('')
+  const list = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (addedId) list.current?.querySelector(`[data-provider="${addedId}"]`)?.scrollIntoView()
+  }, [addedId])
+  const showAdded = (id: string) => {
+    setAdding(false)
+    setExpandedId(id)
+    setAddedId(id)
+  }
   const connected = providers.filter(isConnected)
   const others = providers.filter((provider) => !isConnected(provider))
   const card = (provider: ProviderStatus) => (
@@ -34,14 +46,22 @@ export function ProvidersSettings() {
             ? t('已连接 {n} / {total} 个模型入口', { n: connected.length, total: providers.length })
             : checking && t('正在检测本机的 CLI 和登录状态…')}
         </p>
-        <Button icon="refresh" disabled={checking} onPress={() => controller.refresh()}>
-          {checking ? t('检测中…') : t('重新检测')}
-        </Button>
+        <Row>
+          {checked && !adding && (
+            <Button icon="plus" onPress={() => setAdding(true)}>
+              {t('添加自定义接入')}
+            </Button>
+          )}
+          <Button icon="refresh" disabled={checking} onPress={() => controller.refresh()}>
+            {checking ? t('检测中…') : t('重新检测')}
+          </Button>
+        </Row>
       </div>
+      {adding && <AddCustomProvider onAdded={showAdded} onCancel={() => setAdding(false)} />}
       {failure && <ResourceStatus failure={failure} loadingText="" retry={() => void controller.refresh()} />}
       {/* One flat list, so a card keeps its state when it moves to the other section. */}
       {checked && (
-        <div className="flex flex-col gap-2">
+        <div ref={list} className="flex flex-col gap-2">
           {[
             <SectionTitle key="section:connected">{t('已连接')}</SectionTitle>,
             !connected.length && (

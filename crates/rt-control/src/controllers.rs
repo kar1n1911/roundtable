@@ -15,6 +15,7 @@ use tokio_util::sync::CancellationToken;
 const CALL_LIMIT: Duration = Duration::from_secs(300);
 
 pub(crate) struct Engine {
+    pub revision: Option<crate::revision::Revision>,
     pub permission: rt_protocol::WorkspacePermission,
     pub ports: std::collections::HashMap<String, Option<u16>>,
     pub run: RunSnapshot,
@@ -62,10 +63,34 @@ impl Engine {
         match s.charter.status.phase.as_str() {
             "Proposing" => {
                 if let Some(i) = s.proposals.iter().position(|p| p.status.phase == "Pending") {
-                    return Ok(Some(Job(Proposal, i, i)));
+                    let author = s
+                        .nodes
+                        .iter()
+                        .position(|n| {
+                            n.meta.name == s.proposals[i].spec.peer && n.status.state == "Ready"
+                        })
+                        .or_else(|| {
+                            s.nodes.iter().position(|n| {
+                                n.spec.company == s.proposals[i].spec.company
+                                    && n.status.state == "Ready"
+                            })
+                        })
+                        .unwrap_or(peer);
+                    return Ok(Some(Job(Proposal, author, i)));
                 }
                 if !idle {
                     return Ok(None);
+                }
+                if let Some(change) = &self.revision
+                    && change.kind == "proposal"
+                {
+                    ensure!(
+                        s.proposals
+                            .iter()
+                            .any(|p| (p.meta.name == change.id || p.spec.peer == change.id)
+                                && p.status.phase == "Submitted"),
+                        "提案修订失败"
+                    );
                 }
                 s.charter.update().phase = "ConvergingRfc".into();
                 s.rfc.update().phase = "Critiquing".into();
@@ -143,7 +168,7 @@ impl Engine {
             stage,
             peer: s.nodes[peer].spec.clone(),
             cwd: s.charter.spec.cwd.clone().into(),
-            prompt: prompts::build(s, job)?,
+            prompt: prompts::build(s, job, self.revision.as_ref())?,
             object: object.clone(),
             attempt: s.work_items.get(i).map_or(0, |w| w.status.attempts.len()),
         };

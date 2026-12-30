@@ -1,11 +1,12 @@
 /** The complete `POST /api/rpc` method table: parameters and result per method. */
 import type { StudioCommand } from './commands'
-import type { RunSnapshot, RunSummary } from './control'
+import type { ProjectBrief, RunKind, RunSnapshot, RunSummary, StageTargetKind } from './control'
 import type { ConfigureProviderInput, ProviderStatus, ProviderTestResult } from './providers'
 import type {
   McpTargetInfo,
   ModelCatalog,
   PlanDiffView,
+  ProjectRef,
   ProviderInfo,
   PublishedDocument,
   RoomListEntry,
@@ -13,6 +14,13 @@ import type {
   StudyHistoryItem,
   WorkflowTemplate,
 } from './types'
+
+interface StageParams {
+  room: string
+  runId?: string | null
+  targetKind: StageTargetKind
+  targetId: string
+}
 
 export interface RpcMethodMap {
   'studio.command': { params: StudioCommand; result: RoomSnapshot }
@@ -30,6 +38,8 @@ export interface RpcMethodMap {
   /** Looks for the CLIs, their logins and the local server. */
   'providers.status': { params: Record<string, never>; result: { providers: ProviderStatus[] } }
   'providers.configure': { params: ConfigureProviderInput; result: { provider: ProviderStatus } }
+  /** Only custom providers can be removed. */
+  'providers.remove': { params: { id: string }; result: { ok: boolean; providers: ProviderStatus[] } }
   'providers.test': { params: { id: string; model?: string | null }; result: ProviderTestResult }
   'workflows.list': { params: { room: string }; result: { items: WorkflowTemplate[] } }
   'workflows.save': {
@@ -43,11 +53,26 @@ export interface RpcMethodMap {
   'control.runs': { params: { room: string }; result: { runs: RunSummary[] } }
   /** Without a run ID, the engine answers with the active run or else the latest one. */
   'control.snapshot': { params: { room: string; runId?: string | null }; result: RunSnapshot }
+  /** `nodes` names providers, with an optional role as in `claude:skeptic`. */
   'control.start': {
-    params: { room: string; goal: string; title?: string; nodes?: string[] }
+    params: { room: string; goal: string; title?: string; kind?: RunKind; nodes?: string[] }
     result: RunSnapshot
   }
   'control.cancel': { params: { room: string }; result: RunSnapshot }
+  'control.project_brief': { params: { room: string }; result: ProjectBrief }
+  'control.analyze_project': {
+    params: { room: string; focus?: string | null; nodes?: string[] }
+    result: RunSnapshot
+  }
+  /** Answers only when the model has, which can take minutes. */
+  'control.explain': { params: StageParams & { question: string }; result: RunSnapshot }
+  /** Starts a new run that keeps every result the change does not touch. */
+  'control.revise_stage': { params: StageParams & { instruction: string; nodes?: string[] }; result: RunSnapshot }
+  /** Creates a Git project with the blueprint of a finished run, and a room for it. */
+  'control.materialize_project': {
+    params: { sourceRoom: string; runId?: string | null; path: string }
+    result: { room: string; project: ProjectRef; runId: string }
+  }
   'plan.diff': { params: { room: string }; result: PlanDiffView }
   'mcp.targets': { params: Record<string, never>; result: { targets: McpTargetInfo[] } }
   'mcp.install': { params: { target: string }; result: { targets: McpTargetInfo[] } }

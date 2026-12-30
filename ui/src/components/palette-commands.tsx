@@ -1,9 +1,11 @@
 /** What the command palette offers, and how a query finds it. */
 import type { Studio } from '../app/create-studio'
-import { TAB_LABELS, TAB_ORDER, roomTitle } from '../features/labels'
+import { roomTitle } from '../features/labels'
 import { formTeam } from '../features/members/member-info'
+import { orderedRooms } from '../features/rooms/room-order'
 import { isConnected } from '../features/settings/provider-view'
 import { LOCALE_SETTINGS, type Message, t } from '../i18n'
+import { readPlan } from '../state/room-views'
 import type { StudioState } from '../state/store'
 import {
   FONTS,
@@ -74,23 +76,43 @@ async function checkProviders({ notify, providers, store }: Studio): Promise<voi
 }
 
 export function listCommands(studio: Studio, state: Readonly<StudioState>): PaletteCommand[] {
-  const hasPageKeys = studio.bridge.capabilities.inDesktopWindow
-  const pages = TAB_ORDER.map((tab, index) => ({
-    id: `tab:${tab}`,
-    group: t('页面'),
-    label: TAB_LABELS[tab],
-    hint: tab === state.activeTab ? t('当前页面') : hasPageKeys ? `${SHORTCUT_KEY} ${index + 1}` : tab,
-    keywords: tab,
-    icon: tab,
-    run: () => studio.navigate(tab),
-  }))
-  const rooms = state.rooms.map((entry) => ({
+  const pages: PaletteCommand[] = [
+    {
+      id: 'page:studio',
+      group: t('页面'),
+      label: t('工作台'),
+      hint: state.view === 'studio' ? t('当前页面') : 'studio',
+      keywords: 'studio',
+      icon: 'convergence',
+      run: () => studio.navigate('studio'),
+    },
+    {
+      id: 'page:records',
+      group: t('页面'),
+      label: t('过往记录'),
+      hint: 'history',
+      icon: 'history',
+      run: () => studio.store.update({ recordsOpen: true }),
+    },
+  ]
+  if (state.snapshot && readPlan(state.snapshot)) {
+    pages.push({
+      id: 'page:plan',
+      group: t('页面'),
+      label: t('代码执行计划'),
+      hint: state.view === 'plan' ? t('当前页面') : 'plan',
+      keywords: 'plan delivery 交付',
+      icon: 'plan',
+      run: () => studio.navigate('plan'),
+    })
+  }
+  const rooms = orderedRooms(state).map((entry) => ({
     id: `room:${entry.room}`,
     group: t('项目'),
     label: roomTitle(entry),
     hint: entry.room === state.room ? t('当前项目') : (entry.project?.path ?? entry.room),
     icon: entry.project ? ('folder' as const) : ('lounge' as const),
-    run: () => studio.controller.selectRoom(entry.room),
+    run: () => studio.openRoom(entry.room),
   }))
   const actions: PaletteCommand[] = [
     {
@@ -100,6 +122,15 @@ export function listCommands(studio: Studio, state: Readonly<StudioState>): Pale
       hint: 'auto team',
       icon: 'team',
       run: () => formTeam(studio),
+    },
+    {
+      id: 'action:seats',
+      group: t('操作'),
+      label: t('高级席位与项目权限'),
+      hint: 'seats',
+      keywords: 'members permission 成员 权限',
+      icon: 'members',
+      run: () => studio.openSettings('seats'),
     },
     {
       id: 'action:settings',

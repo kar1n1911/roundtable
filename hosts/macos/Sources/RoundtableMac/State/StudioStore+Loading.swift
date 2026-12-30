@@ -52,15 +52,12 @@ extension StudioStore {
         guard !room.isEmpty else { return try await loadAll() }
         let room = room
         async let rooms = rpc.rooms()
-        async let workflows = rpc.workflows(room: room)
         async let providers = rpc.providers()
         try await loadSnapshot()
         try? await refreshControl(room)
+        try? await loadHistory()
         self.rooms = try await rooms.rooms
-        let loadedWorkflows = try await workflows
-        if room == self.room { self.workflows = loadedWorkflows }
         self.providers = try await providers
-        if workspace == .history { try await loadHistory() }
         await loadOtherStatuses()
     }
 
@@ -114,10 +111,10 @@ extension StudioStore {
         snapshotVersion += 1
         controlRuns = []
         selectedControlRunId = nil
+        projectBrief = nil
         controlSnapshot = nil
         snapshot = nil
         history = []
-        workflows = []
         openedRound = nil
     }
 

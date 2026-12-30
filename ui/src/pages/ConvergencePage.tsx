@@ -1,82 +1,123 @@
-/** 「收敛 · 统一」: give a goal, follow how several models converge, read the one result. */
-import { useState } from 'react'
-import { useStudio, useStudioState } from '../app/studio'
+/** 「工作台」: the result to read, the way it came about, and one input for everything. */
+import { useEffect, useState } from 'react'
+import { useSnapshot, useStudio, useStudioState } from '../app/studio'
 import { PageFrame } from '../components/PageFrame'
-import { Button, Card, Hint, ResourceStatus, Row } from '../components/ui'
+import { ResourceStatus } from '../components/ui'
 import { RunProvider } from '../features/convergence/bits'
 import { Evidence } from '../features/convergence/Evidence'
 import { FlowGraph } from '../features/convergence/FlowGraph'
+import { OmniComposer } from '../features/convergence/OmniComposer'
 import { ResultColumn } from '../features/convergence/ResultColumn'
-import { GoalComposer, RunStatus } from '../features/convergence/RunControls'
-import { type Selection, defaultSelection, hasSelection } from '../features/convergence/run-view'
+import { RunStatus } from '../features/convergence/RunControls'
+import { type Selection, defaultSelection, hasSelection, isSameSelection } from '../features/convergence/run-view'
+import { PlanBanner } from '../features/plan/PlanBanner'
+import { MaterializeBar } from '../features/projects/MaterializeBar'
+import { IdeaIntro, ProjectIntro } from '../features/projects/ProjectIntro'
 import type { RunSnapshot } from '../protocol/types'
 import { t } from '../i18n'
 
-function RunView({ run }: { run: RunSnapshot }) {
-  /** Null follows the run: the step in progress is shown until the user picks one. */
-  const [chosen, setChosen] = useState<Selection | null>(null)
-  const selection = chosen && hasSelection(run, chosen) ? chosen : defaultSelection(run)
-  const select = (next: Selection) => {
-    setChosen(next)
-    const evidence = document.getElementById('convergence-evidence')
-    // Only when the click would otherwise change nothing the user can see.
-    const isOutOfView = evidence && evidence.getBoundingClientRect().top > window.innerHeight * 0.8
-    if (isOutOfView) evidence.scrollIntoView({ block: 'start' })
-  }
-  return (
-    <RunProvider value={{ run, selection, select }}>
-      <FlowGraph />
-      <div className="cv-reading">
-        <ResultColumn />
-        <Evidence />
-      </div>
-    </RunProvider>
-  )
+interface StageChoice {
+  runId: string
+  /** Null after the user closed the stage. */
+  selection: Selection | null
 }
 
-function EmptyState({ run }: { run: RunSnapshot }) {
-  const { navigate } = useStudio()
-  const seats = run.nodes.map(({ meta }) => meta.name).join(t('、'))
+/** Scrolls just far enough to read an element, so that the graph above it stays in sight. */
+function reveal(id: string): void {
+  const element = document.getElementById(id)
+  const page = element?.closest('.page-scroller')
+  if (!element || !page) return
+  const { top, bottom } = element.getBoundingClientRect()
+  const view = page.getBoundingClientRect()
+  const hidden = top - (view.bottom - view.height * 0.45)
+  if (hidden > 0) page.scrollBy({ top: hidden })
+  else if (bottom < view.top + 60) element.scrollIntoView({ block: 'start' })
+}
+
+/** The result is not a stage beside the text, it is the text. */
+const isStage = (selection: Selection | null) => selection !== null && selection.kind !== 'Delivery'
+const placeOf = (selection: Selection | null) => (isStage(selection) ? 'convergence-evidence' : 'convergence-result')
+
+/** Escape belongs to an open dialog, or to an input method, before it closes the stage. */
+function useEscape(isActive: boolean, close: () => void): void {
+  useEffect(() => {
+    if (!isActive) return
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return
+      if (event.defaultPrevented || document.querySelector('dialog[open]')) return
+      close()
+    }
+    window.addEventListener('keydown', handleKey)
+    return () => window.removeEventListener('keydown', handleKey)
+  })
+}
+
+/** Without a choice, a run in progress shows its current stage and a finished one its result. */
+function useStageChoice(run: RunSnapshot) {
+  const [choice, setChoice] = useState<StageChoice | null>(null)
+  // A choice belongs to one run. The next one starts without it.
+  const isCurrent = choice?.runId === run.runId && (!choice.selection || hasSelection(run, choice.selection))
+  const chosen = isCurrent ? choice.selection : null
+  const selection = isCurrent ? chosen : run.running ? defaultSelection(run) : null
+  const close = () => setChoice({ runId: run.runId, selection: null })
+  useEscape(selection !== null, close)
+  useEffect(() => {
+    if (choice?.selection) reveal(placeOf(choice.selection))
+  }, [choice])
+  return {
+    selection,
+    target: chosen,
+    close,
+    select: (next: Selection) =>
+      isSameSelection(next, selection) ? close() : setChoice({ runId: run.runId, selection: next }),
+  }
+}
+
+function Workbench({ run }: { run: RunSnapshot }) {
+  const { project } = useSnapshot()
+  const { selection, target, select, close } = useStageChoice(run)
+  const isBlueprint = !project && run.charter.status.phase === 'Completed' && run.delivery.status.unifiedMarkdown !== ''
+  useEffect(() => {
+    // Another run is read from its start, wherever the previous one was left.
+    document.querySelector('.page-scroller')?.scrollTo({ top: 0 })
+  }, [run.runId])
+  const composer = <OmniComposer run={run} target={target} onAsk={() => reveal(placeOf(target))} onClear={close} />
+  if (!run.runId) {
+    return (
+      <PageFrame wide footer={composer}>
+        <PlanBanner />
+        {project ? <ProjectIntro /> : <IdeaIntro />}
+      </PageFrame>
+    )
+  }
   return (
-    <div className="flex flex-col gap-2 pt-[6vh]">
-      <h2 className="text-[28px] leading-tight">{t('把多个模型的意见收敛成一个结果')}</h2>
-      <Hint>{t('成员先独立提案，再匿名互评、消解分歧，然后分工执行并互相复核，最后合成一份结果。')}</Hint>
-      {seats ? (
-        <Hint>{t('将由 {seats} 参与。', { seats })}</Hint>
-      ) : (
-        <Row>
-          <Hint>{t('本房间还没有可用的成员。')}</Hint>
-          <Button icon="members" onPress={() => navigate('members')}>
-            {t('管理成员')}
-          </Button>
-        </Row>
-      )}
-    </div>
+    <PageFrame wide="full" footer={composer}>
+      <RunProvider value={{ run, selection, select, close }}>
+        <PlanBanner />
+        <RunStatus run={run} />
+        {isBlueprint && <MaterializeBar run={run} />}
+        <FlowGraph />
+        <div className="cv-reading" data-open={isStage(selection)}>
+          <ResultColumn />
+          {selection && isStage(selection) && <Evidence selection={selection} />}
+        </div>
+      </RunProvider>
+    </PageFrame>
   )
 }
 
 export function ConvergencePage() {
   const { convergence } = useStudio()
   const { run, failure } = useStudioState((state) => state.convergence)
-  if (!run) {
-    return (
-      <PageFrame>
-        <ResourceStatus
-          failure={failure}
-          loadingText={t('正在读取收敛记录…')}
-          retry={() => void convergence.refresh()}
-        />
-      </PageFrame>
-    )
-  }
+  if (run) return <Workbench run={run} />
   return (
-    <PageFrame wide={run.runId ? 'full' : true}>
-      <Card className="flex flex-col gap-3">
-        <RunStatus run={run} />
-        <GoalComposer />
-      </Card>
-      {/* The key drops the selection when another run is opened. */}
-      {run.runId ? <RunView key={run.runId} run={run} /> : <EmptyState run={run} />}
+    <PageFrame>
+      <PlanBanner />
+      <ResourceStatus
+        failure={failure}
+        loadingText={t('正在读取收敛记录…')}
+        retry={() => void convergence.refresh()}
+      />
     </PageFrame>
   )
 }

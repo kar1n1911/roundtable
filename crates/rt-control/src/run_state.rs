@@ -60,7 +60,10 @@ impl Engine {
     }
 }
 
-pub(crate) fn initial(run_id: String, spec: CharterSpec, nodes: Vec<PeerNode>) -> RunSnapshot {
+pub(crate) fn initial(run_id: String, mut spec: CharterSpec, nodes: Vec<PeerNode>) -> RunSnapshot {
+    if spec.kind.is_empty() {
+        spec.kind = "goal".into();
+    }
     let running = !run_id.is_empty();
     let proposals = nodes
         .iter()
@@ -82,6 +85,9 @@ pub(crate) fn initial(run_id: String, spec: CharterSpec, nodes: Vec<PeerNode>) -
         .collect();
     let synthesizer_capable = nodes.iter().map(|n| n.meta.name.clone()).collect();
     RunSnapshot {
+        explanations: vec![],
+        parent_run_id: None,
+        revised_target: None,
         run_id,
         running,
         nodes,

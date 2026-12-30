@@ -1,8 +1,11 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useStudioState } from '../../app/studio'
 import { Card, Hint } from '../../components/ui'
 import { useRun } from './bits'
-import { type FlowNode, NODE_HEIGHT, layoutFlow } from './flow-layout'
-import { StepBody } from './StepBody'
+import { NODE_HEIGHT, layoutFlow } from './flow-layout'
+import { isSameSelection } from './run-view'
+import { explanationsOf, parseTarget, pendingFor } from './stage-target'
+import { StepBody, StepFlags } from './StepBody'
 import { t } from '../../i18n'
 
 /** The graph fills its box, and scrolls sideways when the steps need more room. */
@@ -33,14 +36,15 @@ function stageLabel(column: number, columns: number): string | undefined {
 export function FlowGraph() {
   const { run, selection, select } = useRun()
   const { box, width } = useWidth()
+  const asking = useStudioState((state) => state.convergence.asking)
+  const revised = parseTarget(run.revisedTarget)
   const layout = useMemo(() => layoutFlow(run, width), [run, width])
   const step = (layout.width - layout.nodeWidth) / (layout.columns - 1)
-  const isSelected = (node: FlowNode) => selection.kind === node.kind && selection.name === node.name
   return (
     <Card className="flex flex-col gap-2">
       <div className="flex flex-wrap items-baseline gap-x-3">
         <h2 className="text-[15px]">{t('收敛过程')}</h2>
-        <Hint>{t('实线是结果的流向，虚线是成员之间的提问。点击任一步骤查看原文。')}</Hint>
+        <Hint>{t('点击任一步骤，查看原文、追问或修改')}</Hint>
       </div>
       <div className="cv-flow" ref={box}>
         <div style={{ width: layout.width }}>
@@ -71,11 +75,16 @@ export function FlowGraph() {
                 className="cv-step"
                 data-kind={node.kind}
                 data-state={node.state}
-                aria-pressed={isSelected(node)}
+                aria-pressed={isSameSelection(node, selection)}
                 style={{ left: node.x, top: node.y, width: layout.nodeWidth, height: NODE_HEIGHT }}
                 onClick={() => select({ kind: node.kind, name: node.name })}
               >
                 <StepBody node={node} />
+                <StepFlags
+                  isRevised={isSameSelection(node, revised)}
+                  isAsking={pendingFor(asking, run, node) !== null}
+                  answers={explanationsOf(run, node).length}
+                />
               </button>
             ))}
           </div>

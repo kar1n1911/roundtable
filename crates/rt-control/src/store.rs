@@ -19,6 +19,7 @@ use tokio_util::sync::CancellationToken;
 #[serde(rename_all = "camelCase")]
 pub struct RunRequest {
     pub goal: String,
+    pub kind: Option<String>,
     pub title: Option<String>,
     pub cwd: Option<PathBuf>,
     pub nodes: Option<Vec<String>>,
@@ -36,7 +37,7 @@ pub struct ControlPlane {
     pub settings: RoomSettings,
     pub(crate) executor: Arc<dyn PeerExecutor>,
     active: Mutex<Option<Active>>,
-    events: broadcast::Sender<String>,
+    pub(crate) events: broadcast::Sender<String>,
     pub defaults: Option<Vec<String>>,
     pub cwd: Option<PathBuf>,
     pub verbose: bool,
@@ -78,12 +79,8 @@ impl ControlPlane {
         req: RunRequest,
         settings: &RoomSettings,
     ) -> Result<RunSnapshot> {
-        let mut active = self.active.lock().unwrap();
-        ensure!(
-            active.as_ref().is_none_or(|a| a.done.borrow().is_some()),
-            "已有运行中的任务"
-        );
         ensure!(!req.goal.trim().is_empty(), "目标不能为空");
+        let has_project = settings.project.is_some() || self.cwd.is_some() || req.cwd.is_some();
         let cwd = req
             .cwd
             .or(self.cwd.clone())
@@ -105,15 +102,56 @@ impl ControlPlane {
             let start: String = req.goal.chars().take(48).collect();
             if cut { start + "…" } else { start }
         });
+        let kind = req
+            .kind
+            .unwrap_or_else(|| if has_project { "goal" } else { "idea" }.into());
+        ensure!(
+            matches!(kind.as_str(), "idea" | "goal" | "project_analysis"),
+            "无效目标类型"
+        );
+        ensure!(
+            kind != "project_analysis" || settings.project.is_some(),
+            "请先打开项目"
+        );
         let spec = CharterSpec {
+            kind,
             title,
             goal: req.goal,
             cwd: cwd.to_string_lossy().into(),
         };
         let id = uuid::Uuid::new_v4().to_string();
+        let permission = if spec.kind == "project_analysis" {
+            rt_protocol::WorkspacePermission::Read
+        } else {
+            permission
+        };
+        self.launch(initial(id, spec, nodes), settings, permission, None)
+    }
+    pub(crate) fn launch(
+        self: &Arc<Self>,
+        mut run: RunSnapshot,
+        settings: &RoomSettings,
+        permission: rt_protocol::WorkspacePermission,
+        revision: Option<crate::revision::Revision>,
+    ) -> Result<RunSnapshot> {
+        let mut active = self.active.lock().unwrap();
+        ensure!(
+            active.as_ref().is_none_or(|a| a.done.borrow().is_some()),
+            "已有运行中的任务"
+        );
+        let id = run.run_id.clone();
         let lease = Lease::acquire(&self.dir, &id)?;
-        let mut run = initial(id.clone(), spec, nodes);
-        self.record(&mut run, "Started", "Charter", "goal", "开始独立提案")?;
+        if let Some(change) = &revision {
+            self.record(
+                &mut run,
+                "StageRevised",
+                &change.kind,
+                &change.id,
+                &change.instruction,
+            )?;
+        } else {
+            self.record(&mut run, "Started", "Charter", "goal", "开始独立提案")?;
+        }
         let cancel = CancellationToken::new();
         let (tx, done) = watch::channel(None);
         *active = Some(Active {
@@ -122,6 +160,7 @@ impl ControlPlane {
             done,
         });
         let mut engine = Engine {
+            revision,
             permission,
             ports: settings
                 .members
@@ -220,12 +259,17 @@ impl ControlPlane {
             eprintln!("{} {} {} {}", event.seq, reason, object, message)
         }
         s.events.push(event);
-        fs::create_dir_all(&self.dir)?;
-        let mut tmp = tempfile::NamedTempFile::new_in(&self.dir)?;
-        serde_json::to_writer(&mut tmp, s)?;
-        tmp.persist(self.dir.join(format!("{}.json", s.run_id)))?;
-        (self.notify)(&self.room);
-        let _ = self.events.send(s.run_id.clone());
-        Ok(())
+        let _lock = self.edit_lock()?;
+        // Explanations may arrive from another process while a job is running.
+        let path = self.dir.join(format!("{}.json", s.run_id));
+        if path.is_file() {
+            let previous: RunSnapshot = serde_json::from_slice(&fs::read(path)?)?;
+            if previous.explanations.len() > s.explanations.len() {
+                s.charter.meta.resource_version +=
+                    (previous.explanations.len() - s.explanations.len()) as u64;
+                s.explanations = previous.explanations;
+            }
+        }
+        self.persist(s)
     }
 }

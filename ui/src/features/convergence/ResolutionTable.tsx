@@ -12,7 +12,7 @@ export function ResolutionTable() {
   const peers = [...new Set([...run.proposals.map(({ spec }) => spec.peer), ...run.nodes.map(({ meta }) => meta.name)])]
   return (
     <section className="flex flex-col gap-2">
-      <h2 className="text-[17px]">{t('分歧消解对照表')}</h2>
+      <h3 className="text-[15px]">{t('分歧消解对照表')}</h3>
       {disputesResolved.length === 0 ? (
         <Hint>{t('这次运行没有需要消解的分歧。')}</Hint>
       ) : (

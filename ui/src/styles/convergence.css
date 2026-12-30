@@ -25,7 +25,7 @@
 .cv-node-state[data-state='Busy'] { color: var(--rt-info); }
 .cv-node-state[data-state='Degraded'] { color: var(--rt-danger); }
 
-.cv-goal {
+textarea.cv-goal {
   max-height: 180px;
   resize: none;
   field-sizing: content;
@@ -145,7 +145,7 @@
 .cv-facts div { display: flex; gap: 6px; min-width: 0; }
 .cv-facts dd { color: var(--rt-ink); overflow-wrap: anywhere; }
 
-/* The side panels change the width of the page, so its own width decides on the columns. */
+/* The rail changes the width of the page, so its own width decides on the columns. */
 .cv-reading { display: grid; gap: 24px 20px; align-items: start; grid-template-columns: minmax(0, 1fr); }
 
 .cv-resolutions { width: 100%; table-layout: fixed; border-collapse: collapse; }
@@ -164,7 +164,13 @@
 .cv-lineage dt { color: var(--rt-muted); }
 .cv-lineage dd { display: flex; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
 
-.cv-evidence > .card-core { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.cv-result { display: flex; flex-direction: column; gap: 20px; min-width: 0; width: 100%; max-width: 56rem; margin-inline: auto; scroll-margin-top: 12px; }
+.cv-fold { padding: 7px 0; border-top: 1px solid var(--rt-line); }
+.cv-result > .cv-fold { border-bottom: 1px solid var(--rt-line); }
+
+.cv-evidence-close { position: absolute; z-index: 1; top: 8px; right: 8px; }
+.cv-evidence-body > header { padding-right: 36px; }
+.cv-evidence > .card-core { position: relative; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 .cv-evidence-body { display: flex; flex-direction: column; gap: 18px; min-height: 0; padding: 16px; overflow-y: auto; }
 .cv-evidence-body > * { flex: none; }
 .cv-segment[aria-pressed='true'] { background: var(--rt-surface); color: var(--rt-ink); box-shadow: 0 0 0 1px var(--rt-line); }
@@ -175,15 +181,19 @@
 .cv-review { background: var(--rt-good-tint); }
 .cv-review[data-verdict='DISPUTE'] { background: var(--rt-danger-tint); }
 
-.cv-events { flex: none; padding: 6px 16px; border-top: 1px solid var(--rt-line); }
 .cv-events ol { max-height: 34vh; overflow-y: auto; font-size: 12px; }
 .cv-events li { display: flex; gap: 10px; padding-block: 5px; border-top: 1px solid var(--rt-line); }
 .cv-events li[data-level='Warning'] b { color: var(--rt-warn); }
 
 @container page (min-width: 780px) {
-  .cv-reading { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .cv-reading[data-open='true'] { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
   .cv-evidence { position: sticky; top: 0; }
-  .cv-evidence > .card-core { max-height: calc(100vh - 92px); }
+  .cv-evidence > .card-core { max-height: calc(100cqh - 24px); }
+}
+
+/* In one column the stage opens right below the graph that opened it. */
+@container page (max-width: 779.98px) {
+  .cv-evidence { order: -1; }
 }
 
 @container page (max-width: 520px) {
@@ -193,4 +203,18 @@
   .cv-resolutions tbody tr { padding-block: 10px; border-bottom: 1px solid var(--rt-line); }
   .cv-resolutions td.cv-decision { padding: 8px 10px; }
   .cv-resolutions td::before { content: attr(data-label); display: block; color: var(--rt-muted); font-size: 12px; }
+}
+
+/* Marks on a step: changed by the user, or asked about. */
+.cv-flags { position: absolute; top: -9px; left: 6px; display: flex; gap: 4px; }
+.cv-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 5px;
+  border: 1px solid;
+  border-radius: 4px;
+  background: var(--rt-surface);
+  color: var(--rt-info);
+  font-size: 11px;
 }

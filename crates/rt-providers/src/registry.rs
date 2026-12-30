@@ -2,7 +2,10 @@ use crate::{adapters::Builtin, *};
 use rt_protocol::RoleId::*;
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 #[derive(Default, Clone)]
-pub struct ProviderRegistry(BTreeMap<String, Arc<dyn ProviderAdapter>>);
+pub struct ProviderRegistry {
+    registered: BTreeMap<String, Arc<dyn ProviderAdapter>>,
+    dir: Option<PathBuf>,
+}
 impl ProviderRegistry {
     pub fn with_builtins() -> Self {
         Self::at(rt_infra::data_dir::data_dir().unwrap_or_default())
@@ -17,22 +20,56 @@ impl ProviderRegistry {
             ("local", "本地 HTTP", Analyst),
             ("orca-session", "Orca 会话", Reviewer),
         ] {
-            registry.register(Arc::new(Builtin { id, label, role, dir: dir.clone() }));
+            registry.register(Arc::new(Builtin {
+                id,
+                label,
+                role,
+                dir: dir.clone(),
+            }));
         }
+        registry.dir = Some(dir);
         registry
     }
     pub fn register(&mut self, adapter: Arc<dyn ProviderAdapter>) {
-        self.0.insert(adapter.metadata().id, adapter);
+        self.registered.insert(adapter.metadata().id, adapter);
     }
-    pub fn get(&self, id: &str) -> Option<&dyn ProviderAdapter> {
+    pub fn get(&self, id: &str) -> Option<Arc<dyn ProviderAdapter>> {
         let id = match id {
             "gemini" => "agy",
             "oauth" => "chatgpt",
             other => other,
         };
-        self.0.get(id).map(AsRef::as_ref)
+        if let Some(adapter) = self.registered.get(id) {
+            return Some(adapter.clone());
+        }
+        let dir = self.dir.as_ref()?;
+        let cfg = config::get(dir, id).ok()?;
+        cfg.custom.then(|| {
+            Arc::new(adapters::custom::Custom {
+                id: id.into(),
+                cfg,
+                dir: dir.clone(),
+            }) as Arc<dyn ProviderAdapter>
+        })
     }
-    pub fn iter(&self) -> impl Iterator<Item = &dyn ProviderAdapter> {
-        self.0.values().map(AsRef::as_ref)
+    pub fn iter(&self) -> impl Iterator<Item = Arc<dyn ProviderAdapter>> {
+        let mut entries = self.registered.clone();
+        if let Some(dir) = &self.dir
+            && let Ok(configs) = config::load(dir)
+        {
+            for (id, cfg) in configs {
+                if cfg.custom {
+                    entries.insert(
+                        id.clone(),
+                        Arc::new(adapters::custom::Custom {
+                            id,
+                            cfg,
+                            dir: dir.clone(),
+                        }),
+                    );
+                }
+            }
+        }
+        entries.into_values()
     }
 }

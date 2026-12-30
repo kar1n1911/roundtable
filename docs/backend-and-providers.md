@@ -90,6 +90,20 @@ Each resource has `meta` (kind, name, generation and resource version), `spec` a
 - `work.rs` schedules independent tasks concurrently. A dependent worker can consult an upstream owner. Review waits for another company if healthy, then falls back to another seat or a fresh self-review if only one survives. A second dispute records `ReviewLimit` and the output proceeds without a passing verification credit. Provider failure releases the lease and degrades the node. Final synthesis preserves section lineage.
 - `store.rs` atomically replaces `control-runs/<room>/<runId>.json` under the data directory before each notification. A file lock limits each room to one active run across processes. Different rooms can run concurrently. `main` also reads legacy `control-runs/<runId>.json` files. An interrupted run without an owner appears as failed.
 
+- `project.rs` scans a project for at most 20 ms to build `ProjectBrief` and copies a finished run into a new project. Analysis runs always use read-only access.
+- `stages.rs` answers questions about one stage in a fresh read-only session. `revision.rs` resets a stage and everything that depends on it, then launches a new run with `parentRunId` and `revisedTarget`.
+
+#### Seats for a revision
+
+`control.revise_stage` uses the first rule that yields seats.
+
+1. The `nodes` in the request.
+2. The active seats of the room, if there are at least two.
+3. The nodes of the original run, except providers that have since been disabled or removed.
+4. All connected providers that can converge. A single one takes the `architect` and `skeptic` roles.
+
+If none is connected, the request fails with “没有已连接的模型” (no connected models).
+
 ### rt-server
 
 | File | Contents |
@@ -117,6 +131,13 @@ Finder and Explorer can start an app with a shorter `PATH` than a terminal. In `
 - `providers.status` probes enabled providers concurrently, allowing four seconds per provider. It checks CLI versions and runs `claude auth status`, `codex login status` or `agy models`. Local HTTP calls `GET <baseUrl>/models` with a 2.5 second timeout. ChatGPT checks its separate OAuth session.
 - `providers.configure` saves a partial update and probes that provider again. Auto Team and convergence skip disabled providers. Unless overridden, Claude uses `claude-opus-5-6` and Codex uses `gpt-6.3-astra`.
 - `providers.test` allows 25 seconds for a short request. CLI tests use a fresh, read-only session in the temporary directory. See the [RPC fields](protocol-and-mcp.md#provider-diagnostics).
+
+### Custom adapters
+
+`ProviderRegistry::get` and `iter` read the current data directory. Creating, editing or deleting a provider with `providers.configure` or `providers.remove` affects subsequent lookups, including Auto Team and convergence nodes such as `my-agent:skeptic`. The engine maps `company` to a known vendor or `CompanyId::Other`. Seats that share a vendor count as one company for review.
+
+- HTTP adapters use `GET /models` and `POST /chat/completions` relative to the configured base URL. OpenRouter, DeepSeek and vLLM use this format. The catalog merges remote IDs with `customModels` and removes duplicates. A 404 with a key and manual or default model permits a connection test using that model. A 401 or 403 requires authentication. Network failures remain visible as `unreachable`.
+- CLI adapters launch OpenCode, Aider or another executable directly. The engine expands `{model}` in each argument. With no model it drops a standalone `{model}` and the preceding `-m` or `--model`. In `stdin` mode it writes the prompt to standard input. In `arg` mode it replaces `{prompt}` or appends the prompt as one argument. Only the configured `apiKeyEnv` receives the key after environment filtering. Custom tools enforce their own file permissions.
 
 ## Storage
 

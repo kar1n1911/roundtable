@@ -6,6 +6,9 @@ export type ProviderConnectionState =
   | 'unreachable'
   | 'disabled'
 
+/** How a custom CLI receives the prompt. */
+export type PromptMode = 'stdin' | 'arg'
+
 export interface ProviderStatus {
   id: string
   label: string
@@ -30,11 +33,30 @@ export interface ProviderStatus {
   loginCommand: string | null
   installHint: string
   diagnostic: string | null
+  /** Added by the user, who may also remove it. */
+  isCustom: boolean
+  /** Arguments of a custom CLI. `{model}` and `{prompt}` are filled in by the engine. */
+  args: string[]
+  promptMode: PromptMode
+  /** Environment variable that passes the API key to a custom CLI. */
+  apiKeyEnv: string | null
+  /** Model IDs entered by hand. `models` contains them as well. */
+  customModels: string[]
 }
 
 /** Omitted fields stay as they are. Null returns a field to its default. */
 export interface ConfigureProviderInput {
   id: string
+  /** Creates the provider when the ID is new. */
+  custom?: boolean
+  label?: string
+  /** Vendor group. Work is reviewed across groups. */
+  company?: string
+  kind?: 'http' | 'cli'
+  args?: string[]
+  promptMode?: PromptMode
+  apiKeyEnv?: string | null
+  customModels?: string[]
   enabled?: boolean
   binaryPath?: string | null
   defaultModel?: string | null

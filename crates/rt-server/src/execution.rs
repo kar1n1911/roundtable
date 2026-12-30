@@ -38,7 +38,8 @@ impl AppService {
         ensure!(git.snapshot_head().await? == plan.base, "基线已变化");
         if plan.branch.is_none() {
             let quotas = self.quota.read().clone();
-            let estimate = forecast(&plan.spec, &members, &quotas)?;
+            let configs = rt_providers::config::load(&self.data_dir)?;
+            let estimate = forecast_with_config(&plan.spec, &members, &quotas, &configs)?;
             for (name, cost) in estimate.cost {
                 if let Some(reading) = quotas.get(&name) {
                     ensure!(allowed(reading.remaining_percent, cost, false), "额度不足，等待重置");
@@ -124,8 +125,9 @@ impl AppService {
     ) -> Result<String> {
         let quotas = self.quota.read().clone();
         let worker = worker_for(members, &quotas, task, true).context("执行者额度不足")?;
-        let reviewer =
-            assign(members, &quotas, TaskKind::Review, Some(worker), true).context("复核者额度不足")?;
+        let configs = rt_providers::config::load(&self.data_dir)?;
+        let reviewer = assign_with_config(members, &quotas, TaskKind::Review, Some(worker), true, &configs)
+            .context("复核者额度不足")?;
         let commit = runner::run_task(path, task, runner, cancel, |root, review, prompt| {
             let member = if review { reviewer } else { worker };
             let mut call = request(member, PathBuf::from(root), prompt, WorkloadStage::Implementation);

@@ -27,6 +27,7 @@ function steps(provider: ProviderStatus): ReactNode {
   const { binaryPath, installHint, kind, loginCommand } = provider
   switch (provider.state) {
     case 'needs_auth':
+      if (provider.isCustom) return <Hint>{t('需要有效的 API 密钥。展开后填写并保存。')}</Hint>
       return (
         <>
           <Hint>
@@ -51,13 +52,19 @@ function steps(provider: ProviderStatus): ReactNode {
       return (
         <>
           <Hint>
-            {provider.endpoint
+            {provider.isCustom
+              ? t('{endpoint} 没有正常响应。请检查地址、密钥和服务状态，再点「重新检测」。', {
+                  endpoint: provider.endpoint,
+                })
+              : provider.endpoint
               ? t('{endpoint} 没有响应。启动服务后点「重新检测」。', { endpoint: provider.endpoint })
               : t('服务没有响应。启动后点「重新检测」。')}
           </Hint>
-          <Row>
-            <EndpointPresets provider={provider} />
-          </Row>
+          {!provider.isCustom && (
+            <Row>
+              <EndpointPresets provider={provider} />
+            </Row>
+          )}
         </>
       )
     default:

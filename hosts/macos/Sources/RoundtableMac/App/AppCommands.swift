@@ -10,25 +10,20 @@ struct AppCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button(tr("打开目录…", "Open Folder…")) { inMainWindow { store.chooseProject() } }
+            Button(tr("打开已有项目…", "Open Project…")) { inMainWindow { store.chooseProject() } }
                 .keyboardShortcut("o")
-            Button(tr("新建 Git 项目…", "New Git Project…")) { inMainWindow { store.isCreatingProject = true } }
+            Button(tr("新建空项目…", "New Project…")) { inMainWindow { store.isCreatingProject = true } }
                 .keyboardShortcut("n")
-            Button(tr("无项目讨论室", "No Project")) { inMainWindow { store.perform { try await store.selectRoom("main") } } }
         }
         CommandGroup(before: .toolbar) {
             Button(tr("命令面板", "Command Palette")) { inMainWindow { store.isPaletteOpen.toggle() } }
                 .keyboardShortcut("k")
-            Button(store.isInspectorOpen ? tr("隐藏席位栏", "Hide Seats") : tr("显示席位栏", "Show Seats")) {
-                store.isInspectorOpen.toggle()
-            }
-            .keyboardShortcut("i", modifiers: [.command, .option])
             Divider()
         }
-        CommandMenu(tr("工作区", "Workspaces")) {
-            ForEach(Workspace.allCases) { workspace in
-                Button(workspace.title) { inMainWindow { store.workspace = workspace } }
-                    .keyboardShortcut(workspace.shortcut)
+        CommandMenu(tr("项目", "Projects")) {
+            ForEach(Array(store.orderedRooms.prefix(9).enumerated()), id: \.element.id) { index, entry in
+                Button(entry.title) { inMainWindow { store.perform { try await store.selectRoom(entry.room) } } }
+                    .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
             }
             Divider()
             Button(tr("自动组队", "Auto Team")) { inMainWindow { store.perform(store.formTeam) } }

@@ -4,24 +4,24 @@
 
 Roundtable asks models to answer independently, review each other's work anonymously and summarize the evidence and disagreements. You decide what to conclude, which plans to approve and what to merge.
 
-The first workspace, [Convergence](#convergence), turns one goal into a reviewed document. Select any section to trace the proposals, decisions and revisions behind it.
+Type a goal into the [studio](#convergence). Several models propose solutions, settle their disagreements and divide the work. You read one reviewed document and can trace every section to the proposals, decisions and revisions behind it.
 
 ![Roundtable research workspace](listing/cover.png)
 
-Roundtable runs locally and uses the model accounts you've already signed into. A research round has four phases.
+Roundtable runs locally and uses the model accounts you've already signed into. The engine also offers blind research, which MCP clients can start. A research round has four phases.
 
 1. **Independent answers.** Each seat sees only the question and materials. Other answers stay hidden.
 2. **Cross-review.** Each seat reviews the other anonymous submissions and starts its verdict with `[OK]` or `[DISPUTE]`.
 3. **Verification.** If anyone disputes a finding or omits an explicit `[OK]`, all seats check the evidence again.
 4. **Synthesis.** One seat summarizes agreement, disagreements and gaps in the evidence.
 
-Ask a follow-up question or turn the report into an implementation plan. Once you approve the plan, Roundtable runs it in isolated copies and delivers the result on a local branch. You choose whether to merge it.
+You can turn a converged result into a code plan. Once you approve the plan, Roundtable runs it in isolated copies and delivers the result on a local branch. You choose whether to merge it.
 
 ![Demo report comparing two experimental conditions with four follow-up options](listing/report.png)
 
-In this example, median search latency fell from 120 ms to 84 ms with caching enabled. The second group also ran 100 extra warm-up requests. Attach the CSV and experiment log and select Experiment Design. Each seat checks the data independently and reviews the others' findings. Choose Follow-up Experiment to design a controlled comparison based on the report.
+Both screenshots show demo data in the 1.x interface. Median search latency fell from 120 ms to 84 ms with caching enabled, but the second group also ran 100 extra warm-up requests. Each seat checked the data independently and reviewed the findings of the others.
 
-**Current version: 2.0.0-alpha.4.** The engine has been rewritten in Rust. The [1.x plugin](#1x-plugin) still runs on Node.js and lives at the repository root.
+**Current version: 2.0.0-alpha.5.** The engine has been rewritten in Rust. The [1.x plugin](#1x-plugin) still runs on Node.js and lives at the repository root.
 
 **Data sharing and quota.** Adding a member authorizes Roundtable to send the room's discussions, materials and tasks to that model provider whenever it selects the member. Calls consume your account quota. Try a room without sensitive content first.
 
@@ -42,18 +42,20 @@ The native Swift app requires macOS 14 or later. It uses system Liquid Glass eff
 
 The distributed app has an ad hoc signature and lacks Apple notarization. If macOS blocks the first launch, go to System Settings → Privacy & Security and choose Open Anyway.
 
-The left column lists workspaces and projects. The current page occupies the center. The seat panel on the right shows each member's model, role, reasoning effort and status. Closing the window keeps the app running in the menu bar. Its popover shows active research and plans awaiting your decision. The app starts the engine automatically and stops the engine it started when you quit.
+The window has two columns. The sidebar lists your projects, with **New Idea** at the top and **Settings** at the bottom. The rest of the window is the studio for the selected project. Drop a folder on the window to open it as a project, or drop text files to attach them to your input.
+
+Closing the window keeps the app running in the menu bar. Its popover shows work in progress and plans awaiting your decision. The app starts the engine automatically and stops the engine it started when you quit.
 
 | Shortcut | Action |
 |---|---|
-| `⌘1` to `⌘7` | Switch among the seven workspaces |
-| `⌘K` | Open the command palette to switch workspaces, projects or styles, or form a team automatically |
+| `⌘1` to `⌘9` | Switch projects in sidebar order. New Idea is `⌘1` |
+| `⌘K` | Open the command palette to switch projects or styles, open settings or form a team |
 | `⌘O` | Open a project directory |
-| `⌘N` | Create a Git project |
-| `⌥⌘I` | Show or hide the seat panel |
+| `⌘N` | Create a project |
 | `⇧⌘R` | Refresh the current room |
-| `⌘↩` | Send the contents of the active input area |
-| `⌘,` | Open settings for providers, appearance, engine and MCP integration |
+| `⌘↩` | Submit the input |
+| `Esc` | Close the detail drawer |
+| `⌘,` | Open settings for providers, appearance, advanced seats, engine and MCP |
 
 Switch styles at any time. The choices are Editorial Paper (纸墨学术, default), Utilitarian Minimal (极简暖灰), Linear Obsidian (冷峻工程) and Liquid Glass (液态玻璃).
 
@@ -97,7 +99,7 @@ All commands except `converge`, `demo`, `web`, `serve` and `mcp` print JSON. Eve
 
 ### Connecting Claude Code, Codex and Cursor
 
-On Members and Integrations (成员与接入), choose One-click Setup (一键接入) to register Roundtable as an MCP server.
+Open **Settings → MCP** on macOS, or **Settings → MCP integrations** in the other apps, and connect your client. Roundtable registers itself as an MCP server.
 
 | Client | Configuration file |
 |---|---|
@@ -155,9 +157,26 @@ Both versions share a data directory. Discussions, tasks and published reports a
 
 ### Convergence
 
-Open Convergence with `⌘1` on macOS. The remaining shortcuts, `⌘2` through `⌘7`, open Research, Plans & Delivery, Discussion, Task Board, History and Members in order.
+Each project opens in one studio with a single input at the bottom. What the studio offers depends on the project.
 
-Enter a goal and start a run. Seats propose solutions independently and review anonymous proposals. A synthesizer records the competing positions and decisions in a shared RFC. Idle peers claim work as its dependencies finish. They can consult upstream authors. A reviewer from another company checks each result when available. A dispute triggers one revision. The final document links each section to its source tasks and reviewers.
+| Project state | What you see |
+|---|---|
+| New Idea, no directory | Enter a goal and choose Start. When the result is ready, you can create a local project from it. Roundtable initializes a Git repository there, commits the result as `BLUEPRINT.md` and carries the run over |
+| Project without runs | A short summary of the directory, its branch and manifests. Choose Analyze Project for a read-only baseline of its architecture and risks, or enter a goal of your own |
+| Project with runs | The latest result, with earlier versions in a picker |
+
+Connected models appear as chips under the input. All of them take part unless you switch some off. A single model takes two opposing roles. Attach up to five UTF-8 text or code files, each smaller than 32 KiB. The engine sends their contents to the participating models.
+
+**While a run is active.** The flow graph follows the current stage. Seats propose solutions independently and review anonymous proposals. A synthesizer records the competing positions and decisions in a shared RFC. Idle peers claim work as its dependencies finish and can consult upstream authors. A reviewer from another company checks each result when available. A dispute triggers one revision.
+
+**When it finishes.** The unified document comes first. Open the list of resolved disagreements when you need it, or follow a section to its source tasks and reviewers.
+
+**Ask about a stage or change it.** Select the goal, a proposal, the RFC, a task or the result in the flow graph. Its evidence opens in a drawer beside the document, and the input now addresses that stage.
+
+- **Explain** sends your question to the author of that stage, or to another available seat. The answer is saved with the run and changes nothing else.
+- **Modify & Re-run** creates a new version. It recomputes the stage and everything that depends on it and keeps the rest. The input states what will be recomputed before you submit.
+
+A changed run keeps the models of the original run unless you have set seats for the project.
 
 The following command uses account quota. Progress goes to stderr and the summary and Markdown go to stdout. Use `--room` to select a room and `--cwd` to set the working directory.
 
@@ -174,13 +193,13 @@ Choose Style Default to keep the current style’s fonts, or select Modern Sans,
 | Client | Where to change preferences | Where they are saved |
 |---|---|---|
 | Native macOS | Settings (`⌘,`) → Appearance, the Appearance menu, the toolbar or the command palette (`⌘K`) | `UserDefaults` keys `rt.mac.language`, `rt.mac.font`, `rt.mac.fontScale` |
-| Web, Windows and Orca Studio 2.0 | Open Appearance and language in the top bar or use the command palette (`⌘K` or `Ctrl+K`) | Each host’s `HostStorage` keys `rt-ui-locale`, `rt-ui-font`, `rt-ui-font-scale` |
+| Web, Windows and Orca Studio 2.0 | Open Settings (`⌘,` or `Ctrl+,`) → Appearance and language or use the command palette (`⌘K` or `Ctrl+K`) | Each host’s `HostStorage` keys `rt-ui-locale`, `rt-ui-font`, `rt-ui-font-scale` |
 
 The Orca 2.0 sidebar follows Studio’s language. In the 1.x plugin, use the left rail (`#prefs`) or the Members tab, which stays available in narrow windows. Choose 中文 (简体中文, the default) or English. The sidebar follows that choice. The main page offers the four explicit font families, starting with Modern Sans, and the same three sizes.
 
 ### Open a project
 
-Each directory has its own room. Open an existing directory, create an empty one or create a Git project. The Git option initializes `main` with an empty commit. Without a project, use Project-free Discussion (无项目讨论) for discussion and research. Plans require a project.
+Each directory has its own room. Open an existing directory, or create an empty project with or without a Git repository. The Git option initializes `main` with an empty commit. Use New Idea (新想法) when you have no directory yet. Code plans require a project.
 
 ### Check your model connections
 
@@ -188,9 +207,19 @@ Click the connection indicator in the top bar or open **Settings → Providers**
 
 You can choose a different executable, set the default model and hide models from pickers. For a local OpenAI-compatible service, set the base URL to `http://127.0.0.1:11434/v1` for Ollama or `http://127.0.0.1:1234/v1` for LM Studio. Add an API key if the service requires one. The engine saves keys in [providers.local.json](docs/backend-and-providers.md#provider-connections) on this machine. Keep that file private.
 
+### Add a custom provider
+
+In **Settings → Providers**, click **Add Custom**. Choose an OpenAI-compatible HTTP endpoint such as OpenRouter, DeepSeek or vLLM, or a CLI such as OpenCode or Aider. Check the URL or executable before entering a key. Save the provider and test it. Once connected, it joins the model chips under the input and the choices for new seats. Changes take effect without restarting the engine.
+
+- For HTTP, fill in Manual Models (`customModels`) if the gateway cannot list models. You can also add model IDs to the built-in Local HTTP provider.
+- For a CLI, use `{model}` in the argument template. Use `stdin` to pipe the prompt or `arg` to place it at `{prompt}` or at the end. Set `apiKeyEnv` to the variable the program reads. Only run trusted tools. The Aider preset accepts prompts automatically and may change files.
+- Give models from the same vendor the same Vendor Group so Roundtable can choose a different vendor for review. **Remove Provider** calls `providers.remove` and deletes the saved configuration and key. Reassign any seats that used it.
+
 ### Form a team
 
-On Members and Integrations, choose Auto Team (自动组队). Roundtable detects local providers and assigns roles without calling a model. If only one provider is available, it adds a second seat from that provider for review.
+Convergence needs no team. It uses your connected models. Set seats only if you want fixed roles, several seats from one provider or a particular reasoning effort. Two or more active seats replace the model chips for that project.
+
+Open **Settings → Advanced Seats** (高级席位) to add, pause or edit seats and set project permissions. Auto Team (自动组队) detects local providers and assigns roles without calling a model. If only one provider is available, it adds a second seat from that provider for review. Code plans always need seats, so Roundtable forms a team when you draft a plan without one.
 
 | Provider | Connection |
 |---|---|
@@ -211,7 +240,7 @@ Reasoning effort defaults to automatic. Discussion uses low effort, implementati
 
 ### Discussion
 
-Post on Discussion and Collaboration (讨论 · 协同). Roundtable chooses respondents in this order.
+The 2.0 apps have no discussion page. MCP clients can ask the team with `ask_team`. The macOS archive covers research only, while the web, Windows and Orca archive also shows earlier discussions. Roundtable chooses respondents in this order.
 
 1. Members you mention with `@name`.
 2. All enabled members if you address everyone with words such as 大家 or 所有人.
@@ -225,7 +254,7 @@ Research runs separately. Each blind call starts a fresh session without discuss
 
 ### Independent research
 
-Enter a question on Ideas and Blind Review (想法 · 盲审), attach materials if needed and choose Start Research (开始研究). Enable at least two members. Roundtable selects seats by question type and member strengths, favoring different companies. It usually selects two seats, or three for comprehensive audits and mandatory verification. You can also select members manually.
+Use the MCP `research` or `goal` tool to start a study. The 2.0 apps cannot start one. They show progress and published reports under **Archive** (过往记录), which appears in the sidebar when a project has records. The study needs at least two enabled members. Roundtable selects seats by question type and member strengths, favoring different companies. It usually selects two seats, or three for comprehensive audits and mandatory verification.
 
 | Built-in workflow | Phases | Materials |
 |---|---|---|
@@ -234,23 +263,23 @@ Enter a question on Ideas and Blind Review (想法 · 盲审), attach materials 
 | Experiment design | Answer → Review → Verify disputes → Synthesis | Optional |
 | Document drafting | Answer → Synthesis | Optional |
 
-Without a workflow, verification runs on disputes. For N seats, skipping review costs N+1 calls. Mandatory verification costs 3N+1. Conditional verification costs 2N+1 or 3N+1. These counts exclude retries. Each room can store 30 custom workflows.
+The engine includes these workflows for RPC clients. The MCP tools do not select one, so verification runs on disputes. For N seats, skipping review costs N+1 calls. Mandatory verification costs 3N+1. Conditional verification costs 2N+1 or 3N+1. These counts exclude retries. Each room can store 30 custom workflows.
 
-**Materials.** Attach up to six `.docx` or UTF-8 text files, each at most 6 MiB. Extraction ignores images and layout. For files over 16,000 characters, Roundtable keeps the first 9,600 and last 6,400 characters. The combined limit is 192 KiB.
+**Materials.** RPC clients can attach up to six `.docx` or UTF-8 text files, each at most 6 MiB. Extraction ignores images and layout. For files over 16,000 characters, Roundtable keeps the first 9,600 and last 6,400 characters. The combined limit is 192 KiB.
 
-**Input budget.** Choose 32, 64 or 96 KiB per call, or automatic sizing. The question stays intact. If materials exceed the budget, Roundtable takes excerpts from both ends. The budget counts UTF-8 bytes, independent of token count. It excludes project files members read with their own tools.
+**Input budget.** Set 32, 64 or 96 KiB per call, or automatic sizing. The question stays intact. If materials exceed the budget, Roundtable takes excerpts from both ends. The budget counts UTF-8 bytes, independent of token count. It excludes project files members read with their own tools.
 
 **Failures.** Failed calls retry automatically after 2 seconds and then 8 seconds, except for quota errors. You can retry manually afterward. With more than two seats, you can skip a seat outside the synthesis phase. The report then indicates incomplete coverage (覆盖不完整). Research stops on daemon restart. Choose Cancel Research (取消研究) to clear the round and start another. Published phases remain available.
 
-**Follow-up research.** From any published phase, ask a follow-up question, design an additional experiment, request another review or revise the work. The new round inherits the original question and the selected phase's published drafts. It excludes old attachments and unpublished drafts. Follow-up Experiment produces a design only. It never runs the experiment.
+**Follow-up research.** The engine can ask a follow-up question, design an additional experiment, request another review or revise the work from any published phase. The new round inherits the original question and the published drafts of that phase. It excludes old attachments and unpublished drafts. A follow-up experiment produces a design only.
 
-Research History (研究历史) lets you inspect original submissions for each phase of each round and export Markdown.
+In the archive you can read the original submissions for each phase and export Markdown. On macOS, **Continue in Studio** carries a report into the input as an attachment.
 
 ### From idea to plan
 
-Open a Git project with at least one commit and enable at least two members. The implementer must use Claude, Codex or Gemini. Any provider except an Orca session can review.
+Open a Git project with at least one commit and at least two enabled members, or let Roundtable form the team. The implementer must use Claude, Codex or Gemini. Any provider except an Orca session can review.
 
-1. **Draft.** Describe what to improve on Plans and Delivery (计划 · 交付), or choose Generate Plan from This Report (据此生成计划). The member with the strongest design skills proposes a goal, tasks and acceptance criteria. Drafting takes a few minutes. You can switch projects or stop drafting in the meantime.
+1. **Draft.** Choose Turn into Code Plan (转为代码实施计划) below a finished result. The member with the strongest design skills proposes a goal, tasks and acceptance criteria. Drafting takes a few minutes. You can switch projects or stop drafting in the meantime. A banner above the studio links to the plan while it needs you or work continues.
 2. **Revise.** Describe the change in a sentence. Roundtable requests a new version that preserves everything you left unspecified.
 3. **Approve.** Inspect the dependency graph. Each task lists read-only `inputs`, writable `files`, dependencies and acceptance checks. Approval covers only the current version. If the repository gains a commit before approval, draft again.
 4. **Execute.** Tasks run one at a time in dependency order. The implementer works in a copy containing only `inputs` and `files`. Changes outside `files` fail the task.
@@ -280,7 +309,7 @@ Set permissions per project. Each daemon startup restores read-only access.
 | Permission | Effect |
 |---|---|
 | Read-only | Members can read the project without editing it directly |
-| Workspace read/write | Claude, Codex and Gemini can edit the project directly during discussion |
+| Workspace read/write | Claude, Codex and Gemini can edit the project directly during discussion and convergence |
 | Full access | Codex disables its sandbox. Gemini can access files outside the project. Claude retains workspace read/write behavior. Requires separate confirmation |
 
 Research, drafting and review always run read-only. Plan approval grants write access to that plan's isolated copy alone. Project permissions stay unchanged.

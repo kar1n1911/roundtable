@@ -1,6 +1,6 @@
 use rt_infra::{Result, ensure};
 use rt_protocol::*;
-use rt_providers::{company, profile};
+use rt_providers::{config::{company, Configs}, profile};
 use std::collections::{BTreeMap, HashSet};
 pub type Quotas = BTreeMap<String, QuotaReading>;
 pub struct Selection {
@@ -54,6 +54,15 @@ pub fn choose_study_seats(
     topic: (TaskKind, usize),
     required: &[String],
 ) -> Result<Selection> {
+    choose_with_config(candidates, quotas, topic, required, &Configs::new())
+}
+pub fn choose_with_config(
+    candidates: &[MemberRecord],
+    quotas: &Quotas,
+    topic: (TaskKind, usize),
+    required: &[String],
+    configs: &Configs,
+) -> Result<Selection> {
     let (kind, target) = topic;
     let mut pool = vec![];
     for member in candidates.iter().filter(|member| ready(member) && member.runtime != "orca-session") {
@@ -68,7 +77,7 @@ pub fn choose_study_seats(
     let mut chosen: Vec<_> =
         pool.iter().map(|row| row.0).filter(|member| required.contains(&member.who)).collect();
     ensure!(chosen.len() == required.len(), "指定成员不可用或额度不足");
-    let mut companies: HashSet<_> = chosen.iter().map(|seat| company(&seat.runtime, &seat.model)).collect();
+    let mut companies: HashSet<_> = chosen.iter().map(|seat| company(configs, &seat.runtime, &seat.model)).collect();
     for diverse in [true, false] {
         for &(seat, _) in &pool {
             if chosen.len() >= target.max(2) {
@@ -77,7 +86,7 @@ pub fn choose_study_seats(
             if chosen.iter().any(|peer| peer.who == seat.who) {
                 continue;
             }
-            let vendor = company(&seat.runtime, &seat.model);
+            let vendor = company(configs, &seat.runtime, &seat.model);
             if diverse && companies.contains(&vendor) {
                 continue;
             }

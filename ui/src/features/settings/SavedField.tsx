@@ -10,8 +10,11 @@ interface SavedFieldProps {
   saved: string
   placeholder?: string
   suggestions?: string[]
-  resetLabel: string
-  /** Null returns the setting to its default. */
+  /** Offers to return to the default. */
+  resetLabel?: string
+  /** An empty value cannot be saved. */
+  required?: boolean
+  /** Null for an empty value or the default. */
   onSave(value: string | null): Promise<void>
   children?: ReactNode
 }
@@ -22,14 +25,14 @@ export function SavedField(props: SavedFieldProps) {
   /** Null while the field shows the saved value. */
   const [draft, setDraft] = useState<string | null>(null)
   const value = draft ?? props.saved
-  const isChanged = value.trim() !== props.saved
+  const canSave = value.trim() !== props.saved && (!props.required || value.trim() !== '')
   const save = async (next: string | null) => {
     await props.onSave(next)
     setDraft(null)
   }
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (isChanged) void run(() => save(value.trim() || null))
+    if (canSave) void run(() => save(value.trim() || null))
   }
   return (
     <form className="field" onSubmit={submit}>
@@ -49,12 +52,14 @@ export function SavedField(props: SavedFieldProps) {
           autoComplete="off"
           onChange={(event) => setDraft(event.target.value)}
         />
-        <Button disabled={!isChanged} onPress={() => save(value.trim() || null)}>
+        <Button disabled={!canSave} onPress={() => save(value.trim() || null)}>
           {t('保存')}
         </Button>
-        <Button variant="ghost" onPress={() => save(null)}>
-          {props.resetLabel}
-        </Button>
+        {props.resetLabel && (
+          <Button variant="ghost" onPress={() => save(null)}>
+            {props.resetLabel}
+          </Button>
+        )}
       </div>
       {props.suggestions?.length ? (
         <datalist id={listId}>
