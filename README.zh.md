@@ -55,6 +55,8 @@ English: [README.md](README.md)
 | `⇧⌘R` | 刷新当前房间 |
 | `⌘↩` | 提交输入内容 |
 | `Esc` | 关闭详情抽屉 |
+| `⌃⌘F` | 进入或退出全屏幕 |
+| `⌃⌘S` | 显示或隐藏边栏 |
 | `⌘,` | 设置：模型与 CLI、外观、高级席位、引擎和 MCP |
 
 四种界面风格可以随时切换：纸墨学术（Editorial Paper，默认）、极简暖灰（Utilitarian Minimal）、冷峻工程（Linear Obsidian）和液态玻璃（Liquid Glass）。

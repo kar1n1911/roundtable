@@ -7,6 +7,8 @@
     "node": ">=22.13.0"
   },
   "scripts": {
+    "typecheck": "npm run typecheck:ui && tsc -p tsconfig.json",
+    "build:orca": "node hosts/orca/build.mjs",
     "build:ui": "node ui/build.mjs",
     "typecheck:ui": "tsc -p ui/tsconfig.json --noEmit",
     "desktop:dev": "tauri dev --config hosts/desktop/tauri.conf.json",

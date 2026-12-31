@@ -24,6 +24,9 @@
         "height": 840,
         "minWidth": 480,
         "minHeight": 600,
+        "resizable": true,
+        "maximizable": true,
+        "fullscreen": false,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true
       }

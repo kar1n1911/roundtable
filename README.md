@@ -55,6 +55,8 @@ Closing the window keeps the app running in the menu bar. Its popover shows work
 | `⇧⌘R` | Refresh the current room |
 | `⌘↩` | Submit the input |
 | `Esc` | Close the detail drawer |
+| `⌃⌘F` | Enter or exit full screen |
+| `⌃⌘S` | Show or hide the sidebar |
 | `⌘,` | Open settings for providers, appearance, advanced seats, engine and MCP |
 
 Switch styles at any time. The choices are Editorial Paper (纸墨学术, default), Utilitarian Minimal (极简暖灰), Linear Obsidian (冷峻工程) and Liquid Glass (液态玻璃).

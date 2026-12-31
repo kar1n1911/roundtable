@@ -104,6 +104,13 @@ hosts/macos/.build/debug/RoundtableMac
 
 `snapshotVersion` 和 `navigationVersion` 用来丢弃过期的响应。新增异步加载时要核对版本，不要直接写入结果。未提交的输入保存在按房间区分的 `RoomDraft` 中。
 
+### 主窗口
+
+- `WindowFrames.swift` 只做几何计算。`MainWindowCoordinator` 负责配置窗口、记住最近的普通尺寸和重新打开窗口。显示主窗口时调用 `AppDelegate.showMainWindow()`，这样会复用已有的窗口。
+- 窗口一打开就铺满屏幕时，AppKit 没有可还原的较小尺寸。协调器先补上一个，之后的缩放仍由 AppKit 处理。不要替换 SwiftUI 的窗口 delegate。
+- 不要给 `.toolbarBackground` 传颜色，否则 AppKit 收不到标题栏双击。隐藏背景也有同样的问题，所以 `TitleBarBehavior.swift` 会补上 AppKit 没有处理的双击，并遵循系统设置中选择的动作。
+- `TitleBarBehavior.swift` 还会隐藏全屏工具栏后面的材质，查找时用到 AppKit 的私有类名。如果 macOS 更新后改了类名，只会重新出现灰带，其他功能不受影响。
+
 ### 风格
 
 可从设置（`⌘,`）→ 外观、「外观」菜单、工具栏弹窗或命令面板（`⌘K`）修改偏好。这些控件共用三个 `UserDefaults` 键。
@@ -281,6 +288,7 @@ cargo check --manifest-path hosts/desktop/Cargo.toml --no-default-features
 - 端口被其他程序占用时，窗口仍可使用，其他入口暂时无法连接。
 - 关闭窗口只会隐藏到托盘，从托盘菜单选「退出」才会结束进程。
 - 有新的计划草案时发送系统通知。
+- 在 macOS 上，`TitleBar.tsx` 为窗口按钮留出位置，全屏时取消。在刘海屏上，最大化窗口可能和全屏窗口一样高，所以 `bridge/tauri-window.ts` 向 Tauri 查询全屏状态，不靠高度判断。
 
 打开编辑器使用固定的名单（Cursor、VS Code、Orca），页面不能指定任意程序，文件也必须在项目目录内。
 

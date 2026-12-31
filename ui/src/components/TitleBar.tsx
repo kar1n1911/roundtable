@@ -1,5 +1,7 @@
 /** Top window bar. In the desktop app it also is the window's drag handle. */
+import { useEffect, useState } from 'react'
 import { useStudio, useStudioState } from '../app/studio'
+import { watchFullscreen } from '../bridge/tauri-window'
 import { PERMISSION_LABELS, roomTitle } from '../features/labels'
 import { ConnectionPill } from '../features/settings/ConnectionPill'
 import { Icon } from './icons'
@@ -76,10 +78,17 @@ function Title() {
   )
 }
 
-export function TitleBar({ railOpen, onToggleRail, onOpenPalette }: TitleBarProps) {
+/** The desktop window draws its close, minimise and zoom buttons over this corner, except in full screen. */
+function useWindowButtons(): boolean {
   const { bridge } = useStudio()
-  // The desktop window draws its close, minimise and zoom buttons over this corner.
-  const needsSafeZone = bridge.capabilities.inDesktopWindow && isMac
+  const hasButtons = bridge.capabilities.inDesktopWindow && isMac
+  const [isFullscreen, setIsFullscreen] = useState(false)
+  useEffect(() => (hasButtons ? watchFullscreen(setIsFullscreen) : undefined), [hasButtons])
+  return hasButtons && !isFullscreen
+}
+
+export function TitleBar({ railOpen, onToggleRail, onOpenPalette }: TitleBarProps) {
+  const needsSafeZone = useWindowButtons()
   return (
     <header
       data-tauri-drag-region

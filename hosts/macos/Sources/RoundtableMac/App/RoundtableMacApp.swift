@@ -19,7 +19,7 @@ struct RoundtableMacApp: App {
                 .themedRoot()
         }
         .windowToolbarStyle(.unified(showsTitle: false))
-        .defaultSize(width: 1360, height: 860)
+        .defaultSize(WindowFrames.standard)
         .commands { AppCommands(store: delegate.store) }
 
         MenuBarExtra("Roundtable", systemImage: "circle.dotted.circle") {

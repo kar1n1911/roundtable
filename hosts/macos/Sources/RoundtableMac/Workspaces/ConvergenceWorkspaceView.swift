@@ -4,6 +4,8 @@ import SwiftUI
 struct ConvergenceWorkspaceView: View {
     /// Below this width the stage covers the result instead of standing beside it.
     private static let splitWidth: CGFloat = 780
+    /// Banner, header, text and input share these edges, however wide the window is.
+    private static let columnWidth: CGFloat = 900
 
     @Environment(StudioStore.self) private var store
     @Environment(\.rtTheme) private var theme
@@ -15,50 +17,57 @@ struct ConvergenceWorkspaceView: View {
         GeometryReader { bounds in
             let isSplit = bounds.size.width >= Self.splitWidth
             HStack(spacing: 0) {
-                main(run)
+                main(run, covering: isSplit ? nil : drawer, width: bounds.size.width)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if isSplit, let run, let drawer {
                     Divider()
                     stage(drawer, in: run).frame(width: min(560, bounds.size.width * 0.42))
                 }
             }
-            .overlay(alignment: .trailing) {
-                if !isSplit, let run, let drawer {
-                    stage(drawer, in: run)
-                        .frame(width: min(520, bounds.size.width * 0.86))
-                        .compositingGroup()
-                        .shadow(color: .black.opacity(0.18), radius: 14)
-                }
-            }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            OmniComposerView(run: run, target: run.flatMap(selection.target)) { if let run { selection.close(in: run) } }
-                .frame(maxWidth: 900)
-                .padding([.horizontal, .bottom], theme.spacing)
+            .frame(width: bounds.size.width, height: bounds.size.height)
         }
         .onExitCommand { if let run, drawer != nil { selection.close(in: run) } }
         .animation(.spring(duration: 0.28), value: drawer == nil)
         .task { do { try await store.refreshControl(store.room) } catch { store.report(error) } }
     }
 
-    private func main(_ run: RunSnapshot?) -> some View {
+    /// The page and the input below it. In a narrow window the stage covers the page, not the input.
+    private func main(_ run: RunSnapshot?, covering drawer: Evidence?, width: CGFloat) -> some View {
+        page(run)
+            .overlay(alignment: .trailing) {
+                if let run, let drawer {
+                    stage(drawer, in: run)
+                        .frame(width: min(520, width * 0.86))
+                        .compositingGroup()
+                        .shadow(color: .black.opacity(0.18), radius: 14)
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                OmniComposerView(run: run, target: run.flatMap(selection.target)) { if let run { selection.close(in: run) } }
+                    .frame(maxWidth: Self.columnWidth)
+                    .padding([.horizontal, .bottom], theme.spacing)
+                    .frame(maxWidth: .infinity)
+            }
+    }
+
+    private func page(_ run: RunSnapshot?) -> some View {
         ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: theme.spacing) {
-                    PlanBanner().id("top")
+                    PlanBanner().column(Self.columnWidth).id("top")
                     if let run {
-                        RunHeader(run: run)
+                        RunHeader(run: run).column(Self.columnWidth)
                         ConvergenceFlowCanvas(run: run, selection: selection.shown(in: run)) { stage in
                             selection.toggle(stage, in: run)
                             if stage == .result { withAnimation { reader.scrollTo("result", anchor: .top) } }
                         }
                         ConvergenceResult(run: run) { selection.toggle($0, in: run) }
-                            .frame(maxWidth: 860)
-                            .frame(maxWidth: .infinity)
+                            .column(Self.columnWidth)
                             .id("result")
                     } else if let brief = store.projectBrief {
-                        ProjectBriefView(brief: brief).frame(maxWidth: 860).frame(maxWidth: .infinity)
+                        ProjectBriefView(brief: brief).column(Self.columnWidth)
                     } else {
-                        ProgressView().controlSize(.small)
+                        ProgressView().controlSize(.small).frame(maxWidth: .infinity)
                     }
                 }
                 .padding(theme.spacing)
@@ -74,6 +83,13 @@ struct ConvergenceWorkspaceView: View {
         } onClose: {
             selection.close(in: run)
         }
+    }
+}
+
+extension View {
+    /// A centered column that starts at the left edge of its own width.
+    fileprivate func column(_ width: CGFloat) -> some View {
+        frame(maxWidth: width, alignment: .leading).frame(maxWidth: .infinity)
     }
 }
 

@@ -72,7 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     static func showMainWindow() {
-        openMainWindow?()
+        if !MainWindowCoordinator.shared.bringBack() { openMainWindow?() }
         NSApplication.shared.activate()
     }
 }

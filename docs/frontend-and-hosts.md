@@ -100,6 +100,13 @@ Route all writes through `execute`. The three command classes run independently.
 
 Check `snapshotVersion` and `navigationVersion` before applying asynchronous results so stale responses cannot overwrite current state. Each room keeps unsent input in its own `RoomDraft`.
 
+### Main window
+
+- `WindowFrames.swift` contains the pure geometry. `MainWindowCoordinator` configures the window, remembers its last ordinary size and reopens it. Call `AppDelegate.showMainWindow()` to show the window so an existing one is reused.
+- When the window opens already filling the screen, AppKit has no smaller size to restore. The coordinator supplies one, then lets AppKit handle Zoom. Keep SwiftUI's window delegate in place.
+- Avoid `.toolbarBackground` with a color. It stops title bar double-clicks from reaching AppKit. The hidden background has the same effect, so `TitleBarBehavior.swift` handles double-clicks that AppKit ignores and follows the action chosen in System Settings.
+- `TitleBarBehavior.swift` also hides the material behind the full-screen toolbar by looking up a private AppKit class name. If a macOS update renames the class, the gray strip returns and everything else keeps working.
+
 ### Styles
 
 Open Settings (`⌘,`) → Appearance, the Appearance menu, the toolbar popover or the command palette (`⌘K`). The controls share three `UserDefaults` keys.
@@ -274,6 +281,7 @@ The last two commands accept `--data-dir`. External tools can use this executabl
 - If another program occupies the port, the window still works. Other clients cannot connect until the port is available.
 - Closing the window hides it in the tray. Choose Quit from the tray menu to end the process.
 - New plan drafts trigger system notifications.
+- On macOS, `TitleBar.tsx` leaves room for the window buttons and removes it in full screen. `bridge/tauri-window.ts` asks Tauri for the full-screen state because a maximized window can be as tall as a full-screen one on displays with a notch.
 
 The page can open project files only in Cursor, VS Code or Orca. It cannot launch arbitrary executables or open files outside the project.
 

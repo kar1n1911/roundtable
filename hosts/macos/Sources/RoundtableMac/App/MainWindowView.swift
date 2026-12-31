@@ -14,8 +14,10 @@ struct MainWindowView: View {
         } detail: {
             WorkspaceDetail()
                 .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
+                // Scrolled text ends below the toolbar, while the canvas goes on behind it.
+                .clipped()
                 .background { CanvasBackground() }
-                .toolbarBackground(theme.canvas, for: .windowToolbar)
+                .toolbarBackground(.hidden, for: .windowToolbar)
         }
         .toolbar { MainToolbar() }
         .overlay(alignment: .top) { ToastView() }
@@ -27,7 +29,8 @@ struct MainWindowView: View {
         .sheet(isPresented: $store.isCreatingProject) { NewProjectSheet() }
         .sheet(isPresented: $store.isArchiveOpen) { ArchiveSheet().environment(store).themedRoot() }
         .acceptsProjectsAndFiles()
-        .frame(minWidth: 860, minHeight: 560)
+        .frame(minWidth: 860, maxWidth: .infinity, minHeight: 560, maxHeight: .infinity)
+        .background { MainWindowAccessor() }
         .onAppear {
             AppDelegate.openMainWindow = { openWindow(id: RoundtableMacApp.mainWindow) }
         }

@@ -28,6 +28,7 @@ struct ConvergenceFlowCanvas: View {
     /// With these sizes a run of six steps fits into the default window.
     private static let gap: CGFloat = 34
     var onSelect: (Evidence) -> Void
+    @State private var viewport: CGFloat = 0
 
     private struct Node: Identifiable {
         let id: Evidence
@@ -137,7 +138,10 @@ struct ConvergenceFlowCanvas: View {
                     }
                 }
                 .frame(width: CGFloat(groups.count) * (width + Self.gap) - Self.gap + 16, height: CGFloat(rows) * (height + 12))
+                // Centered with room to spare, scrolled without.
+                .frame(minWidth: viewport)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewport = $0 }
             .task(id: selection) {
                 guard let selection else { return }
                 // Again once the stage has opened beside the flow and made it narrower.

@@ -6,6 +6,7 @@ struct MainToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .navigation) { Breadcrumb() }
+        // SwiftUI turns this into the native flexible space. Without it the actions move to the left.
         ToolbarItem { Spacer() }
         ToolbarItem(placement: .primaryAction) { AccessBadge() }
         ToolbarItem(placement: .primaryAction) { ProviderLink(compact: true) }

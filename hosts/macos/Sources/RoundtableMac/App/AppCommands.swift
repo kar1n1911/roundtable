@@ -15,11 +15,14 @@ struct AppCommands: Commands {
             Button(tr("新建空项目…", "New Project…")) { inMainWindow { store.isCreatingProject = true } }
                 .keyboardShortcut("n")
         }
+        SidebarCommands()
         CommandGroup(before: .toolbar) {
             Button(tr("命令面板", "Command Palette")) { inMainWindow { store.isPaletteOpen.toggle() } }
                 .keyboardShortcut("k")
             Divider()
         }
+        // This scene gets no such item from the system, not even as a packaged app.
+        CommandGroup(after: .sidebar) { FullScreenCommand() }
         CommandMenu(tr("项目", "Projects")) {
             ForEach(Array(store.orderedRooms.prefix(9).enumerated()), id: \.element.id) { index, entry in
                 Button(entry.title) { inMainWindow { store.perform { try await store.selectRoom(entry.room) } } }
@@ -59,5 +62,17 @@ struct AppCommands: Commands {
     private func inMainWindow(_ action: () -> Void) {
         AppDelegate.showMainWindow()
         action()
+    }
+}
+
+/// A view of its own, so that the title follows the window.
+private struct FullScreenCommand: View {
+    var body: some View {
+        let window = MainWindowCoordinator.shared
+        Button(
+            window.isFullScreen ? tr("退出全屏幕", "Exit Full Screen") : tr("进入全屏幕", "Enter Full Screen"),
+            action: window.toggleFullScreen
+        )
+        .keyboardShortcut("f", modifiers: [.command, .control])
     }
 }
