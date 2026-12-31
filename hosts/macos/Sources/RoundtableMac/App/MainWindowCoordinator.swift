@@ -27,8 +27,7 @@ final class MainWindowCoordinator {
         observers.forEach(NotificationCenter.default.removeObserver)
         self.window = window
         window.styleMask.insert(.resizable)
-        window.collectionBehavior.subtract([.fullScreenNone, .fullScreenAuxiliary])
-        window.collectionBehavior.insert(.fullScreenPrimary)
+        enableFullScreen(window)
         titleBar.watch(window)
         isFullScreen = window.styleMask.contains(.fullScreen)
         observers = [
@@ -47,9 +46,17 @@ final class MainWindowCoordinator {
         // SwiftUI restores the saved frame after it has put the views into the window.
         Task {
             guard self.window === window else { return }
+            self.enableFullScreen(window)
             if self.isFullScreen { TitleBarBehavior.showMaterial(false) }
             else { self.teachZoom() }
         }
+    }
+
+    // macOS 14 has no SwiftUI full-screen modifier. Recheck after scene restoration.
+    private func enableFullScreen(_ window: NSWindow) {
+        let behavior = window.collectionBehavior.subtracting([.fullScreenNone, .fullScreenAuxiliary])
+            .union(.fullScreenPrimary)
+        if window.collectionBehavior != behavior { window.collectionBehavior = behavior }
     }
 
     /// AppKit zooms back to the frame it had before zooming. A window that was restored or dragged

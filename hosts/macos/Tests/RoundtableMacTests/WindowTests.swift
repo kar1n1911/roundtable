@@ -54,6 +54,20 @@ import Testing
         #expect(TitleBarAction(preference: "None") == .nothing)
     }
 
+    @Test func sceneRestorationCannotLeaveTheGreenButtonInZoomOnlyMode() async throws {
+        let defaults = try #require(UserDefaults(suiteName: "rt-window-tests"))
+        let coordinator = MainWindowCoordinator(defaults: defaults)
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 900, height: 600),
+                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: true)
+        coordinator.attach(window)
+        // The restored SwiftUI window on macOS 27.2 had these flags after attachment.
+        window.collectionBehavior = [.primary, .fullScreenNone]
+        for _ in 0..<10 where window.collectionBehavior.contains(.fullScreenNone) { await Task.yield() }
+        #expect(window.collectionBehavior.contains([.primary, .fullScreenPrimary]))
+        #expect(!window.collectionBehavior.contains(.fullScreenNone))
+        #expect(window.standardWindowButton(.zoomButton)?.isEnabled == true)
+    }
+
     @Test func attachingAllowsFullScreen() throws {
         let defaults = try #require(UserDefaults(suiteName: "rt-window-tests"))
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 900, height: 600), styleMask: .titled, backing: .buffered, defer: true)

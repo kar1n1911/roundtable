@@ -12,9 +12,19 @@ struct RoundtableMacApp: App {
         L10n.shared.select(saved.flatMap(AppLanguage.init(rawValue:)) ?? .system)
     }
 
+    // The automatic policy already allows full screen here (checked on macOS 27.2).
+    // Stating it keeps the green button independent of how a macOS version resolves automatic.
+    @ViewBuilder private var mainContent: some View {
+        if #available(macOS 15, *) {
+            MainWindowView().windowFullScreenBehavior(.enabled)
+        } else {
+            MainWindowView()
+        }
+    }
+
     var body: some Scene {
         Window("Roundtable", id: Self.mainWindow) {
-            MainWindowView()
+            mainContent
                 .environment(delegate.store)
                 .themedRoot()
         }
