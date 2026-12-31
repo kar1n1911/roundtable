@@ -10,27 +10,25 @@ struct SettingsView: View {
                 .settingsPage()
                 .tabItem { Label(tr("模型与 CLI", "Providers"), systemImage: "terminal") }
                 .tag(SettingsTab.providers)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Heading(tr("界面风格", "Visual Style"), size: 17)
-                    Hint(tr("也可以在工具栏、「外观」菜单或 ⌘K 命令面板中切换。", "You can also use the toolbar, Appearance menu or ⌘K."))
-                    StyleGallery()
-                    AppearanceControls()
-                }
-                .settingsPage()
+            VStack(alignment: .leading, spacing: 14) {
+                Heading(tr("界面风格", "Visual Style"), size: 17)
+                Hint(tr("也可以在工具栏、「外观」菜单或 ⌘K 命令面板中切换。", "You can also use the toolbar, Appearance menu or ⌘K."))
+                StyleGallery()
+                AppearanceControls()
             }
+            .scrollingSettingsPage()
             .tabItem { Label(tr("外观", "Appearance"), systemImage: "paintpalette") }
-                .tag(SettingsTab.appearance)
+            .tag(SettingsTab.appearance)
             SeatsSettingsView()
                 .background { CanvasBackground() }
                 .tabItem { Label(tr("高级席位", "Advanced Seats"), systemImage: "person.2") }
                 .tag(SettingsTab.seats)
             EngineSettings()
-                .settingsPage()
+                .scrollingSettingsPage()
                 .tabItem { Label(tr("引擎", "Engine"), systemImage: "bolt.horizontal") }
                 .tag(SettingsTab.engine)
             McpInstallerView()
-                .settingsPage()
+                .scrollingSettingsPage()
                 .tabItem { Label(tr("MCP 接入", "MCP"), systemImage: "puzzlepiece.extension") }
                 .tag(SettingsTab.mcp)
         }
@@ -44,6 +42,12 @@ extension View {
     fileprivate func settingsPage() -> some View {
         padding(22)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background { CanvasBackground() }
+    }
+
+    /// Large text, long paths and errors need more room than the window has.
+    fileprivate func scrollingSettingsPage() -> some View {
+        ScrollView { padding(22).frame(maxWidth: .infinity, alignment: .topLeading) }
             .background { CanvasBackground() }
     }
 }

@@ -7,7 +7,7 @@ struct NativeMarkdownView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: theme.bodySize * 0.8) {
-            ForEach(Array(MarkdownParser.parse(source).enumerated()), id: \.offset) { _, block in
+            ForEach(Array(MarkdownParser.cached(source).enumerated()), id: \.offset) { _, block in
                 view(for: block)
             }
         }
@@ -51,10 +51,11 @@ struct NativeMarkdownView: View {
     }
 
     private func list(_ items: [MarkdownBlock.ListItem], ordered: Bool, start: Int) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        let markers = Self.markers(items, ordered: ordered, start: start)
+        return VStack(alignment: .leading, spacing: 5) {
             ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    Text(ordered && item.depth == 0 ? "\(start + position(of: index, in: items))." : "•")
+                    Text(markers[index])
                         .monospacedDigit()
                         .foregroundStyle(theme.muted)
                         .frame(minWidth: 16, alignment: .trailing)
@@ -66,8 +67,13 @@ struct NativeMarkdownView: View {
     }
 
     /// Nested items do not count towards the outer numbers.
-    private func position(of index: Int, in items: [MarkdownBlock.ListItem]) -> Int {
-        items[..<index].count { $0.depth == 0 }
+    static func markers(_ items: [MarkdownBlock.ListItem], ordered: Bool, start: Int) -> [String] {
+        var next = start
+        return items.map { item in
+            guard ordered, item.depth == 0 else { return "•" }
+            defer { next += 1 }
+            return "\(next)."
+        }
     }
 }
 
@@ -139,15 +145,23 @@ private struct MarkdownTable: View {
     var header: [String]
     var rows: [[String]]
 
+    /// Text wraps within the page until the columns would get narrower than this. Then the table scrolls.
+    private static let narrowestColumn: CGFloat = 120
+
     var body: some View {
-        Grid(alignment: .topLeading, horizontalSpacing: 16, verticalSpacing: 7) {
-            GridRow { cells(header) }.fontWeight(.semibold)
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                Divider()
-                GridRow { cells(row) }
+        ScrollView(.horizontal) {
+            Grid(alignment: .topLeading, horizontalSpacing: 16, verticalSpacing: 7) {
+                GridRow { cells(header) }.fontWeight(.semibold)
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    Divider()
+                    GridRow { cells(row) }
+                }
+            }
+            .padding(11)
+            .containerRelativeFrame(.horizontal, alignment: .topLeading) { width, _ in
+                max(width, CGFloat(header.count) * Self.narrowestColumn)
             }
         }
-        .padding(11)
         .overlay(RoundedRectangle(cornerRadius: theme.controlRadius).strokeBorder(theme.line))
     }
 

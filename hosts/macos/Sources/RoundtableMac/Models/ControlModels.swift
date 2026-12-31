@@ -1,11 +1,11 @@
-struct ObjectMeta: Codable, Sendable {
+struct ObjectMeta: Codable, Equatable, Sendable {
     let kind: String
     let name: String
     let generation: UInt64
     let resourceVersion: UInt64
 }
 
-struct ApiResource<Spec: Codable & Sendable, Status: Codable & Sendable>: Codable, Sendable, Identifiable {
+struct ApiResource<Spec: Codable & Equatable & Sendable, Status: Codable & Equatable & Sendable>: Codable, Equatable, Sendable, Identifiable {
     let meta: ObjectMeta
     let spec: Spec
     let status: Status
@@ -13,14 +13,14 @@ struct ApiResource<Spec: Codable & Sendable, Status: Codable & Sendable>: Codabl
 }
 
 typealias Charter = ApiResource<CharterSpec, CharterStatus>
-struct CharterSpec: Codable, Sendable {
+struct CharterSpec: Codable, Equatable, Sendable {
     let title: String
     let goal: String
     let cwd: String
     let kind: String?
 }
 
-struct CharterStatus: Codable, Sendable {
+struct CharterStatus: Codable, Equatable, Sendable {
     let phase: String
     let observedGeneration: UInt64
     let startedAt: String
@@ -28,14 +28,14 @@ struct CharterStatus: Codable, Sendable {
 }
 
 typealias PeerNode = ApiResource<PeerNodeSpec, PeerNodeStatus>
-struct PeerNodeSpec: Codable, Sendable {
+struct PeerNodeSpec: Codable, Equatable, Sendable {
     let runtime: String
     let model: String
     let company: String
     let role: String
 }
 
-struct PeerNodeStatus: Codable, Sendable {
+struct PeerNodeStatus: Codable, Equatable, Sendable {
     let state: String
     let activeLease: String?
     let completedCalls: Int
@@ -43,13 +43,13 @@ struct PeerNodeStatus: Codable, Sendable {
 }
 
 typealias Proposal = ApiResource<ProposalSpec, ProposalStatus>
-struct ProposalSpec: Codable, Sendable {
+struct ProposalSpec: Codable, Equatable, Sendable {
     let peer: String
     let company: String
     let model: String
 }
 
-struct ProposalStatus: Codable, Sendable {
+struct ProposalStatus: Codable, Equatable, Sendable {
     let phase: String
     let thesis: String
     let proposedTasks: [String]
@@ -57,7 +57,7 @@ struct ProposalStatus: Codable, Sendable {
     let durationMs: UInt64
 }
 
-struct PeerCritique: Codable, Sendable {
+struct PeerCritique: Codable, Equatable, Sendable {
     let reviewer: String
     let reviewerCompany: String
     let targetPeer: String
@@ -68,18 +68,18 @@ struct PeerCritique: Codable, Sendable {
     let durationMs: UInt64
 }
 
-struct DisputeResolution: Codable, Sendable {
+struct DisputeResolution: Codable, Equatable, Sendable {
     let topic: String
     let positions: String
     let resolution: String
 }
 
 typealias Rfc = ApiResource<RfcSpec, RfcStatus>
-struct RfcSpec: Codable, Sendable {
+struct RfcSpec: Codable, Equatable, Sendable {
     let synthesizerCapable: [String]
 }
 
-struct RfcStatus: Codable, Sendable {
+struct RfcStatus: Codable, Equatable, Sendable {
     let phase: String
     let critiques: [PeerCritique]
     let agreements: [String]
@@ -89,7 +89,7 @@ struct RfcStatus: Codable, Sendable {
     let durationMs: UInt64
 }
 
-struct PeerConsult: Codable, Sendable {
+struct PeerConsult: Codable, Equatable, Sendable {
     let fromPeer: String
     let toPeer: String
     let toWorkItem: String
@@ -98,7 +98,7 @@ struct PeerConsult: Codable, Sendable {
     let durationMs: UInt64
 }
 
-struct WorkReview: Codable, Sendable {
+struct WorkReview: Codable, Equatable, Sendable {
     let reviewer: String
     let reviewerCompany: String
     let verdict: String
@@ -106,7 +106,7 @@ struct WorkReview: Codable, Sendable {
     let durationMs: UInt64
 }
 
-struct WorkAttempt: Codable, Sendable {
+struct WorkAttempt: Codable, Equatable, Sendable {
     let attempt: Int
     let worker: String
     let workerCompany: String
@@ -116,14 +116,14 @@ struct WorkAttempt: Codable, Sendable {
 }
 
 typealias WorkItem = ApiResource<WorkItemSpec, WorkItemStatus>
-struct WorkItemSpec: Codable, Sendable {
+struct WorkItemSpec: Codable, Equatable, Sendable {
     let title: String
     let scope: String
     let deps: [String]
     let contract: String
 }
 
-struct WorkItemStatus: Codable, Sendable {
+struct WorkItemStatus: Codable, Equatable, Sendable {
     let phase: String
     let claimedBy: String?
     let reviewer: String?
@@ -132,7 +132,7 @@ struct WorkItemStatus: Codable, Sendable {
     let finalMarkdown: String
 }
 
-struct SectionLineage: Codable, Sendable {
+struct SectionLineage: Codable, Equatable, Sendable {
     let heading: String
     let sourceWorkItems: [String]
     let verifiedBy: [String]
@@ -140,11 +140,11 @@ struct SectionLineage: Codable, Sendable {
 }
 
 typealias Delivery = ApiResource<DeliverySpec, DeliveryStatus>
-struct DeliverySpec: Codable, Sendable {
+struct DeliverySpec: Codable, Equatable, Sendable {
     let unifyFormat: String
 }
 
-struct DeliveryStatus: Codable, Sendable {
+struct DeliveryStatus: Codable, Equatable, Sendable {
     let phase: String
     let unifiedBy: String
     let executiveSummary: String
@@ -153,7 +153,7 @@ struct DeliveryStatus: Codable, Sendable {
     let durationMs: UInt64
 }
 
-struct ControlEvent: Codable, Sendable {
+struct ControlEvent: Codable, Equatable, Sendable {
     let seq: UInt64
     let at: String
     let level: String
@@ -163,7 +163,7 @@ struct ControlEvent: Codable, Sendable {
     let message: String
 }
 
-struct RunSummary: Codable, Sendable {
+struct RunSummary: Codable, Equatable, Sendable {
     let runId: String
     let title: String
     let phase: String
@@ -171,7 +171,7 @@ struct RunSummary: Codable, Sendable {
     let finishedAt: String?
 }
 
-struct RunSnapshot: Codable, Sendable {
+struct RunSnapshot: Codable, Equatable, Sendable {
     let runId: String
     let running: Bool
     let charter: Charter
@@ -186,7 +186,7 @@ struct RunSnapshot: Codable, Sendable {
     let revisedTarget: String?
 }
 
-struct ProjectBrief: Decodable, Sendable {
+struct ProjectBrief: Decodable, Equatable, Sendable {
     let room: String
     let projectState: String
     let hasProject: Bool
@@ -200,7 +200,7 @@ struct ProjectBrief: Decodable, Sendable {
     let runCount: Int
 }
 
-struct StageExplanation: Codable, Sendable, Identifiable {
+struct StageExplanation: Codable, Equatable, Sendable, Identifiable {
     let id: String
     let targetKind: String
     let targetId: String
@@ -212,7 +212,7 @@ struct StageExplanation: Codable, Sendable, Identifiable {
     let at: String
 }
 
-struct MaterializedProject: Decodable, Sendable {
+struct MaterializedProject: Decodable, Equatable, Sendable {
     let room: String
     let project: ProjectRef
     let runId: String

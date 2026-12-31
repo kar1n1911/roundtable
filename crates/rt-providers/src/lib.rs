@@ -7,6 +7,8 @@ pub use registry::ProviderRegistry;
 pub use trait_def::*;
 pub mod config;
 pub mod diagnostics;
+mod status_cache;
+pub use parking_lot::Mutex as SyncMutex;
 pub mod live_test;
 mod cli_probe;
 mod validation;

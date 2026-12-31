@@ -1,41 +1,111 @@
 import SwiftUI
 
-/// The plan as a graph: tasks in columns, with curves from each dependency.
+/// The plan as a graph: tasks in columns, with curves from each dependency. A wide graph scrolls sideways.
 struct TaskDAGCanvasView: View {
+    /// The graph and the task cards share a page, so its nodes need identifiers of their own.
+    private enum Place: Hashable { case node(String), column(Int) }
+
+    private static let padding: CGFloat = 12
+
     @Environment(\.rtTheme) private var theme
     var tasks: [PlanView.Task]
     var progress: [String: PlanView.Progress]
+    var selectedID: String?
     /// Called with the chosen task's ID.
     var onSelect: (String) -> Void
 
     @State private var hovered: String?
+    /// Kept instead of the width itself, which changes with every step of a window resize.
+    @State private var isWide = false
+    @State private var jumps = TaskGraphLayout.Jumps()
 
     var body: some View {
         let layout = TaskGraphLayout(tasks)
-        ScrollView(.horizontal) {
-            ZStack(alignment: .topLeading) {
-                Canvas { context, _ in
-                    for edge in layout.edges { draw(edge, in: &context) }
+        ScrollViewReader { reader in
+            VStack(alignment: .leading, spacing: 0) {
+                if isWide { jumpBar(reader) }
+                // The wheel keeps scrolling the page. Swipes, Shift and the buttons scroll the graph.
+                ScrollView(.horizontal, showsIndicators: true) {
+                    graph(layout)
+                        .onGeometryChange(for: TaskGraphLayout.Jumps.self) { [layout] geometry in
+                            geometry.bounds(of: .scrollView).map(layout.jumps) ?? .init()
+                        } action: { jumps = $0 }
+                        .padding(Self.padding)
                 }
-                .accessibilityHidden(true)
-                ForEach(layout.nodes) { node in
-                    if let task = tasks.first(where: { $0.id == node.id }) {
-                        TaskNode(task: task, state: progress[task.id]?.state, isActive: hovered == task.id) {
-                            onSelect(task.id)
-                        }
-                        .onHover { hovered = $0 ? task.id : nil }
-                        .frame(width: node.frame.width, height: node.frame.height)
-                        .offset(x: node.frame.minX, y: node.frame.minY)
-                    }
-                }
+                .onGeometryChange(for: Bool.self) { [width = layout.size.width + 2 * Self.padding] geometry in
+                    geometry.size.width < width
+                } action: { isWide = $0 }
             }
-            .frame(width: layout.size.width, height: layout.size.height)
-            .padding(2)
+            .background(theme.raised.opacity(0.5), in: .rect(cornerRadius: theme.cardRadius))
+            .overlay(RoundedRectangle(cornerRadius: theme.cardRadius).strokeBorder(theme.line).allowsHitTesting(false))
+            .onChange(of: selectedID) { _, id in
+                if let id { withAnimation { reader.scrollTo(Place.node(id)) } }
+            }
         }
     }
 
+    private func jumpBar(_ reader: ScrollViewProxy) -> some View {
+        HStack(spacing: 2) {
+            Spacer()
+            jumpButton(tr("向左一列", "Previous column"), "chevron.left", jumps.previous, reader)
+            jumpButton(tr("向右一列", "Next column"), "chevron.right", jumps.next, reader)
+        }
+        .padding([.top, .horizontal], 6)
+    }
+
+    private func jumpButton(_ label: String, _ symbol: String, _ column: Int?, _ reader: ScrollViewProxy) -> some View {
+        Button(label, systemImage: symbol) {
+            if let column { withAnimation { reader.scrollTo(Place.column(column), anchor: .leading) } }
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(RTButtonStyle(kind: .ghost))
+        .disabled(column == nil)
+        .help(label)
+    }
+
+    private func graph(_ layout: TaskGraphLayout) -> some View {
+        let byID = Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return ZStack(alignment: .topLeading) {
+            HStack(spacing: TaskGraphLayout.columnGap) {
+                ForEach(0..<layout.columnCount, id: \.self) { column in
+                    Color.clear.frame(width: TaskGraphLayout.nodeSize.width).id(Place.column(column))
+                }
+            }
+            .accessibilityHidden(true)
+            Canvas { context, _ in
+                // The highlighted curves lie on top.
+                for isActive in [false, true] {
+                    for edge in layout.edges where isHighlighted(edge) == isActive { draw(edge, in: &context) }
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            ForEach(layout.nodes) { node in
+                if let task = byID[node.id] {
+                    TaskNode(
+                        task: task, state: progress[task.id]?.state, isHovered: hovered == task.id,
+                        isSelected: selectedID == task.id
+                    ) { onSelect(task.id) }
+                    .frame(width: node.frame.width, height: node.frame.height)
+                    .onHover { isHovering in
+                        if isHovering { hovered = task.id } else if hovered == task.id { hovered = nil }
+                    }
+                    // Before the position, which makes a view as large as the whole canvas.
+                    .id(Place.node(node.id))
+                    .position(x: node.frame.midX, y: node.frame.midY)
+                }
+            }
+        }
+        .frame(width: layout.size.width, height: layout.size.height)
+    }
+
+    private func isHighlighted(_ edge: TaskGraphLayout.Edge) -> Bool {
+        guard let active = hovered ?? selectedID else { return false }
+        return active == edge.from || active == edge.to
+    }
+
     private func draw(_ edge: TaskGraphLayout.Edge, in context: inout GraphicsContext) {
-        let isHighlighted = hovered == edge.from || hovered == edge.to
+        let isHighlighted = isHighlighted(edge)
         let isDone = progress[edge.from]?.isFinished == true
         let color = isHighlighted ? theme.accent : isDone ? theme.good.ink.opacity(0.7) : theme.muted.opacity(0.5)
         let arrow: CGFloat = 7
@@ -71,7 +141,8 @@ private struct TaskNode: View {
     @Environment(\.rtTheme) private var theme
     var task: PlanView.Task
     var state: String?
-    var isActive: Bool
+    var isHovered: Bool
+    var isSelected: Bool
     var action: () -> Void
 
     var body: some View {
@@ -92,11 +163,13 @@ private struct TaskNode: View {
             }
             .padding(9)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(theme.accent.opacity(isSelected ? 0.1 : 0), in: shape)
             .background(theme.surface, in: shape)
-            .overlay(shape.strokeBorder(isActive ? theme.accent : theme.line))
+            .overlay(shape.strokeBorder(isSelected || isHovered ? theme.accent : theme.line, lineWidth: isSelected ? 2 : 1))
             .contentShape(shape)
         }
         .buttonStyle(.plain)
         .help(task.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

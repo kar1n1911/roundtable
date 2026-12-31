@@ -32,7 +32,7 @@ private struct RunningBar: View {
             ActionButton(tr("停止运行", "Stop Run"), symbol: "stop.fill", kind: .danger) {
                 try await store.submitControl(.stop)
             }
-            .disabled(!store.isOnline || store.controlPending.contains(store.room))
+            .disabled(!store.isOnline || store.stoppingControls.contains(store.room))
         }
         .floatingBar()
     }
@@ -113,6 +113,7 @@ private struct StageComposer: View {
         let text = Binding(
             get: { store.draft.stageTexts[stage.draftKey] ?? "" }, set: { store.draft.stageTexts[stage.draftKey] = $0 })
         let isBlocked = !store.isOnline || store.controlPending.contains(store.room)
+        let cannotAsk = isBlocked || store.explaining.contains(store.room)
         let isEmpty = text.wrappedValue.trimmed.isEmpty
         ComposerBox(text: text, placeholder: tr("追问这一阶段，或写下想怎么改", "Ask about this stage, or describe a change")) {
             FlowLayout(spacing: 6) {
@@ -121,7 +122,7 @@ private struct StageComposer: View {
                     [tr("为什么这样取舍？", "Why this trade-off?"), tr("有哪些边界风险？", "What are the edge-case risks?")], id: \.self
                 ) { question in
                     ActionButton(question) { try await store.submitControl(.explain(stage), text: question, withFiles: false) }
-                        .disabled(isBlocked)
+                        .disabled(cannotAsk)
                 }
             }
         } tools: {
@@ -136,7 +137,7 @@ private struct StageComposer: View {
                 try await store.submitControl(.explain(stage), text: text.wrappedValue)
             }
             .keyboardShortcut(.return, modifiers: .command)
-            .disabled(isBlocked || isEmpty || store.isPaletteOpen)
+            .disabled(cannotAsk || isEmpty || store.isPaletteOpen)
             .help(tr("由一位成员只读作答，不改变结果（⌘↩）", "One member answers read-only. The result does not change (⌘↩)"))
         }
     }

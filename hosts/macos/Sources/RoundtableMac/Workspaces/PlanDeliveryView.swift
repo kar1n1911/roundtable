@@ -31,12 +31,15 @@ struct PlanDeliveryView: View {
         }
         .card(needsAttention: plan.canMerge)
         if let branch = plan.branch {
+            let room = store.room
             Loaded(
-                key: "\(store.room)/\(plan.version)/\(branch.commit)", loadingText: tr("正在读取改动…", "Loading changes…")
+                key: "\(room)/\(plan.version)/\(branch.commit)", loadingText: tr("正在读取改动…", "Loading changes…")
             ) {
-                try await store.rpc.planDiff(room: store.room)
-            } content: { diff in
-                NativeDiffViewer(diff: diff, project: project)
+                let diff = try await store.rpc.planDiff(room: room)
+                let files = await Task.detached { DiffParser.parse(diff.patch) }.value
+                return (diff, files)
+            } content: { parsed in
+                NativeDiffViewer(diff: parsed.0, project: project, files: parsed.1)
             }
         }
     }

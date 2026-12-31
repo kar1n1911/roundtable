@@ -33,6 +33,9 @@ final class EngineProcess {
     }
 
     func terminate() {
+        errorOutput.fileHandleForReading.readabilityHandler = nil
         if process.isRunning { process.terminate() }
     }
+
+    deinit { errorOutput.fileHandleForReading.readabilityHandler = nil }
 }

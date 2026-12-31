@@ -1,16 +1,19 @@
 import Foundation
 
 extension StudioStore {
-    func refreshProviderStatuses() async {
-        guard !isProbingProviders, savingProviders.isEmpty else { return }
+    /// The engine answers from a short-lived cache unless `force` asks for a new check.
+    func refreshProviderStatuses(force: Bool = false) async {
+        guard savingProviders.isEmpty else { return }
+        if force && !forcingProbe { forceProbePending = true }
+        guard !isProbingProviders else { return }
         isProbingProviders = true
         defer { isProbingProviders = false }
-        do {
-            try await loadProviders()
-            providerError = nil
-        } catch {
-            providerError = error.localizedDescription
-        }
+        repeat {
+            forcingProbe = forceProbePending
+            forceProbePending = false
+            do { try await loadProviders(force: forcingProbe) } catch { providerError = error.localizedDescription }
+            forcingProbe = false
+        } while forceProbePending
     }
 
     func configureProvider(_ params: ConfigureProviderParams) async throws {
@@ -38,11 +41,18 @@ extension StudioStore {
         await reloadAfterChange()
     }
 
-    private func loadProviders() async throws {
-        async let statuses = rpc.providerStatuses()
-        providers = try await rpc.providers()
-        providerStatuses = try await statuses
-        providerError = nil
+    private func loadProviders(force: Bool = false) async throws {
+        async let statuses = rpc.providerStatuses(force: force)
+        try await loadProviderList()
+        update(\.providerStatuses, try await statuses)
+        update(\.providerError, nil)
+    }
+
+    func loadProviderList() async throws {
+        providerListVersion += 1
+        let version = providerListVersion
+        let list = try await rpc.providers()
+        if version == providerListVersion { update(\.providers, list) }
     }
 
     private func reloadAfterChange() async {

@@ -35,14 +35,25 @@ private struct Breadcrumb: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            Text(store.room.isEmpty ? "Roundtable" : store.roomTitle(store.room))
-                .font(theme.heading(14))
-                .lineLimit(1)
-            if store.workspace == .plan { Text(store.workspace.title).foregroundStyle(theme.muted).lineLimit(1) }
+            if store.workspace == .plan {
+                Button { store.workspace = .convergence } label: { title.contentShape(.rect) }
+                    .buttonStyle(.plain)
+                    .help(tr("返回工作台 ⌘[", "Back to Studio ⌘["))
+                Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(theme.muted)
+                    .accessibilityHidden(true)
+                Text(store.workspace.title).foregroundStyle(theme.muted).lineLimit(1)
+            } else {
+                title.help(store.project?.path ?? tr("还没有项目", "No project yet"))
+            }
             ConnectionBadge()
         }
         .padding(.horizontal, 6)
-        .help(store.project?.path ?? tr("还没有项目", "No project yet"))
+    }
+
+    private var title: some View {
+        Text(store.room.isEmpty ? "Roundtable" : store.roomTitle(store.room))
+            .font(theme.heading(14))
+            .lineLimit(1)
     }
 }
 

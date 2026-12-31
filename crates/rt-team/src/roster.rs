@@ -84,18 +84,26 @@ pub async fn apply(
     command: MemberCommand,
     registry: &ProviderRegistry,
 ) -> Result<()> {
+    let found = if matches!(command, MemberCommand::AutoFormTeam { .. }) {
+        registry.discover().await
+    } else {
+        Vec::new()
+    };
+    apply_discovered(room, peers, command, registry, &found)
+}
+
+/// Commit against the latest roster without awaiting any provider while the room is locked.
+pub fn apply_discovered(
+    room: &str,
+    peers: &mut Vec<MemberRecord>,
+    command: MemberCommand,
+    registry: &ProviderRegistry,
+    found: &[ProviderMetadata],
+) -> Result<()> {
     use MemberCommand::*;
     let member = |name: &str| peers.iter().position(|peer| peer.who == name).context("找不到成员");
     match command {
-        AutoFormTeam { .. } => {
-            let mut found = vec![];
-            for adapter in registry.iter() {
-                if adapter.discover().await.unwrap_or(false) {
-                    found.push(adapter.metadata())
-                }
-            }
-            auto_team(room, peers, &found, registry)?;
-        }
+        AutoFormTeam { .. } => auto_team(room, peers, found, registry)?,
         Add { who, provider, role, model, effort, port, .. } => {
             add(room, peers, Seat { who, provider, role, model, effort, port }, registry)?
         }

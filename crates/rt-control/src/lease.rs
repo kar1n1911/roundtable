@@ -9,7 +9,7 @@ use std::{
 use tokio::time::sleep;
 
 pub(crate) struct Lease {
-    _lock: File,
+    lock: File,
     cancel: PathBuf,
 }
 
@@ -26,20 +26,36 @@ impl Lease {
             .read(true)
             .write(true)
             .open(dir.join(".lock"))?;
-        lock.try_lock().context("该房间已有运行中的任务")?;
+        // A concurrent owner probe holds a shared lock only until it sees
+        // the room is idle. Give that reader a chance to release it.
+        for attempt in 0..=3 {
+            match lock.try_lock() {
+                Ok(()) => break,
+                Err(fs::TryLockError::WouldBlock) if attempt < 3 => {
+                    std::thread::sleep(Duration::from_micros(250));
+                }
+                Err(error) => return Err(error).context("该房间已有运行中的任务"),
+            }
+        }
         let temp = tempfile::NamedTempFile::new_in(dir)?;
         fs::write(temp.path(), id)?;
         temp.persist(dir.join(".owner"))?;
         Ok(Self {
-            _lock: lock,
+            lock,
             cancel: dir.join(format!("{id}.cancel")),
         })
     }
 
     pub fn owner(dir: &Path) -> Option<String> {
         let lock = File::open(dir.join(".lock")).ok()?;
-        if !matches!(lock.try_lock(), Err(fs::TryLockError::WouldBlock)) {
-            return None;
+        // Two readers must never mistake each other for an active writer.
+        match lock.try_lock_shared() {
+            Ok(()) => {
+                let _ = lock.unlock();
+                return None;
+            }
+            Err(fs::TryLockError::WouldBlock) => {}
+            Err(_) => return None,
         }
         let id = fs::read_to_string(dir.join(".owner")).ok()?;
         Some(uuid::Uuid::parse_str(&id).ok()?.to_string())
@@ -74,5 +90,33 @@ impl Lease {
 impl Drop for Lease {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.cancel);
+        // A concurrent fork may briefly retain the descriptor until exec. Release
+        // explicitly before waiters are told they may start the next generation.
+        let _ = self.lock.unlock();
     }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn completion_unlocks_even_if_another_descriptor_survives() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let first = Lease::acquire(dir.path(), &uuid::Uuid::new_v4().to_string())?;
+    let _inherited = first.lock.try_clone()?;
+    assert!(Lease::acquire(dir.path(), "concurrent").is_err());
+    drop(first);
+    let _next = Lease::acquire(dir.path(), &uuid::Uuid::new_v4().to_string())?;
+    Ok(())
+}
+
+#[test]
+fn simultaneous_readers_do_not_resurrect_a_finished_run() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let id = uuid::Uuid::new_v4().to_string();
+    let lease = Lease::acquire(dir.path(), &id)?;
+    assert_eq!(Lease::owner(dir.path()), Some(id));
+    drop(lease);
+    let probe = File::open(dir.path().join(".lock"))?;
+    probe.try_lock_shared()?;
+    assert_eq!(Lease::owner(dir.path()), None);
+    Ok(())
 }

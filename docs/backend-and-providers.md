@@ -190,13 +190,14 @@ A project room ID consists of `proj_` followed by the first 24 hexadecimal digit
 
 | Mechanism | Purpose |
 |---|---|
-| `mutations` (async mutex) | Serializes `studio.command` except snapshot reads. `workflows.*` and `mcp.*` use it too |
+| `room_lock(room)` | Serializes ordinary writes and workflow edits within one room. The `mutations` map holds weak references to these locks |
+| `installs` | Serializes `mcp.install` independently |
 | `studies` and `plans` | Hold control channels or cancellation tokens for active work by room. Busy rooms reject member commands and new studies or plans |
 | `events` (broadcast capacity 256) | Notifies SSE subscribers and the desktop app of room changes |
 
-- `DiscussionCommand::Read` returns before taking the lock.
-- Keep model calls outside the lock. Discussion and research use background tasks. For drafts, `DraftReservation` reserves the room and records `planning`. The service releases `mutations` during the call and reacquires it to save the draft. Other rooms stay available and the user can stop drafting in the same room.
-- Save results only if `requestId` still matches the reservation. Discard results from stopped or superseded requests. If the caller disconnects, `Drop` records `cancelled` or restores the draft from before the revision.
+- Snapshot reads, workflow and MCP target lists, room switches, plan stops and research controls (cancel, skip, retry) bypass the room lock. Directory opening and parallel provider discovery finish before the service locks the room.
+- Keep model calls outside the lock. Discussion and research use background tasks. For drafts, `DraftReservation` reserves the room and records `planning`. The service releases the room lock during the call and reacquires it to save the draft. Other rooms stay available and the user can stop drafting in the same room.
+- Save results only if `requestId` still matches the reservation. Discard results from stopped or superseded requests. If the draft future is dropped, `Drop` records `cancelled` or restores the draft from before the revision.
 - Serialize Git commands by repository. All `GitRepo` instances for the same canonical path share a lock. Each command has a 90-second timeout.
 - Use an `Immediate` transaction to check and update leases, task transitions, study cancellations and plan stops. The daemon and `roundtable mcp` can open the same database concurrently.
 

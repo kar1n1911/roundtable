@@ -16,6 +16,16 @@ enum ProjectApp: String, CaseIterable, Identifiable {
         }
     }
 
+    var symbol: String {
+        switch self {
+        case .cursor: "cursorarrow.rays"
+        case .vscode: "chevron.left.forwardslash.chevron.right"
+        case .orca: "square.split.2x1"
+        case .finder: "folder"
+        case .terminal: "terminal"
+        }
+    }
+
     private var bundleIdentifier: String {
         switch self {
         case .cursor: "com.todesktop.230313mzl4w4u92"
@@ -26,14 +36,15 @@ enum ProjectApp: String, CaseIterable, Identifiable {
         }
     }
 
-    var applicationURL: URL? {
+    /// Asks the system, so call it for an action and not while drawing.
+    private var applicationURL: URL? {
         NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier)
     }
 
-    static var installed: [ProjectApp] { allCases.filter { $0.applicationURL != nil } }
-
+    /// Looked up once, because views ask while drawing. An app installed later appears after a restart.
+    static let installed = allCases.filter { $0.applicationURL != nil }
     /// Only code editors can show a single file.
-    var opensFiles: Bool { self == .cursor || self == .vscode }
+    static let fileEditors = installed.filter { [.cursor, .vscode].contains($0) }
 
     @MainActor
     func open(_ url: URL) async throws {

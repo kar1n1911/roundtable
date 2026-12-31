@@ -19,10 +19,8 @@ pub(super) fn record(
     body: &str,
     id: Option<i64>,
 ) -> Result<i64> {
-    db.execute(
-        "INSERT INTO events(room,who,op,body,task) VALUES(?,?,?,?,?)",
-        params![room, who, op, body, id],
-    )?;
+    db.prepare_cached("INSERT INTO events(room,who,op,body,task) VALUES(?,?,?,?,?)")?
+        .execute(params![room, who, op, body, id])?;
     Ok(db.last_insert_rowid())
 }
 fn check(room: &str, who: &str, body: &str, required: bool) -> Result<()> {
@@ -56,7 +54,7 @@ impl RoomsRepo {
         Ok(self
             .0
             .lock()
-            .prepare("SELECT DISTINCT room FROM events")?
+            .prepare_cached("SELECT DISTINCT room FROM events")?
             .query_map([], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?)
     }
@@ -70,7 +68,7 @@ impl RoomsRepo {
             WHERE room=? AND seq>? ORDER BY seq {order} LIMIT 30"
         );
         let mut events = transaction
-            .prepare(&sql)?
+            .prepare_cached(&sql)?
             .query_map(params![room, after], event_from_row)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         if after == 0 {
@@ -78,7 +76,7 @@ impl RoomsRepo {
         }
         let cursor = events.last().map_or(after, |event| event.seq);
         let tasks = transaction
-            .prepare(
+            .prepare_cached(
                 "SELECT id,title,state,owner,result FROM tasks WHERE room=?
              ORDER BY state='done',id DESC LIMIT 50",
             )?
@@ -102,14 +100,7 @@ impl RoomsRepo {
         transaction.commit()?;
         Ok(id)
     }
-    pub fn transition_task(
-        &self,
-        room: &str,
-        who: &str,
-        id: i64,
-        op: TaskBoardOp,
-        body: &str,
-    ) -> Result<()> {
+    pub fn transition_task(&self, room: &str, who: &str, id: i64, op: TaskBoardOp, body: &str) -> Result<()> {
         use TaskBoardOp::*;
         check(room, who, body, matches!(op, Submit | Reject))?;
         let body = body.trim();

@@ -15,7 +15,7 @@ extension StudioStore {
         let selected = target == room ? selectedControlRunId : nil
         let latest = try await rpc.controlSnapshot(room: target)
         guard version == controlVersions[target] else { return }
-        liveControls[target] = latest.running ? latest.charter.spec.title : nil
+        update(\.liveControls[target], latest.running ? latest.charter.spec.title : nil)
         guard target == room, selected == selectedControlRunId else { return }
         let shown: RunSnapshot
         if let selected, selected != latest.runId {
@@ -23,14 +23,30 @@ extension StudioStore {
         } else {
             shown = latest
         }
-        async let brief = rpc.projectBrief(room: target)
+        // The engine walks the project to describe it, and a run changes only its own files.
+        let known = latest.running && projectBrief?.room == target ? projectBrief : nil
+        async let brief = readBrief(of: target, known: known)
         let list = try await rpc.controlRuns(room: target)
         let project = try await brief
         guard target == room, version == controlVersions[target], selected == selectedControlRunId else { return }
-        projectBrief = project
-        controlRuns = list
-        controlSnapshot = shown
-        if latest.running { isNewIdea = false }
+        update(\.projectBrief, project)
+        update(\.controlRuns, list)
+        update(\.controlSnapshot, shown)
+        if latest.running { update(\.isNewIdea, false) }
+    }
+
+    private func readBrief(of room: String, known: ProjectBrief?) async throws -> ProjectBrief {
+        if let known { return known }
+        return try await rpc.projectBrief(room: room)
+    }
+
+    /// Which run is active in a room that is not open. The run itself is not needed for that.
+    func refreshLiveControl(_ target: String) async throws {
+        controlVersions[target, default: 0] += 1
+        let version = controlVersions[target]
+        let active = try await rpc.controlRuns(room: target).first(where: \.isActive)
+        guard version == controlVersions[target] else { return }
+        update(\.liveControls[target], active?.title)
     }
 
     func selectControl(_ id: String?) async throws {
@@ -44,14 +60,24 @@ extension StudioStore {
     enum ControlAction {
         case start, analyze, stop
         case explain(StageTarget), revise(StageTarget)
+
+        /// The rooms where such an action is under way. Only actions that share a set wait for each other.
+        @MainActor fileprivate var pending: ReferenceWritableKeyPath<StudioStore, Set<String>> {
+            switch self {
+            case .stop: \.stoppingControls
+            case .explain: \.explaining
+            case .start, .analyze, .revise: \.controlPending
+            }
+        }
     }
 
     /// `withFiles` is false for a question asked with one click, which leaves the draft alone.
     func submitControl(_ action: ControlAction, text: String = "", withFiles: Bool = true) async throws {
         let target = room
         let selection = selectedControlRunId
-        guard controlPending.insert(target).inserted else { return }
-        defer { controlPending.remove(target) }
+        let navigation = navigationVersion
+        guard self[keyPath: action.pending].insert(target).inserted else { return }
+        defer { self[keyPath: action.pending].remove(target) }
         let response: RunSnapshot
         let typed = text.trimmed
         let files = withFiles ? draft.files : []
@@ -74,8 +100,14 @@ extension StudioStore {
         case .explain(let stage):
             guard !typed.isEmpty else { throw UserError(tr("请先写下问题", "Write a question first")) }
             asking[target] = PendingQuestion(stage: stage, text: typed)
-            defer { asking[target] = nil }
-            response = try await rpc.explain(room: target, stage: stage, question: input)
+            let client = rpc
+            let request = Task { try await client.explain(room: target, stage: stage, question: input) }
+            explainTasks[target] = request
+            defer {
+                asking[target] = nil
+                explainTasks[target] = nil
+            }
+            do { response = try await request.value } catch is CancellationError { return }
             followLatest = false
         case .revise(let stage):
             guard !typed.isEmpty else { throw UserError(tr("请写下想怎么改", "Describe the change first")) }
@@ -87,15 +119,23 @@ extension StudioStore {
             if case .explain(let stage) = action { draft.clear(stage, typed) }
             if case .revise(let stage) = action { draft.clear(stage, typed) }
         }
-        if target == room, selectedControlRunId == selection, followLatest || response.runId == controlSnapshot?.runId {
+        guard target == room else { return try await refreshLiveControl(target) }
+        if navigation == navigationVersion, selectedControlRunId == selection,
+            followLatest || response.runId == controlSnapshot?.runId {
             if followLatest {
                 selectedControlRunId = nil
                 isNewIdea = false
             }
-            controlSnapshot = response
+            // SSE can deliver the terminal snapshot before the start request returns.
+            if controlSnapshot?.runId != response.runId || controlSnapshot?.running == true || !response.running {
+                controlSnapshot = response
+            }
         }
         try await refreshControl(target)
     }
+
+    /// Stops waiting for the answer. The engine finishes a question it has begun, and the answer then appears in the run.
+    func cancelExplain() { explainTasks[room]?.cancel() }
 
     /// Turns the result into a code plan. Nothing runs before the user approves it.
     func draftPlan(from run: RunSnapshot) async throws {
@@ -133,6 +173,8 @@ extension RoomDraft {
 }
 
 extension RunSummary {
+    var isActive: Bool { !["Completed", "Failed"].contains(phase) }
+
     /// The engine reports UTC. The menus show the local time.
     var menuTitle: String {
         guard let start = try? Date(startedAt, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) else {

@@ -82,7 +82,7 @@ curl -s http://127.0.0.1:4317/api/rpc \
 | `studio.history` | `room` | `items[]`（`round`、`question`、`phases`、`source`），新的在前 |
 | `studio.report` | `room`、`round`、`phase` | `documents[]`（`label`、`who`、`body`） |
 | `providers.list` | 无 | `providers[]` |
-| `providers.status` | 无 | `{providers: ProviderStatus[]}` |
+| `providers.status` | 可选 `force: bool`，默认 `false` | `{providers: ProviderStatus[]}` |
 | `providers.configure` | `id` 和要修改的字段 | `{provider: ProviderStatus}` |
 | `providers.remove` | `id`（仅自定义入口） | `{ok: true, providers: ProviderStatus[]}` |
 | `providers.test` | `id`，可选 `model`（字符串或 null） | `{ok, latencyMs, model, reply, error}` |
@@ -98,7 +98,7 @@ curl -s http://127.0.0.1:4317/api/rpc \
 
 ### 入口诊断
 
-各房间共用引擎数据目录中的配置。`providers.status` 接受 `{}`，并发检查 `claude`、`codex`、`agy`、`local` 和 `chatgpt`。每个 `ProviderStatus` 包含 `id`、`label`、`company`、`kind`、`enabled`、`installed`、`authenticated` 及 `state`（`connected`、`needs_auth`、`not_installed`、`unreachable` 或 `disabled`）。诊断信息包括 `binaryPath`、`version`、`authMethod`、`account`、`expiresAt`、`endpoint`、`loginCommand`、`installHint` 和 `diagnostic`。密钥只返回 `hasApiKey` 和 `maskedApiKey`。可见性控件使用 `defaultModel`、`models` 和 `disabledModels`，模型选择器使用过滤后的 `providers.models` 列表。
+各房间共用引擎数据目录中的配置。`providers.status` 并发检查 `claude`、`codex`、`agy`、`local` 和 `chatgpt`。结果共用 12 秒，配置或 OAuth 会话变化时提前失效。用户主动要求重新检测时传 `force: true`。每个 `ProviderStatus` 包含 `id`、`label`、`company`、`kind`、`enabled`、`installed`、`authenticated` 及 `state`（`connected`、`needs_auth`、`not_installed`、`unreachable` 或 `disabled`）。诊断信息包括 `binaryPath`、`version`、`authMethod`、`account`、`expiresAt`、`endpoint`、`loginCommand`、`installHint` 和 `diagnostic`。密钥只返回 `hasApiKey` 和 `maskedApiKey`。可见性控件使用 `defaultModel`、`models` 和 `disabledModels`，模型选择器使用过滤后的 `providers.models` 列表。
 
 `providers.configure` 必填 `id`，未修改的字段可以省略。可选字段包括 `enabled`（布尔值）、`binaryPath`、`defaultModel`、`baseUrl`、`apiKey`（字符串）、`clearApiKey`（布尔值）和 `disabledModels`（字符串数组）。发送 `clearApiKey: true` 可清除密钥。引擎保存后重新探测并返回最新状态。
 

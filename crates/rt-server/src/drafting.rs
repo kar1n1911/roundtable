@@ -35,8 +35,11 @@ impl<'a> DraftReservation<'a> {
             pending["spec"] = old["spec"].clone();
         }
         let cancel = CancellationToken::new();
-        service.state.save_plan_state(room, &pending)?;
         service.plans.lock().insert(room.into(), cancel.clone());
+        if let Err(error) = service.state.save_plan_state(room, &pending) {
+            service.plans.lock().remove(room);
+            return Err(error);
+        }
         service.notify(room);
         Ok(Self { service, room, previous, pending, cancel, version, finished: false })
     }

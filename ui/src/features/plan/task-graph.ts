@@ -14,6 +14,8 @@ export interface GraphNode {
 
 export interface GraphEdge {
   id: string
+  from: string
+  to: string
   path: string
 }
 
@@ -67,7 +69,7 @@ export function layoutTasks(tasks: PlanTaskSpec[]): TaskGraph {
   const edges = nodes.flatMap((node) =>
     node.task.deps.flatMap((id) => {
       const source = byId.get(id)
-      return source ? [{ id: `${id}>${node.task.id}`, path: edgePath(source, node) }] : []
+      return source ? [{ id: `${id}>${node.task.id}`, from: id, to: node.task.id, path: edgePath(source, node) }] : []
     }),
   )
   const columnCount = Math.max(1, columnSizes.size)

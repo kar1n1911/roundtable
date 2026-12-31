@@ -155,7 +155,7 @@ struct CommandPaletteView: View {
             },
             PaletteCommand(id: "providers.refresh", group: tr("设置", "Settings"),
                 title: tr("重新检测 CLI 连接", "Refresh CLI Connections"), detail: "Providers", symbol: "arrow.clockwise") {
-                Task { await store.refreshProviderStatuses() }
+                Task { await store.refreshProviderStatuses(force: true) }
             },
         ]
         let actions = [

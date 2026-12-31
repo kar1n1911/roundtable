@@ -63,6 +63,9 @@ final class StudioStore {
     var providers: [ProviderInfo] = []
     var providerStatuses: [ProviderStatus] = []
     var isProbingProviders = false
+    @ObservationIgnored var providerListVersion = 0
+    @ObservationIgnored var forceProbePending = false
+    @ObservationIgnored var forcingProbe = false
     var selectedSettingsTab = SettingsTab.providers
     var providerError: String?
     var savingProviders: Set<String> = []
@@ -88,7 +91,11 @@ final class StudioStore {
     var previousIdea: (text: String, files: [Attachment])?
     var liveControls: [String: String] = [:]
     var controlPending: Set<String> = []
+    /// Stopping and explaining have their own sets, so that a slow answer never keeps a run from being stopped.
+    var stoppingControls: Set<String> = []
+    var explaining: Set<String> = []
     var asking: [String: PendingQuestion] = [:]
+    @ObservationIgnored var explainTasks: [String: Task<RunSnapshot, any Error>] = [:]
     @ObservationIgnored var controlVersions: [String: Int] = [:]
     /// The round open in the history, and the stage to show first.
     var openedRound: String?
@@ -102,6 +109,7 @@ final class StudioStore {
     /// Rises with every room switch and command, so older reads cannot overwrite newer data.
     @ObservationIgnored var snapshotVersion = 0
     @ObservationIgnored var navigationVersion = 0
+    @ObservationIgnored let background = Coalescer()
     /// Published stages never change, so each is fetched once.
     @ObservationIgnored var reports: [String: [PublishedDocument]] = [:]
 
@@ -148,6 +156,11 @@ final class StudioStore {
     /// Empties a field after sending, unless the user has typed something new meanwhile.
     func clearSent(_ field: WritableKeyPath<RoomDraft, String>, _ sent: String, in room: String) {
         updateDraft(in: room) { if $0[keyPath: field].trimmed == sent { $0[keyPath: field] = "" } }
+    }
+
+    /// Writes only a changed value. Observation redraws the window for every write, and most polls bring nothing new.
+    func update<Value: Equatable>(_ field: ReferenceWritableKeyPath<StudioStore, Value>, _ value: Value) {
+        if self[keyPath: field] != value { self[keyPath: field] = value }
     }
 
     func roomTitle(_ room: String) -> String {

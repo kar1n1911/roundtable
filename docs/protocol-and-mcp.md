@@ -82,7 +82,7 @@ The API has 27 methods. Where optional, `room` defaults to `main`.
 | `studio.history` | `room` | `items[]` (`round`, `question`, `phases`, `source`), newest first |
 | `studio.report` | `room`, `round`, `phase` | `documents[]` (`label`, `who`, `body`) |
 | `providers.list` | None | `providers[]` |
-| `providers.status` | None | `{providers: ProviderStatus[]}` |
+| `providers.status` | Optional `force: bool`, default `false` | `{providers: ProviderStatus[]}` |
 | `providers.configure` | `id` and optional changes | `{provider: ProviderStatus}` |
 | `providers.remove` | `id` (custom only) | `{ok: true, providers: ProviderStatus[]}` |
 | `providers.test` | `id`, optional `model` (string or null) | `{ok, latencyMs, model, reply, error}` |
@@ -98,7 +98,7 @@ The API has 27 methods. Where optional, `room` defaults to `main`.
 
 ### Provider diagnostics
 
-These methods share the engine's data directory across rooms. `providers.status` accepts `{}` and checks `claude`, `codex`, `agy`, `local` and `chatgpt` concurrently. Each `ProviderStatus` reports `id`, `label`, `company`, `kind`, `enabled`, `installed`, `authenticated` and `state` (`connected`, `needs_auth`, `not_installed`, `unreachable` or `disabled`). Details include `binaryPath`, `version`, `authMethod`, `account`, `expiresAt`, `endpoint`, `loginCommand`, `installHint` and `diagnostic`. The response includes `hasApiKey` and `maskedApiKey` only. Use `defaultModel`, `models` and `disabledModels` for visibility controls. The picker uses the filtered `providers.models` list.
+These methods share the engine's data directory across rooms. `providers.status` checks `claude`, `codex`, `agy`, `local` and `chatgpt` concurrently. Results are shared for 12 seconds, or until the settings or the OAuth session change. Pass `force: true` when the user asks for a new check. Each `ProviderStatus` reports `id`, `label`, `company`, `kind`, `enabled`, `installed`, `authenticated` and `state` (`connected`, `needs_auth`, `not_installed`, `unreachable` or `disabled`). Details include `binaryPath`, `version`, `authMethod`, `account`, `expiresAt`, `endpoint`, `loginCommand`, `installHint` and `diagnostic`. The response includes `hasApiKey` and `maskedApiKey` only. Use `defaultModel`, `models` and `disabledModels` for visibility controls. The picker uses the filtered `providers.models` list.
 
 `providers.configure` requires `id`. Omit unchanged fields. Optional fields are `enabled` (boolean), `binaryPath`, `defaultModel`, `baseUrl`, `apiKey` (strings), `clearApiKey` (boolean) and `disabledModels` (string array). Send `clearApiKey: true` to remove a key. The engine saves the changes and returns a fresh probe.
 

@@ -163,13 +163,20 @@ impl ControlPlane {
             run.charter.status.phase == "Completed" && !run.running,
             "蓝图尚未完成"
         );
-        let _lease = Lease::acquire(&self.dir, &run.run_id)?;
+        let lease = Lease::acquire(&self.dir, &run.run_id)?;
+        let edits = self.edits.lock();
+        let file = self.edit_lock()?;
         ensure!(
             !self.dir.join(format!("{}.json", run.run_id)).exists(),
             "已有同名运行"
         );
         run.charter.spec.cwd = path.into();
         run.charter.meta.resource_version += 1;
-        self.persist(&run)
+        self.persist(&run)?;
+        drop(file);
+        drop(edits);
+        drop(lease);
+        self.publish(&run);
+        Ok(())
     }
 }

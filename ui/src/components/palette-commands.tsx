@@ -68,7 +68,7 @@ function appearanceCommands(studio: Studio, state: Readonly<StudioState>): Palet
 }
 
 async function checkProviders({ notify, providers, store }: Studio): Promise<void> {
-  await providers.refresh()
+  await providers.refresh(true)
   const { providerCheck, providerStatuses: all } = store.state
   if (providerCheck.failure) throw new Error(providerCheck.failure)
   const connected = all.filter(isConnected)

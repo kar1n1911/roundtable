@@ -16,10 +16,10 @@ struct NativeDiffViewer: View {
     @State private var selectedPath: String?
     private let files: [DiffFile]
 
-    init(diff: PlanDiff, project: ProjectRef?) {
+    init(diff: PlanDiff, project: ProjectRef?, files: [DiffFile]? = nil) {
         self.diff = diff
         self.project = project
-        files = DiffParser.parse(diff.patch)
+        self.files = files ?? DiffParser.parse(diff.patch)
     }
 
     var body: some View {
@@ -70,8 +70,11 @@ private struct LineCounts: View {
     }
 }
 
-/// Files grouped by folder.
+/// Files grouped by folder. A long list scrolls on its own beside the changes.
 private struct DiffFileTree: View {
+    private static let maxHeight: CGFloat = 520
+    private static let rowsWithoutScrolling = 16
+
     @Environment(\.rtTheme) private var theme
     var files: [DiffFile]
     var selected: String
@@ -79,6 +82,14 @@ private struct DiffFileTree: View {
 
     var body: some View {
         let folders = Dictionary(grouping: files) { ($0.path as NSString).deletingLastPathComponent }
+        if files.count + folders.count > Self.rowsWithoutScrolling {
+            ScrollView { list(folders) }.frame(height: Self.maxHeight)
+        } else {
+            list(folders)
+        }
+    }
+
+    private func list(_ folders: [String: [DiffFile]]) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(folders.keys.sorted(), id: \.self) { folder in
                 Label(folder.isEmpty ? tr("项目根目录", "Project root") : folder, systemImage: "folder")
@@ -123,15 +134,13 @@ private struct FileHeader: View {
         HStack {
             Text(file.path).font(theme.mono).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
             Spacer()
-            if let project {
-                ForEach(ProjectApp.installed.filter(\.opensFiles)) { app in
-                    ActionButton(app.label, symbol: "arrow.up.forward.app", kind: .ghost) {
-                        try await app.open(project.url.appending(path: file.path))
-                    }
-                }
+            ActionButton(tr("复制改动", "Copy Changes"), symbol: "doc.on.doc", kind: .ghost) {
+                FilePanels.copy(file.copyText)
+                store.notify(tr("已复制", "Copied"))
             }
+            if let project { OpenInMenu(url: project.url.appending(path: file.path), apps: ProjectApp.fileEditors) }
         }
         .padding(.horizontal, 12)
-        .frame(height: 36)
+        .frame(minHeight: 40)
     }
 }

@@ -1,5 +1,7 @@
 import Foundation
+import Observation
 import Testing
+import os
 
 @testable import RoundtableMac
 
@@ -55,6 +57,22 @@ private final class RecordingNotifier: StatusNotifier {
     @Test func loadsTheCurrentRoom() async throws {
         let (store, _) = try await makeStore()
         #expect(store.room == "a" && store.snapshot?.room == "a" && store.rooms.count == 2)
+    }
+
+    @Test func aRefreshWithoutNewsRedrawsNothing() async throws {
+        let (store, _) = try await makeStore()
+        try await store.refresh()
+        let isChanged = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = (store.rooms, store.snapshot, store.statuses, store.providers, store.history)
+            _ = (store.liveControls, store.controlRuns, store.controlSnapshot, store.projectBrief, store.isNewIdea)
+        } onChange: {
+            isChanged.withLock { $0 = true }
+        }
+        try await store.refresh()
+        #expect(!isChanged.withLock { $0 })
+        store.update(\.statuses["a"], .running)
+        #expect(isChanged.withLock { $0 })
     }
 
     @Test func draftBlocksNeitherSwitchingNorStopping() async throws {

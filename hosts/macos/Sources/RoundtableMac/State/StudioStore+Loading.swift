@@ -42,7 +42,7 @@ extension StudioStore {
             let navigation = navigationVersion
             let list = try await rpc.rooms()
             guard navigation == navigationVersion else { return }
-            rooms = list.rooms
+            update(\.rooms, list.rooms)
             enter(list.current)
         }
         try await refresh()
@@ -51,13 +51,18 @@ extension StudioStore {
     func refresh() async throws {
         guard !room.isEmpty else { return try await loadAll() }
         let room = room
+        let navigation = navigationVersion
         async let rooms = rpc.rooms()
-        async let providers = rpc.providers()
+        async let providers: Void = loadProviderList()
         try await loadSnapshot()
+        guard room == self.room, navigation == navigationVersion else { return }
         try? await refreshControl(room)
+        guard room == self.room, navigation == navigationVersion else { return }
         try? await loadHistory()
-        self.rooms = try await rooms.rooms
-        self.providers = try await providers
+        let list = try await rooms.rooms
+        try await providers
+        guard room == self.room, navigation == navigationVersion else { return }
+        update(\.rooms, list)
         await loadOtherStatuses()
     }
 
@@ -72,7 +77,7 @@ extension StudioStore {
     func loadHistory() async throws {
         let room = room
         let items = try await rpc.history(room: room)
-        if room == self.room { history = items }
+        if room == self.room { update(\.history, items) }
     }
 
     func loadReport(round: String, phase: String) async throws -> [PublishedDocument] {
@@ -97,7 +102,7 @@ extension StudioStore {
 
     func accept(_ loaded: RoomSnapshot) {
         snapshotVersion += 1
-        snapshot = loaded
+        update(\.snapshot, loaded)
         setStatus(RoomStatus(loaded), of: loaded.room)
         if let study = StudyView(loaded), study.isActive, firstSeen[study.round] == nil {
             firstSeen[study.round] = .now
@@ -107,7 +112,9 @@ extension StudioStore {
     /// Shows another room. Input of the previous one is kept in its draft.
     func enter(_ room: String) {
         guard room != self.room else { return }
+        confirmation = nil
         self.room = room
+        controlVersions[room, default: 0] += 1
         snapshotVersion += 1
         controlRuns = []
         selectedControlRunId = nil
@@ -123,42 +130,51 @@ extension StudioStore {
         if changed == room {
             refreshInBackground()
         } else {
-            Task { await loadStatus(of: changed) }
+            background.run("status/\(changed)") { [self] in await loadStatus(of: changed) }
         }
     }
 
-    private func refreshInBackground() {
+    func refreshInBackground() {
         let current = room
-        if !current.isEmpty { Task { try? await refreshControl(current) } }
-        // A short command returns a newer snapshot itself.
-        guard !room.isEmpty, !submitting.contains(room) else { return }
-        Task {
-            // A lost connection shows up in the event stream, which also reconnects.
-            try? await loadSnapshot()
+        guard !current.isEmpty else { return }
+        // A lost connection shows up in the event stream, which also reconnects.
+        background.run("control/\(current)") { [self] in
+            if current == room { try? await refreshControl(current) }
+        }
+        background.run("snapshot/\(current)") { [self] in
+            // A short command returns a newer snapshot itself.
+            if current == room, !submitting.contains(current) { try? await loadSnapshot() }
         }
     }
 
     private func markOffline() {
         supervisor.markUnreachable()
-        snapshot?.online = false
+        if isOnline { snapshot?.online = false }
     }
 
     private func loadOtherStatuses() async {
-        for entry in rooms where entry.room != room { await loadStatus(of: entry.room) }
+        await withTaskGroup(of: Void.self) { group in
+            for other in rooms.map(\.room) where other != room {
+                group.addTask { await self.loadStatus(of: other) }
+            }
+        }
     }
 
     private func loadStatus(of room: String) async {
-        try? await refreshControl(room)
+        if room == self.room { try? await refreshControl(room) } else { try? await refreshLiveControl(room) }
         // Only the state matters here, so skip the whole timeline.
         let command = StudioCommand.discussion(.read(room: room, after: Int(Int32.max)))
         guard let loaded = try? await rpc.command(command) else { return }
+        guard room != self.room else { return }
         setStatus(RoomStatus(loaded), of: room)
-        if !rooms.contains(where: { $0.room == room }), let list = try? await rpc.rooms() { rooms = list.rooms }
+        if !rooms.contains(where: { $0.room == room }), let list = try? await rpc.rooms() {
+            update(\.rooms, list.rooms)
+        }
     }
 
     private func setStatus(_ status: RoomStatus?, of room: String) {
         let previous = statuses[room]
-        statuses[room] = status
+        update(\.statuses[room], status)
         guard let previous, previous.isWorking, status != previous else { return }
         let title = roomTitle(room)
         switch (previous, status) {

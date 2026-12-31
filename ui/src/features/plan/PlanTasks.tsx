@@ -1,4 +1,5 @@
 /** Tasks of a plan: the graph, then a card each with boundaries, checks and decisions. */
+import { useState } from 'react'
 import { useSnapshot, useStudio } from '../../app/studio'
 import { Icon } from '../../components/icons'
 import { Badge, Button, Card, CodeBlock, Disclosure, Prose, Row, Warning } from '../../components/ui'
@@ -98,7 +99,14 @@ function Decision({ task, progress }: { task: PlanTaskSpec; progress: PlanTaskPr
   )
 }
 
-function TaskCard({ task, progress }: { task: PlanTaskSpec; progress?: PlanTaskProgress }) {
+interface TaskCardProps {
+  task: PlanTaskSpec
+  progress?: PlanTaskProgress
+  isSelected: boolean
+  onSelect: () => void
+}
+
+function TaskCard({ task, progress, isSelected, onSelect }: TaskCardProps) {
   const isFinished = progress !== undefined && FINISHED_STATES.has(progress.state)
   const people = progress?.worker
     ? [progress.worker, progress.reviewer].filter(Boolean).join(' → ')
@@ -107,11 +115,21 @@ function TaskCard({ task, progress }: { task: PlanTaskSpec; progress?: PlanTaskP
     <Card
       id={taskCardId(task.id)}
       attention={progress?.awaitingDecision}
-      className="flex flex-col gap-3"
+      className={`flex flex-col gap-3 ${isSelected ? 'ring-2 ring-accent' : ''}`}
     >
       <Row>
-        <code className="text-xs text-muted">{task.id}</code>
-        <h4 className="min-w-0 flex-1 font-medium break-words">{task.title}</h4>
+        <h4 className="min-w-0 flex-1 font-medium">
+          <button
+            type="button"
+            aria-pressed={isSelected}
+            title={t('在依赖图中标出')}
+            className="flex w-full items-baseline gap-2 text-left"
+            onClick={onSelect}
+          >
+            <code className={`shrink-0 text-xs ${isSelected ? 'text-accent' : 'text-muted'}`}>{task.id}</code>
+            <span className="min-w-0 break-words">{task.title}</span>
+          </button>
+        </h4>
         {people && <span className="text-xs text-muted">{people}</span>}
         {progress?.state && (
           <Badge tone={progress.state === 'blocked' ? 'warn' : 'good'}>
@@ -151,6 +169,9 @@ function ProgressSummary({ plan, tasks }: { plan: PlanView; tasks: PlanTaskSpec[
 
 export function PlanTasks({ plan }: { plan: PlanView }) {
   const tasks = plan.spec?.tasks ?? []
+  const [chosenId, setChosenId] = useState<string | null>(null)
+  // A revised plan may no longer have the task.
+  const selectedId = tasks.some((task) => task.id === chosenId) ? chosenId : null
   // Tasks waiting for the user come first.
   const needsUser = (task: PlanTaskSpec) => plan.progress.get(task.id)?.awaitingDecision === true
   const ordered = [...tasks.filter(needsUser), ...tasks.filter((task) => !needsUser(task))]
@@ -160,9 +181,15 @@ export function PlanTasks({ plan }: { plan: PlanView }) {
         <h3 className="text-[17px]">{t('任务 · {count}', { count: tasks.length })}</h3>
         <ProgressSummary plan={plan} tasks={tasks} />
       </Row>
-      <TaskGraphView plan={plan} />
+      <TaskGraphView plan={plan} selectedId={selectedId} onSelect={setChosenId} />
       {ordered.map((task) => (
-        <TaskCard key={task.id} task={task} progress={plan.progress.get(task.id)} />
+        <TaskCard
+          key={task.id}
+          task={task}
+          progress={plan.progress.get(task.id)}
+          isSelected={task.id === selectedId}
+          onSelect={() => setChosenId(task.id === selectedId ? null : task.id)}
+        />
       ))}
     </section>
   )

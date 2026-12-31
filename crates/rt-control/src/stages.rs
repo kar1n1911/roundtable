@@ -130,7 +130,8 @@ impl ControlPlane {
             at: now(),
         };
         // Re-read under the writer lock. No lock is held during the provider call.
-        let _lock = self.edit_lock()?;
+        let edits = self.edits.lock();
+        let file = self.edit_lock()?;
         let path = self.dir.join(format!("{}.json", run.run_id));
         if path.exists() {
             let latest: RunSnapshot = serde_json::from_slice(&std::fs::read(path)?)?;
@@ -142,6 +143,9 @@ impl ControlPlane {
         run.explanations.push(explanation);
         run.charter.meta.resource_version += 1;
         self.persist(&run)?;
+        drop(file);
+        drop(edits);
+        self.publish(&run);
         Ok(run)
     }
 }

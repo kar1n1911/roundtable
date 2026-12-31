@@ -18,6 +18,8 @@ struct HttpTransport: RpcTransport {
     static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.connectionProxyDictionary = [:]
+        // The default of six is soon taken by drafts and answers under way. A stop would then wait for them.
+        configuration.httpMaximumConnectionsPerHost = 32
         configuration.timeoutIntervalForResource = 7 * 24 * 3600
         return URLSession(configuration: configuration)
     }()
@@ -48,9 +50,9 @@ struct HttpTransport: RpcTransport {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         do {
             return try await Self.session.data(for: request).0
-        } catch is CancellationError {
-            throw CancellationError()
         } catch {
+            // URLSession reports a cancelled task as an error of its own.
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
             throw UserError(tr("无法连接圆桌引擎，正在重试", "Cannot connect to the engine. Retrying…"))
         }
     }

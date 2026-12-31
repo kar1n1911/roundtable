@@ -9,9 +9,28 @@ use rt_plan::{runner, scheduler::*, schema};
 use rt_protocol::{effort::WorkloadStage, *};
 use serde_json::json;
 use std::path::{Path, PathBuf};
+use tokio::sync::MutexGuard;
 use tokio_util::sync::CancellationToken;
+// Own the cancellation slot through git preflight and execution, including early exits.
+struct Execution {
+    service: AppService,
+    room: String,
+    cancel: CancellationToken,
+}
+impl Drop for Execution {
+    fn drop(&mut self) {
+        self.service.plans.lock().remove(&self.room);
+        self.service.notify(&self.room);
+    }
+}
 impl AppService {
-    pub(crate) async fn decide(&self, room: &str, id: &str, choice: PlanTaskDecision) -> Result<()> {
+    pub(crate) async fn decide(
+        &self,
+        room: &str,
+        id: &str,
+        choice: PlanTaskDecision,
+        guard: MutexGuard<'_, ()>,
+    ) -> Result<()> {
         let mut plan = self.load_plan(room)?;
         ensure!(plan.status == "blocked", "没有阻塞任务");
         let task = plan
@@ -28,14 +47,22 @@ impl AppService {
         } else {
             plan.tasks.retain(|task| task["id"] != id);
         }
-        self.start_plan(plan).await
+        self.start_plan(plan, guard).await
     }
-    pub(crate) async fn start_plan(&self, mut plan: Plan) -> Result<()> {
+    pub(crate) async fn start_plan(&self, mut plan: Plan, guard: MutexGuard<'_, ()>) -> Result<()> {
         schema::validate(Path::new(&plan.repo), &mut plan.spec, false)?;
         ensure!(schema::spec_hash(&plan.spec, &plan.base, &plan.runner)? == plan.spec_hash, "计划已变化");
         let members = self.enabled_members(&plan.room)?;
         let git = GitRepo::new(&plan.repo);
-        ensure!(git.snapshot_head().await? == plan.base, "基线已变化");
+        let execution =
+            Execution { service: self.clone(), room: plan.room.clone(), cancel: CancellationToken::new() };
+        self.plans.lock().insert(plan.room.clone(), execution.cancel.clone());
+        drop(guard);
+        let head = tokio::select! {
+            _ = execution.cancel.cancelled() => anyhow::bail!("计划已停止"),
+            head = git.snapshot_head() => head?,
+        };
+        ensure!(head == plan.base, "基线已变化");
         if plan.branch.is_none() {
             let quotas = self.quota.read().clone();
             let configs = rt_providers::config::load(&self.data_dir)?;
@@ -56,11 +83,10 @@ impl AppService {
         plan.status = "running".into();
         plan.error.clear();
         self.save_plan(&plan)?;
-        let cancel = CancellationToken::new();
-        self.plans.lock().insert(plan.room.clone(), cancel.clone());
-        let service = self.clone();
         tokio::spawn(async move {
-            let result = service.build(&mut plan, &members, &cancel).await;
+            let cancel = &execution.cancel;
+            let service = &execution.service;
+            let result = service.build(&mut plan, &members, cancel).await;
             if let Err(error) = result {
                 plan.error = error.to_string();
                 plan.status = if cancel.is_cancelled() { "stopped" } else { "blocked" }.into();
@@ -68,8 +94,7 @@ impl AppService {
                 plan.status = "done".into();
             }
             let _ = service.save_plan(&plan);
-            service.plans.lock().remove(&plan.room);
-            service.notify(&plan.room);
+            drop(execution);
         });
         Ok(())
     }
@@ -79,6 +104,7 @@ impl AppService {
         members: &[MemberRecord],
         cancel: &CancellationToken,
     ) -> Result<()> {
+        ensure!(!cancel.is_cancelled(), "计划已停止");
         let branch = plan.branch.as_ref().context("没有分支")?;
         let git = GitRepo::new(&plan.repo);
         let path = std::env::temp_dir().join(branch.name.replace('/', "-"));

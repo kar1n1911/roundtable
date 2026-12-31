@@ -102,7 +102,7 @@ function PlanContent({ plan, repo, isDrafting }: { plan: PlanView; repo: string;
       <PlanHeader plan={plan} />
       {awaitsApproval && <ApprovalGate plan={plan} repo={repo} />}
       {plan.status === 'done' && <PlanDelivery plan={plan} />}
-      {plan.spec && <PlanTasks plan={plan} />}
+      {plan.spec && <PlanTasks key={JSON.stringify([repo, plan.version, plan.specHash])} plan={plan} />}
       {awaitsApproval && <RevisionForm plan={plan} repo={repo} />}
       {isReplaceable(plan) && !isDrafting && <Hint>{t('新的代码计划从工作台的统一结果发起。')}</Hint>}
     </>

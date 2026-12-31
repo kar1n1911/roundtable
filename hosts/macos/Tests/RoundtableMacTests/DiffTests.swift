@@ -28,6 +28,7 @@ import Testing
 
     @Test func filesAndNumbers() {
         let files = DiffParser.parse(patch)
+        #expect(files.first?.copyText.contains("\n keep\n--- old comment\n-second\n+first\n") == true)
         #expect(files.map(\.path) == ["src/a.ts", "b.md"])
         #expect(files.map(\.added) == [3, 1] && files.map(\.removed) == [2, 0])
         // A removed `-- comment` looks like a file header.

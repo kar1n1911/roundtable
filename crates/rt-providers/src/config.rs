@@ -116,6 +116,8 @@ pub fn get(dir: &Path, id: &str) -> Result<ProviderConfig> {
 }
 
 fn update<T>(dir: &Path, change: impl FnOnce(&mut Configs) -> Result<T>) -> Result<T> {
+    static WRITER: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    let _writer = WRITER.lock();
     fs::create_dir_all(dir)?;
     let lock = fs::File::options()
         .create(true)
@@ -134,6 +136,7 @@ fn update<T>(dir: &Path, change: impl FnOnce(&mut Configs) -> Result<T>) -> Resu
     }
     serde_json::to_writer_pretty(&mut temp, &all)?;
     temp.persist(dir.join(FILE))?;
+    crate::status_cache::invalidate(dir);
     Ok(saved)
 }
 

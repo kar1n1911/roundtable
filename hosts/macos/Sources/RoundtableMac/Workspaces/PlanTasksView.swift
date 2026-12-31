@@ -5,6 +5,7 @@ struct PlanTasksView: View {
     @Environment(\.rtTheme) private var theme
     var plan: PlanView
     var scrollTo: (String) -> Void
+    @State private var selectedTaskID: String?
 
     var body: some View {
         let isWaiting = { (task: PlanView.Task) in plan.progress[task.id]?.awaitsDecision == true }
@@ -13,10 +14,20 @@ struct PlanTasksView: View {
             Spacer()
             if !plan.progress.isEmpty { Text(summary).font(theme.small.monospacedDigit()).foregroundStyle(theme.muted) }
         }
-        TaskDAGCanvasView(tasks: plan.tasks, progress: plan.progress, onSelect: scrollTo)
+        TaskDAGCanvasView(tasks: plan.tasks, progress: plan.progress, selectedID: selectedTaskID) { id in
+            selectedTaskID = id
+            scrollTo(id)
+        }
+        .onChange(of: plan.tasks.map(\.id)) { _, ids in
+            if let selected = selectedTaskID, !ids.contains(selected) { selectedTaskID = nil }
+        }
         // Tasks waiting for the user come first.
         ForEach(plan.tasks.filter(isWaiting) + plan.tasks.filter { !isWaiting($0) }) { task in
-            PlanTaskCard(task: task, progress: plan.progress[task.id]).id(task.id)
+            let isSelected = selectedTaskID == task.id
+            PlanTaskCard(task: task, progress: plan.progress[task.id], isSelected: isSelected) {
+                selectedTaskID = isSelected ? nil : task.id
+            }
+            .id(task.id)
         }
     }
 
@@ -33,18 +44,26 @@ private struct PlanTaskCard: View {
     @Environment(\.rtTheme) private var theme
     var task: PlanView.Task
     var progress: PlanView.Progress?
+    var isSelected: Bool
+    var onSelect: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(task.id).font(theme.mono).foregroundStyle(theme.muted)
-                Text(task.title).fontWeight(.medium).textSelection(.enabled)
-                Spacer()
-                if !people.isEmpty { Hint(people).lineLimit(1) }
-                if let progress, !progress.state.isEmpty {
-                    Badge(Labels.planState(progress.state), taskTone(progress.state))
+            Button(action: onSelect) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(task.id).font(theme.mono).foregroundStyle(isSelected ? theme.accent : theme.muted)
+                    Text(task.title).fontWeight(.medium).multilineTextAlignment(.leading)
+                    Spacer()
+                    if !people.isEmpty { Hint(people).lineLimit(1) }
+                    if let progress, !progress.state.isEmpty {
+                        Badge(Labels.planState(progress.state), taskTone(progress.state))
+                    }
                 }
+                .contentShape(.rect)
             }
+            .buttonStyle(.plain)
+            .help(tr("在依赖图中标出", "Show in the graph"))
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
             if let progress, progress.awaitsDecision { DecisionPrompt(task: task, progress: progress) }
             if let error = progress?.error, !error.isEmpty { Warning(Labels.diagnostic(error)) }
             if !task.acceptance.isEmpty {
@@ -64,6 +83,13 @@ private struct PlanTaskCard: View {
             }
         }
         .card(needsAttention: progress?.awaitsDecision == true, isSolid: true)
+        .overlay {
+            if isSelected {
+                RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous)
+                    .strokeBorder(theme.accent, lineWidth: 2)
+                    .allowsHitTesting(false)
+            }
+        }
     }
 
     private var people: String {
@@ -84,6 +110,7 @@ private struct PlanTaskCard: View {
                 Hint(empty)
             } else {
                 FlowLayout(spacing: 5) { ForEach(values, id: \.self) { Chip(text: $0, tone: tone) } }
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }

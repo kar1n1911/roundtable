@@ -27,6 +27,25 @@ enum Fixtures {
         """
     }
 
+    /// Two tasks in each of the columns, all with long paths, as real plans have them.
+    static func widePlan(tasks count: Int) -> String {
+        let paths = { (task: Int) in
+            (0..<7).map { "\"hosts/macos/Sources/RoundtableMac/Workspaces/Feature\(task)/GeneratedView\($0).swift\"" }
+                .joined(separator: ",")
+        }
+        let tasks = (0..<count).map { index in
+            """
+            {"id":"t\(index)","title":"任务 \(index)","acceptance":"\(String(repeating: "行为符合要求。", count: 12))","owner":"",
+             "inputs":[\(paths(index + 100))],"files":[\(paths(index))],
+             "deps":[\(index < 2 ? "" : "\"t\(index - 2)\"")],"checks":[]}
+            """
+        }
+        return """
+            {"room":"main","version":1,"status":"draft","goal":"原想法","specHash":"abc",
+             "tasks":[],"spec":{"goal":"目标","constraints":"","tasks":[\(tasks.joined(separator: ","))]}}
+            """
+    }
+
     static func snapshot(room: String = "main", study: String? = nil, plan: String? = nil) throws -> RoomSnapshot {
         let metadata = [study.map { "\"study\":\($0)" }, plan.map { "\"plan\":\($0)" }]
             .compactMap { $0 }.joined(separator: ",")

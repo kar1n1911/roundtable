@@ -27,7 +27,7 @@ function SettingsDialog({ tab }: { tab: SettingsTab }) {
   useEffect(() => {
     void providers.refresh()
     // The user may have logged in to a CLI while the dialog was open.
-    return () => void providers.refresh()
+    return () => void providers.refresh(true)
   }, [providers])
   return (
     <Modal label={t('设置')} onClose={close} className="mt-[7vh] w-[min(768px,94vw)] max-w-none">

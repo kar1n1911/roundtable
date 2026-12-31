@@ -34,8 +34,9 @@ struct DiffRows: View {
                 ).padding(10)
             }
         }
+        // Not selectable: each selectable line becomes several AppKit views, which made scrolling and
+        // resizing stall, and a selection could not span lines anyway. The header copies the file's changes.
         .font(theme.mono)
-        .textSelection(.enabled)
     }
 
     @ViewBuilder

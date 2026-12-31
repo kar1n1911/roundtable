@@ -30,7 +30,8 @@ pub struct Inner {
     pub(crate) studies: Mutex<Controls>,
     pub(crate) plans: Mutex<HashMap<String, CancellationToken>>,
     pub(crate) quota: RwLock<rt_team::staffing::Quotas>,
-    pub(crate) mutations: tokio::sync::Mutex<()>,
+    mutations: Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
+    pub(crate) installs: tokio::sync::Mutex<()>,
     pub(crate) current: RwLock<String>,
     events: broadcast::Sender<ServerEvent>,
     scratch: PathBuf,
@@ -71,6 +72,7 @@ impl AppService {
             current: RwLock::new("main".into()),
             events: broadcast::channel(256).0,
             mutations: Default::default(),
+            installs: Default::default(),
             scratch,
             quota: Default::default(),
         })))
@@ -116,7 +118,8 @@ impl AppService {
         });
         for member in &mut members {
             if member.model.is_empty() {
-                member.model = configs.get(&member.runtime).cloned().unwrap_or_default().model(&member.runtime);
+                member.model =
+                    configs.get(&member.runtime).cloned().unwrap_or_default().model(&member.runtime);
             }
         }
         Ok(members)
@@ -149,13 +152,25 @@ impl AppService {
             metadata,
         })
     }
+    pub(crate) fn room_lock(&self, room: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self.mutations.lock();
+        if let Some(lock) = locks.get(room).and_then(std::sync::Weak::upgrade) {
+            return lock;
+        }
+        locks.retain(|_, lock| lock.strong_count() > 0);
+        let lock = Arc::new(tokio::sync::Mutex::new(()));
+        locks.insert(room.to_owned(), Arc::downgrade(&lock));
+        lock
+    }
+
     pub async fn command(&self, command: StudioCommand) -> Result<RoomSnapshot> {
         if let StudioCommand::Discussion(DiscussionCommand::Read { room, after }) = command {
             return self.snapshot(&room, after);
         }
-        let guard = self.mutations.lock().await;
         if let StudioCommand::Workspace(WorkspaceCommand::OpenDirectory { path, create_mode }) = command {
             let canonical = rt_infra::workspace::open_directory(Path::new(&path), create_mode).await?;
+            let id = rt_infra::workspace::project_room_id(&canonical);
+            let _guard = self.room_lock(&id).lock_owned().await;
             let room = self.state.register_project(&canonical)?;
             *self.current.write() = room.clone();
             self.notify(&room);
@@ -164,10 +179,30 @@ impl AppService {
         let payload = serde_json::to_value(&command)?;
         let room = payload["payload"]["room"].as_str().context("缺少房间")?;
         ensure!(valid_name(room), "无效房间");
-        match command {
+        let found = match &command {
             StudioCommand::Workspace(WorkspaceCommand::SwitchRoom { .. }) => {
-                *self.current.write() = room.into()
+                *self.current.write() = room.into();
+                self.notify(room);
+                return self.snapshot(room, 0);
             }
+            StudioCommand::Plan(PlanCommand::Stop { .. }) => {
+                self.stop_plan(room)?;
+                self.notify(room);
+                return self.snapshot(room, 0);
+            }
+            StudioCommand::Research(action) if !matches!(action, ResearchCommand::Start { .. }) => {
+                self.research(room, action.clone()).await?;
+                self.notify(room);
+                return self.snapshot(room, 0);
+            }
+            StudioCommand::Member(MemberCommand::AutoFormTeam { .. }) => {
+                self.providers.discover().await
+            }
+            _ => Vec::new(),
+        };
+        let lock = self.room_lock(room);
+        let guard = lock.lock().await;
+        match command {
             StudioCommand::Workspace(WorkspaceCommand::SetPermission { permission, .. }) => {
                 self.state.set_room_permission(room, permission)?
             }
@@ -181,7 +216,7 @@ impl AppService {
                     self.state.set_note(room, who, "")?;
                 }
                 let mut peers = self.state.load_members(room)?;
-                rt_team::roster::apply(room, &mut peers, action, &self.providers).await?;
+                rt_team::roster::apply_discovered(room, &mut peers, action, &self.providers, &found)?;
                 self.state.save_members(room, &peers)?;
             }
             StudioCommand::Discussion(action) => self.discuss(room, action)?,

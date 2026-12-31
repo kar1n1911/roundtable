@@ -102,12 +102,25 @@ Route all writes through `execute`. The three command classes run independently.
 
 Check `snapshotVersion` and `navigationVersion` before applying asynchronous results so stale responses cannot overwrite current state. Each room keeps unsent input in its own `RoomDraft`.
 
+Write refreshed data through `update(_:_:)`, which skips equal values so polling does not redraw unchanged views.
+
+- Run background reads through `background` (`Coalescer`). It runs one job per key and merges the changes that arrive meanwhile into one more run.
+- Read rooms that are not open with `refreshLiveControl`, which asks for `control.runs` only. A whole `RunSnapshot` can take hundreds of kilobytes.
+- Stopping a run, asking about a stage and starting or revising a run each have their own set of busy rooms. Never let a stop wait for another action.
+- `cancelExplain` ends only the wait. The engine finishes the answer, uses the quota and adds it to the run.
+
 ### Main window
 
 - `WindowFrames.swift` contains the pure geometry. `MainWindowCoordinator` configures the window, remembers its last ordinary size and reopens it. Call `AppDelegate.showMainWindow()` to show the window so an existing one is reused.
 - When the window opens already filling the screen, AppKit has no smaller size to restore. The coordinator supplies one, then lets AppKit handle Zoom. Keep SwiftUI's window delegate in place.
 - Avoid `.toolbarBackground` with a color. It stops title bar double-clicks from reaching AppKit. The hidden background has the same effect, so `TitleBarBehavior.swift` handles double-clicks that AppKit ignores and follows the action chosen in System Settings.
 - `TitleBarBehavior.swift` also hides the material behind the full-screen toolbar by looking up a private AppKit class name. If a macOS update renames the class, the gray strip returns and everything else keeps working.
+
+### Pages and layout
+
+- Give `PageLayout` a footer only when the page has one. It then adds the soft edge and the bottom inset. Without a footer, the inset would swallow clicks meant for the page.
+- `ProjectApp.installed` looks up editors once per launch because views read it while drawing. A newly installed editor appears after a restart.
+- Do not make each diff row selectable. Every selectable `Text` adds an AppKit view, which makes large diffs slow to scroll. The file header copies the whole change instead.
 
 ### Styles
 
@@ -228,9 +241,9 @@ Components call `controller.execute`. Results flow into `StudioStore` and update
 ### Plan page components
 
 - `DiffViewer.tsx` lists files and offers side-by-side and unified views. `diff-parser.ts` and `split-diff.ts` parse changes. `DiffTables.tsx` renders the tables.
-- `TaskGraphView.tsx` draws dependencies in SVG. Pure functions in `task-graph.ts` compute layers and coordinates.
+- `TaskGraphView.tsx` draws dependencies in SVG. Pure functions in `task-graph.ts` compute layers and coordinates. `PlanTasks.tsx` holds the selected task. Selecting a node or a card title highlights both and the edges between the task and its direct neighbors. The graph scrolls only sideways, so a vertical wheel still scrolls the page.
 
-The Swift equivalents are `DiffParser.swift`, `NativeDiffViewer.swift`, `TaskGraphLayout.swift` and `TaskDAGCanvasView.swift`.
+The Swift equivalents are `DiffParser.swift`, `NativeDiffViewer.swift`, `TaskGraphLayout.swift` and `TaskDAGCanvasView.swift`. macOS also has buttons that move the graph one column at a time.
 
 ### Adding a page or style
 

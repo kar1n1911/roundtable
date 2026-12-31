@@ -49,9 +49,6 @@ impl AppService {
         action: PlanCommand,
         guard: MutexGuard<'_, ()>,
     ) -> Result<()> {
-        if matches!(action, Stop { .. }) {
-            return self.stop_plan(room);
-        }
         ensure!(!self.studies.lock().contains_key(room), "正在研究");
         ensure!(!self.plans.lock().contains_key(room), "计划正在运行");
         let project = self.state.get_project_path(room)?.context("请先关联项目")?;
@@ -72,9 +69,9 @@ impl AppService {
             Approve { repo, version, spec_hash, .. } => {
                 ensure!(repo == project, "项目不符");
                 let plan = self.approved_draft(room, &repo, version, &spec_hash)?;
-                return self.start_plan(plan).await;
+                return self.start_plan(plan, guard).await;
             }
-            DecideBlockedTask { task_id, choice, .. } => return self.decide(room, &task_id, choice).await,
+            DecideBlockedTask { task_id, choice, .. } => return self.decide(room, &task_id, choice, guard).await,
             FastForwardMerge { version, .. } => return self.merge(room, version).await,
             Stop { .. } => unreachable!(),
         };
@@ -89,10 +86,10 @@ impl AppService {
             _ = reservation.cancel.cancelled() => Err(anyhow::anyhow!("起草已停止")),
             result = self.draft(room, &repo, goal, runner, revision, reservation.version) => result,
         };
-        let _guard = self.mutations.lock().await;
+        let _guard = self.room_lock(room).lock_owned().await;
         reservation.finish(draft)
     }
-    fn stop_plan(&self, room: &str) -> Result<()> {
+    pub(crate) fn stop_plan(&self, room: &str) -> Result<()> {
         let Some(token) = self.plans.lock().get(room).cloned() else {
             return self.state.stop_active_plan(room);
         };

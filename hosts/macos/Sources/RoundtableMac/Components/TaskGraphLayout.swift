@@ -16,6 +16,12 @@ struct TaskGraphLayout: Equatable {
         var end: CGPoint
     }
 
+    /// The columns that the scroll buttons lead to. None at the end of the graph.
+    struct Jumps: Equatable {
+        var previous: Int?
+        var next: Int?
+    }
+
     static let nodeSize = CGSize(width: 188, height: 58)
     static let columnGap: CGFloat = 64
     static let rowGap: CGFloat = 16
@@ -23,10 +29,11 @@ struct TaskGraphLayout: Equatable {
     private(set) var nodes: [Node] = []
     private(set) var edges: [Edge] = []
     private(set) var size = CGSize.zero
+    private(set) var columnCount = 0
 
     init(_ tasks: [PlanView.Task]) {
         let layers = Self.layers(of: tasks)
-        let columnCount = (layers.values.max() ?? -1) + 1
+        columnCount = (layers.values.max() ?? -1) + 1
         let columns = (0..<columnCount).map { layer in tasks.filter { layers[$0.id] == layer } }
         let tallest = columns.map(\.count).max() ?? 0
         size = CGSize(
@@ -54,6 +61,15 @@ struct TaskGraphLayout: Equatable {
                         end: CGPoint(x: to.minX, y: to.midY)))
             }
         }
+    }
+
+    /// `visible` is the part of the graph on screen.
+    func jumps(from visible: CGRect) -> Jumps {
+        let starts = (0..<columnCount).map { CGFloat($0) * (Self.nodeSize.width + Self.columnGap) }
+        // One point of tolerance for rounded scroll positions.
+        return Jumps(
+            previous: starts.lastIndex { $0 < visible.minX - 1 },
+            next: visible.maxX < size.width - 1 ? starts.firstIndex { $0 > max(0, visible.minX) + 1 } : nil)
     }
 
     /// Longest chain of dependencies before each task.

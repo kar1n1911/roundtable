@@ -52,6 +52,27 @@ impl ProviderRegistry {
             }) as Arc<dyn ProviderAdapter>
         })
     }
+    pub async fn discover(&self) -> Vec<ProviderMetadata> {
+        let mut jobs = tokio::task::JoinSet::new();
+        for (index, adapter) in self.iter().enumerate() {
+            jobs.spawn(async move {
+                adapter
+                    .discover()
+                    .await
+                    .unwrap_or(false)
+                    .then(|| (index, adapter.metadata()))
+            });
+        }
+        let mut ready = Vec::new();
+        while let Some(result) = jobs.join_next().await {
+            if let Ok(Some(row)) = result {
+                ready.push(row);
+            }
+        }
+        ready.sort_by_key(|row| row.0);
+        ready.into_iter().map(|(_, provider)| provider).collect()
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = Arc<dyn ProviderAdapter>> {
         let mut entries = self.registered.clone();
         if let Some(dir) = &self.dir

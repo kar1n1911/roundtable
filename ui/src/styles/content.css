@@ -106,6 +106,15 @@
   stroke-width: 1.5;
 }
 
+.graph-edge-active {
+  stroke: var(--rt-accent);
+  stroke-width: 2;
+}
+
+.graph-arrow-active {
+  fill: var(--rt-accent);
+}
+
 .graph-arrow {
   fill: color-mix(in srgb, var(--rt-ink) 55%, transparent);
 }

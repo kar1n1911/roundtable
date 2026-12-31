@@ -97,9 +97,12 @@ impl AppService {
         ensure!(!self.studies.lock().contains_key(room) && !self.plans.lock().contains_key(room), "房间忙");
         let mut study = self.prepare(action)?;
         study.prompt(&study.editor)?;
-        self.save_study(&study, None)?;
         let (sender, commands) = mpsc::channel(32);
         self.studies.lock().insert(room.into(), (study.round.clone(), sender));
+        if let Err(error) = self.save_study(&study, None) {
+            self.studies.lock().remove(room);
+            return Err(error);
+        }
         let service = self.clone();
         let room = room.to_owned();
         tokio::spawn(async move {

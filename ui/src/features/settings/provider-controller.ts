@@ -15,6 +15,9 @@ export type ProviderChanges = Omit<ConfigureProviderInput, 'id'>
 export class ProviderController {
   private wasOnline = false
   private reading: Promise<void> | null = null
+  /** The user asked for a new check, which the engine's cache cannot answer. */
+  private forcePending = false
+  private forcing = false
   /** Rises with every saved change, so a check started before it cannot bring back old settings. */
   private version = 0
   private lastChange: Promise<unknown> = Promise.resolve()
@@ -29,7 +32,7 @@ export class ProviderController {
     // Back from a terminal, the user expects a new login to be noticed.
     window.addEventListener('focus', () => {
       const { providerCheck, providerStatuses } = store.state
-      if (providerCheck.checked && !providerStatuses.some(isConnected)) void this.refresh()
+      if (providerCheck.checked && !providerStatuses.some(isConnected)) void this.refresh(true)
     })
   }
 
@@ -41,8 +44,12 @@ export class ProviderController {
     if (snapshot.online) void this.refresh()
   }
 
-  /** Never rejects: the failure is kept in the store. Callers share a check in progress. */
-  refresh(): Promise<void> {
+  /**
+   * Never rejects: the failure is kept in the store. Callers share a check in progress.
+   * A forced one is repeated if the check had begun without it.
+   */
+  refresh(force = false): Promise<void> {
+    this.forcePending ||= force && !this.forcing
     this.reading ??= this.read().finally(() => {
       this.reading = null
     })
@@ -52,20 +59,26 @@ export class ProviderController {
   private async read(): Promise<void> {
     const { store } = this
     store.update({ providerCheck: { ...store.state.providerCheck, checking: true } })
-    try {
-      let version: number
-      let providers: ProviderStatus[]
-      do {
-        version = this.version
-        providers = (await this.bridge.request('providers.status', {})).providers
-      } while (version !== this.version)
-      store.update({
-        providerStatuses: providers,
-        providerCheck: { checking: false, checked: true, failure: '' },
-      })
-    } catch (error) {
-      const { checked } = store.state.providerCheck
-      store.update({ providerCheck: { checking: false, checked, failure: errorMessage(error) } })
+    for (;;) {
+      const version = this.version
+      this.forcing = this.forcePending
+      this.forcePending = false
+      try {
+        const { providers } = await this.bridge.request('providers.status', { force: this.forcing })
+        if (version !== this.version || this.forcePending) continue
+        store.update({
+          providerStatuses: providers,
+          providerCheck: { checking: false, checked: true, failure: '' },
+        })
+      } catch (error) {
+        // A failed background poll must not swallow a manual retry.
+        if (version !== this.version || this.forcePending) continue
+        const { checked } = store.state.providerCheck
+        store.update({ providerCheck: { checking: false, checked, failure: errorMessage(error) } })
+      } finally {
+        this.forcing = false
+      }
+      return
     }
   }
 

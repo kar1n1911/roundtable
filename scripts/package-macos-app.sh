@@ -55,7 +55,11 @@ codesign --force --sign "$IDENTITY" "$APP"
 codesign --verify --deep --strict "$APP"
 
 ln -s /Applications "$STAGE/Applications"
-hdiutil create -volname "Roundtable" -srcfolder "$STAGE" -ov -format UDZO "$WORK/$DMG"
+if diskutil image create from --help >/dev/null 2>&1; then
+    diskutil image create from --volumeName Roundtable --format UDZO "$STAGE" "$WORK/$DMG"
+else
+    hdiutil create -volname Roundtable -srcfolder "$STAGE" -ov -format UDZO "$WORK/$DMG"
+fi
 hdiutil verify "$WORK/$DMG"
 tar -czf "$WORK/Roundtable-macos.app.tar.gz" -C "$STAGE" Roundtable.app
 

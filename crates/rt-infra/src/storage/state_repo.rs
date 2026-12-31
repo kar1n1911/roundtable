@@ -7,11 +7,12 @@ use std::path::Path;
 pub struct StateRepo(Mutex<Connection>);
 fn load<T: DeserializeOwned>(db: &Connection, key: &str) -> Result<Option<T>> {
     let raw: Option<String> =
-        db.query_row("SELECT v FROM kv WHERE k=?", [key], |row| row.get(0)).optional()?;
+        db.prepare_cached("SELECT v FROM kv WHERE k=?")?.query_row([key], |row| row.get(0)).optional()?;
     Ok(raw.map(|value| serde_json::from_str(&value)).transpose()?)
 }
 fn save<T: Serialize>(db: &Connection, key: &str, value: T) -> Result<()> {
-    db.execute("INSERT OR REPLACE INTO kv VALUES(?,?)", params![key, serde_json::to_string(&value)?])?;
+    db.prepare_cached("INSERT OR REPLACE INTO kv VALUES(?,?)")?
+        .execute(params![key, serde_json::to_string(&value)?])?;
     Ok(())
 }
 #[derive(Serialize, serde::Deserialize, Debug)]
@@ -40,11 +41,7 @@ impl StateRepo {
             ttl > 0 && previous.is_none_or(|lease| lease.owner == owner || lease.expires_ms <= now),
             "后台已运行"
         );
-        save(
-            &transaction,
-            "rust/lease",
-            Lease { owner: owner.into(), expires_ms: now.saturating_add(ttl) },
-        )?;
+        save(&transaction, "rust/lease", Lease { owner: owner.into(), expires_ms: now.saturating_add(ttl) })?;
         Ok(transaction.commit()?)
     }
     pub fn release_lease(&self, owner: &str) -> Result<()> {
@@ -63,7 +60,7 @@ impl StateRepo {
         let rooms = self
             .0
             .lock()
-            .prepare(sql)?
+            .prepare_cached(sql)?
             .query_map([], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(rooms)
@@ -72,11 +69,7 @@ impl StateRepo {
         Ok(load(&self.0.lock(), &format!("rust/notes/{room}/{who}"))?.unwrap_or_default())
     }
     pub fn set_note(&self, room: &str, who: &str, note: &str) -> Result<()> {
-        save(
-            &self.0.lock(),
-            &format!("rust/notes/{room}/{who}"),
-            note.chars().take(480).collect::<String>(),
-        )
+        save(&self.0.lock(), &format!("rust/notes/{room}/{who}"), note.chars().take(480).collect::<String>())
     }
     pub fn load_members(&self, room: &str) -> Result<Vec<MemberRecord>> {
         Ok(load(&self.0.lock(), &format!("rust/members/{room}"))?.unwrap_or_default())
@@ -120,11 +113,7 @@ impl StateRepo {
         save(&self.0.lock(), &format!("rust/workflows/{room}"), items)
     }
     // Check and change the same persisted revision even when multiple hosts share the database.
-    fn transition(
-        &self,
-        key: &str,
-        update: impl FnOnce(&mut serde_json::Value) -> Result<()>,
-    ) -> Result<()> {
+    fn transition(&self, key: &str, update: impl FnOnce(&mut serde_json::Value) -> Result<()>) -> Result<()> {
         let mut connection = self.0.lock();
         let transaction = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let mut state = load(&transaction, key)?.context("没有可恢复的记录")?;

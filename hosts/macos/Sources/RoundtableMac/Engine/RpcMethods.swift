@@ -130,8 +130,8 @@ extension RpcClient {
     private struct StatusList: Decodable { let providers: [ProviderStatus] }
     private struct UpdatedProvider: Decodable { let provider: ProviderStatus }
 
-    func providerStatuses() async throws -> [ProviderStatus] {
-        let result: StatusList = try await call("providers.status", Params(), timeout: 10)
+    func providerStatuses(force: Bool = false) async throws -> [ProviderStatus] {
+        let result: StatusList = try await call("providers.status", ["force": force], timeout: 10)
         return result.providers
     }
 

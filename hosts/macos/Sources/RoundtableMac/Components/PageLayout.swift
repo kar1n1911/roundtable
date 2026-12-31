@@ -8,20 +8,31 @@ struct PageLayout<Content: View, Footer: View>: View {
     @ViewBuilder var footer: Footer
 
     var body: some View {
-        ScrollView {
+        if Footer.self == EmptyView.self {
+            scrollView
+        } else {
+            scrollView
+                .softScrollEdge(.bottom)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    footer
+                        .frame(maxWidth: maxWidth)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 16)
+                }
+        }
+    }
+
+    // On macOS 27 an inset without content takes every click in the page and keeps it from scrolling.
+    // So a page without a footer gets none, and the scroll anchor is set only where it is needed.
+    @ViewBuilder private var scrollView: some View {
+        let page = ScrollView {
             VStack(alignment: .leading, spacing: 16) { content }
                 .frame(maxWidth: maxWidth, alignment: .leading)
                 .padding(20)
                 .frame(maxWidth: .infinity)
         }
-        .defaultScrollAnchor(startsAtBottom ? .bottom : .top)
-        .softScrollEdge(.bottom)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            footer
-                .frame(maxWidth: maxWidth)
-                .padding(.horizontal, 20)
-                .padding(.bottom, 16)
-        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        if startsAtBottom { page.defaultScrollAnchor(.bottom) } else { page }
     }
 }
 

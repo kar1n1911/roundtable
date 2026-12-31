@@ -4,6 +4,19 @@ import Testing
 @testable import RoundtableMac
 
 @Suite struct MarkdownTests {
+    @MainActor @Test func theCacheStaysSmall() {
+        for index in 0..<(MarkdownParser.cacheLimit + 10) {
+            #expect(MarkdownParser.cached("# \(index)") == [.heading(level: 1, text: "\(index)")])
+        }
+        #expect(MarkdownParser.cacheCount == MarkdownParser.cacheLimit)
+        #expect(MarkdownParser.cached("# 0") == MarkdownParser.parse("# 0"))
+    }
+
+    @MainActor @Test func nestedListNumbering() {
+        let items = [0, 1, 2, 0].map { MarkdownBlock.ListItem(text: "x", depth: $0) }
+        #expect(NativeMarkdownView.markers(items, ordered: true, start: 7) == ["7.", "•", "•", "8."])
+    }
+
     @Test func blocks() {
         let source = """
             ## 标题 ##

@@ -4,46 +4,129 @@ use crate::{
     run_state::{initial, mark_orphaned},
 };
 use anyhow::{Context, Result, ensure};
-use std::{fs, path::Path};
+use serde::Deserialize;
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RunHeader {
+    run_id: String,
+    running: bool,
+    charter: CharterHeader,
+}
+#[derive(Deserialize)]
+struct CharterHeader {
+    spec: Title,
+    status: CharterStatus,
+}
+#[derive(Deserialize)]
+struct Title {
+    title: String,
+}
+
+pub(crate) type Headers = HashMap<PathBuf, (SystemTime, u64, RunSummary)>;
+
+fn summary(id: String, title: String, status: CharterStatus) -> RunSummary {
+    RunSummary {
+        run_id: id,
+        title,
+        phase: status.phase,
+        started_at: status.started_at,
+        finished_at: status.finished_at,
+    }
+}
 
 impl ControlPlane {
     fn load(&self, path: &Path) -> Result<RunSnapshot> {
-        let read = || -> Result<RunSnapshot> { Ok(serde_json::from_slice(&fs::read(path)?)?) };
-        let mut run = read()?;
+        let mut run: RunSnapshot = serde_json::from_slice(&fs::read(path)?)?;
         if run.running && self.active_id().as_ref() != Some(&run.run_id) {
-            // It may have finished after the first read, so only the second one proves it dead.
-            run = read()?;
-            if run.running {
+            // A concurrent finish replaces the file. Check its header before decoding again.
+            let bytes = fs::read(path)?;
+            let header: RunHeader = serde_json::from_slice(&bytes)?;
+            if header.running {
                 mark_orphaned(&mut run);
+            } else {
+                run = serde_json::from_slice(&bytes)?;
             }
         }
         Ok(run)
     }
+    fn header(&self, path: &Path) -> Result<RunSummary> {
+        let meta = path.metadata()?;
+        let modified = meta.modified()?;
+        if let Some((time, len, row)) = self.headers.lock().get(path)
+            && *time == modified
+            && *len == meta.len()
+        {
+            return Ok(row.clone());
+        }
+        let mut header: RunHeader = serde_json::from_slice(&fs::read(path)?)?;
+        if header.running && self.active_id().as_ref() != Some(&header.run_id) {
+            // A stale lease needs only the last event timestamp, never the artifact bodies.
+            #[derive(Deserialize)]
+            struct EventTime {
+                at: String,
+            }
+            #[derive(Deserialize)]
+            struct Interrupted {
+                events: Vec<EventTime>,
+            }
+            let bytes = fs::read(path)?;
+            header = serde_json::from_slice(&bytes)?;
+            if header.running {
+                let mut times: Interrupted = serde_json::from_slice(&bytes)?;
+                let status = &mut header.charter.status;
+                status.phase = "Failed".into();
+                status.finished_at = Some(
+                    times
+                        .events
+                        .pop()
+                        .map_or_else(|| status.started_at.clone(), |e| e.at),
+                );
+            }
+        }
+        let row = summary(
+            header.run_id,
+            header.charter.spec.title,
+            header.charter.status,
+        );
+        if !header.running {
+            self.headers
+                .lock()
+                .insert(path.to_owned(), (modified, meta.len(), row.clone()));
+        }
+        Ok(row)
+    }
+
     pub fn runs(&self) -> Result<Vec<RunSummary>> {
         let mut list = vec![];
+        let mut seen = HashSet::new();
+        let mut paths = HashSet::new();
         for dir in self.directories().filter(|d| d.exists()) {
             for entry in fs::read_dir(dir)? {
                 let path = entry?.path();
                 if path.extension().is_none_or(|x| x != "json") {
                     continue;
                 }
-                let Ok(run) = self.load(&path) else {
-                    continue;
-                };
-                if list.iter().any(|r: &RunSummary| r.run_id == run.run_id) {
-                    continue;
+                if let Ok(row) = self.header(&path)
+                    && seen.insert(row.run_id.clone())
+                {
+                    list.push(row);
                 }
-                let status = run.charter.status;
-                list.push(RunSummary {
-                    run_id: run.run_id,
-                    title: run.charter.spec.title,
-                    phase: status.phase,
-                    started_at: status.started_at,
-                    finished_at: status.finished_at,
-                });
+                paths.insert(path);
             }
         }
-        list.sort_by(|a, b| b.started_at.cmp(&a.started_at));
+        self.headers.lock().retain(|path, _| paths.contains(path));
+        list.sort_by(|a, b| {
+            b.started_at
+                .cmp(&a.started_at)
+                .then_with(|| b.run_id.cmp(&a.run_id))
+        });
         Ok(list)
     }
     pub fn snapshot(&self, id: Option<&str>) -> Result<RunSnapshot> {
@@ -104,10 +187,19 @@ impl ControlPlane {
             "无效运行编号"
         );
         let mut tmp = tempfile::NamedTempFile::new_in(&self.dir)?;
-        serde_json::to_writer(&mut tmp, s)?;
+        // Avoid issuing a write syscall for each JSON token.
+        {
+            use std::io::{BufWriter, Write};
+            let mut writer = BufWriter::new(&mut tmp);
+            serde_json::to_writer(&mut writer, s)?;
+            writer.flush()?;
+        }
         tmp.persist(self.dir.join(format!("{}.json", s.run_id)))?;
+        Ok(())
+    }
+
+    pub(crate) fn publish(&self, s: &RunSnapshot) {
         (self.notify)(&self.room);
         let _ = self.events.send(s.run_id.clone());
-        Ok(())
     }
 }

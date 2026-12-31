@@ -68,7 +68,7 @@ impl AppService {
             call.thread_id = Some(thread.clone());
         }
         let reply = parse_reply(&self.invoke(member, call, Default::default()).await?)?;
-        let _guard = self.mutations.lock().await;
+        let _guard = self.room_lock(room).lock_owned().await;
         let mut peers = self.state.load_members(room)?;
         let current = peers.iter_mut().find(|peer| peer.who == member.who).context("成员已移除")?;
         if current.session.is_none()

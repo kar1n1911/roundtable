@@ -52,7 +52,7 @@ struct ProvidersSettingsView: View {
                     .disabled(store.isProbingProviders || !store.savingProviders.isEmpty || store.providerError != nil)
                 if store.isProbingProviders { ProgressView().controlSize(.small) }
                 Button(tr("重新检测", "Refresh"), systemImage: "arrow.clockwise") {
-                    Task { await store.refreshProviderStatuses() }
+                    Task { await store.refreshProviderStatuses(force: true) }
                 }
                 .rtButton()
                 .disabled(store.isProbingProviders || !store.savingProviders.isEmpty)

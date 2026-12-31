@@ -6,12 +6,9 @@ use crate::{
     run_state::{initial, now},
 };
 use anyhow::{Result, ensure};
+use rt_providers::SyncMutex as Mutex;
 use serde::Deserialize;
-use std::{
-    fs,
-    path::PathBuf,
-    sync::{Arc, Mutex},
-};
+use std::{fs, path::PathBuf, sync::Arc};
 use tokio::sync::{broadcast, watch};
 use tokio_util::sync::CancellationToken;
 
@@ -37,6 +34,8 @@ pub struct ControlPlane {
     pub settings: RoomSettings,
     pub(crate) executor: Arc<dyn PeerExecutor>,
     active: Mutex<Option<Active>>,
+    pub(crate) edits: Mutex<()>,
+    pub(crate) headers: Mutex<crate::history::Headers>,
     pub(crate) events: broadcast::Sender<String>,
     pub defaults: Option<Vec<String>>,
     pub cwd: Option<PathBuf>,
@@ -53,6 +52,8 @@ impl ControlPlane {
             settings: Default::default(),
             executor,
             active: Mutex::new(None),
+            edits: Default::default(),
+            headers: Default::default(),
             events: broadcast::channel(512).0,
             defaults: None,
             cwd: None,
@@ -63,13 +64,13 @@ impl ControlPlane {
         self.events.subscribe()
     }
     pub(crate) fn active_id(&self) -> Option<String> {
-        self.active
+        let local = self
+            .active
             .lock()
-            .unwrap()
             .as_ref()
             .filter(|a| a.done.borrow().is_none())
-            .map(|a| a.id.clone())
-            .or_else(|| Lease::owner(&self.dir))
+            .map(|a| a.id.clone());
+        local.or_else(|| Lease::owner(&self.dir))
     }
     pub fn start(self: &Arc<Self>, req: RunRequest) -> Result<RunSnapshot> {
         self.start_with(req, &self.settings)
@@ -134,9 +135,11 @@ impl ControlPlane {
         permission: rt_protocol::WorkspacePermission,
         revision: Option<crate::revision::Revision>,
     ) -> Result<RunSnapshot> {
-        let mut active = self.active.lock().unwrap();
         ensure!(
-            active.as_ref().is_none_or(|a| a.done.borrow().is_some()),
+            self.active
+                .lock()
+                .as_ref()
+                .is_none_or(|a| a.done.borrow().is_some()),
             "已有运行中的任务"
         );
         let id = run.run_id.clone();
@@ -154,7 +157,7 @@ impl ControlPlane {
         }
         let cancel = CancellationToken::new();
         let (tx, done) = watch::channel(None);
-        *active = Some(Active {
+        *self.active.lock() = Some(Active {
             id,
             cancel: cancel.clone(),
             done,
@@ -194,7 +197,6 @@ impl ControlPlane {
         let receiver = self
             .active
             .lock()
-            .unwrap()
             .as_ref()
             .filter(|a| a.id == id)
             .map(|a| a.done.clone());
@@ -217,14 +219,11 @@ impl ControlPlane {
         let local = self
             .active
             .lock()
-            .unwrap()
             .as_ref()
             .filter(|a| a.done.borrow().is_none())
-            .map(|a| {
-                a.cancel.cancel();
-                a.id.clone()
-            });
-        if let Some(id) = local {
+            .map(|a| (a.id.clone(), a.cancel.clone()));
+        if let Some((id, cancel)) = local {
+            cancel.cancel();
             return self.wait(&id).await.map(Some);
         }
         Ok(None)
@@ -259,17 +258,27 @@ impl ControlPlane {
             eprintln!("{} {} {} {}", event.seq, reason, object, message)
         }
         s.events.push(event);
-        let _lock = self.edit_lock()?;
+        let edits = self.edits.lock();
+        let file = self.edit_lock()?;
         // Explanations may arrive from another process while a job is running.
         let path = self.dir.join(format!("{}.json", s.run_id));
         if path.is_file() {
-            let previous: RunSnapshot = serde_json::from_slice(&fs::read(path)?)?;
+            #[derive(Deserialize)]
+            struct Answers {
+                #[serde(default)]
+                explanations: Vec<StageExplanation>,
+            }
+            let previous: Answers = serde_json::from_slice(&fs::read(path)?)?;
             if previous.explanations.len() > s.explanations.len() {
                 s.charter.meta.resource_version +=
                     (previous.explanations.len() - s.explanations.len()) as u64;
                 s.explanations = previous.explanations;
             }
         }
-        self.persist(s)
+        self.persist(s)?;
+        drop(file);
+        drop(edits);
+        self.publish(s);
+        Ok(())
     }
 }

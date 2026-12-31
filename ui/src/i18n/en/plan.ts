@@ -59,6 +59,7 @@ export const PLAN = {
   '任务 · {count}': 'Tasks · {count}',
   '已完成 {finishedCount} / {countedCount}': '{finishedCount} of {countedCount} done',
   任务依赖图: 'Task dependency graph',
+  在依赖图中标出: 'Show in the graph',
   依赖: 'Needs',
   '无，可并行': 'None, independent',
   写入: 'Writes',

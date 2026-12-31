@@ -106,12 +106,25 @@ hosts/macos/.build/debug/RoundtableMac
 
 `snapshotVersion` 和 `navigationVersion` 用来丢弃过期的响应。新增异步加载时要核对版本，不要直接写入结果。未提交的输入保存在按房间区分的 `RoomDraft` 中。
 
+刷新得到的数据用 `update(_:_:)` 写入。值没有变化时它不写，轮询就不会重绘没有变化的视图。
+
+- 后台读取都经过 `background`（`Coalescer`）。同一个键同时只运行一次，期间到达的变化合并成之后的一次。
+- 没有打开的房间用 `refreshLiveControl` 读取，它只请求 `control.runs`。完整的 `RunSnapshot` 可能有几百 KB。
+- 停止运行、追问阶段、开始或修订运行，各用一个集合记录忙碌的房间。不要让停止等待其他操作。
+- `cancelExplain` 只结束等待。引擎仍会完成回答，照常消耗额度，并把回答加入运行记录。
+
 ### 主窗口
 
 - `WindowFrames.swift` 只做几何计算。`MainWindowCoordinator` 负责配置窗口、记住最近的普通尺寸和重新打开窗口。显示主窗口时调用 `AppDelegate.showMainWindow()`，这样会复用已有的窗口。
 - 窗口一打开就铺满屏幕时，AppKit 没有可还原的较小尺寸。协调器先补上一个，之后的缩放仍由 AppKit 处理。不要替换 SwiftUI 的窗口 delegate。
 - 不要给 `.toolbarBackground` 传颜色，否则 AppKit 收不到标题栏双击。隐藏背景也有同样的问题，所以 `TitleBarBehavior.swift` 会补上 AppKit 没有处理的双击，并遵循系统设置中选择的动作。
 - `TitleBarBehavior.swift` 还会隐藏全屏工具栏后面的材质，查找时用到 AppKit 的私有类名。如果 macOS 更新后改了类名，只会重新出现灰带，其他功能不受影响。
+
+### 页面与布局
+
+- 页面有页脚时才给 `PageLayout` 传页脚，它会随之加上柔和边缘和底部留白。没有页脚却加留白，会挡住页面内容的点击。
+- `ProjectApp.installed` 每次启动只查询一次编辑器，因为视图绘制时会读取它。新安装的编辑器在重启应用后出现。
+- 不要让 diff 的每一行都可选中。每个可选中的 `Text` 都会增加一个 AppKit 视图，改动较大时滚动会变慢。复制改动用文件标题栏的按钮。
 
 ### 风格
 
@@ -233,9 +246,9 @@ Orca 的 `panel.tsx` 初始值为 `system`。面板和 Worker 都使用 `sidebar
 ### 计划页的两个部件
 
 - `DiffViewer.tsx`：文件列表，以及双栏、单栏两种显示。解析在 `diff-parser.ts` 和 `split-diff.ts`，表格在 `DiffTables.tsx`。
-- `TaskGraphView.tsx`：用 SVG 绘制依赖图。分层和坐标由 `task-graph.ts` 的纯函数计算。
+- `TaskGraphView.tsx`：用 SVG 绘制依赖图。分层和坐标由 `task-graph.ts` 的纯函数计算。选中的任务保存在 `PlanTasks.tsx`：点节点或卡片标题，两处会一起高亮，与直接上下游之间的连线也会高亮。依赖图只横向滚动，纵向滚轮仍然滚动页面。
 
-对应的 Swift 实现是 `DiffParser.swift`、`NativeDiffViewer.swift`、`TaskGraphLayout.swift` 和 `TaskDAGCanvasView.swift`。
+对应的 Swift 实现是 `DiffParser.swift`、`NativeDiffViewer.swift`、`TaskGraphLayout.swift` 和 `TaskDAGCanvasView.swift`。macOS 端另有逐列移动依赖图的按钮。
 
 ### 新增页面或风格
 

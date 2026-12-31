@@ -192,3 +192,31 @@ esac
     );
     Ok(())
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn status_requests_share_probes_until_forced_or_files_change() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir()?;
+    let app = isolated(dir.path()).await?;
+    let tool = dir.path().join("count");
+    std::fs::write(&tool, "#!/bin/sh\necho call >> \"$0.calls\"\necho v1\n")?;
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o700))?;
+    configure(&app,json!({"id":"probe","label":"Probe","custom":true,"kind":"cli","binaryPath":tool})).await?;
+    let count = || std::fs::read_to_string(tool.with_extension("calls")).unwrap().lines().count();
+    let baseline = count();
+    let poll = || app.rpc("providers.status",json!({}));
+    let (a,b) = tokio::try_join!(poll(),poll())?;
+    assert_eq!(a,b);
+    assert_eq!(poll().await?,a);
+    assert_eq!(count(),baseline+1);
+    app.rpc("providers.status",json!({"force":true})).await?;
+    assert_eq!(count(),baseline+2);
+    std::fs::create_dir_all(dir.path().join("oauth"))?;
+    std::fs::write(dir.path().join("oauth/session.json"),"{}")?;
+    poll().await?;
+    assert_eq!(count(),baseline+3);
+    configure(&app,json!({"id":"probe","enabled":false})).await?;
+    assert_eq!(poll().await?["providers"][5]["state"],"disabled");
+    Ok(())
+}

@@ -16,9 +16,11 @@ struct PlanWorkspaceView: View {
                             store.workspace = .convergence
                         }
                         .rtButton()
+                        .keyboardShortcut("[", modifiers: .command)
+                        .help(tr("返回工作台 ⌘[", "Back to Studio ⌘["))
                         Label(project.name, systemImage: "folder").fontWeight(.medium)
                         Spacer()
-                        ProjectButtons(project: project)
+                        OpenInMenu(url: project.url, apps: ProjectApp.installed)
                     }
                     if isDrafting { DraftingCard() }
                     if StudyView(snapshot)?.isActive == true, plan?.status != "running" {
@@ -32,6 +34,7 @@ struct PlanWorkspaceView: View {
                             PlanTasksView(plan: plan) { id in
                                 withAnimation { proxy.scrollTo(id, anchor: .center) }
                             }
+                            .id("\(snapshot.room)/\(plan.version)/\(plan.specHash)")
                         }
                     }
                     if !isDrafting, plan?.status == "draft" {
@@ -61,19 +64,6 @@ struct PlanWorkspaceView: View {
     }
 }
 
-private struct ProjectButtons: View {
-    var project: ProjectRef
-
-    var body: some View {
-        FlowLayout {
-            ForEach(ProjectApp.installed) { app in
-                ActionButton(app.label, kind: .ghost) { try await app.open(project.url) }
-                    .help(tr("用\(app.label)打开项目", "Open project in \(app.label)"))
-            }
-        }
-    }
-}
-
 private struct PlanHeader: View {
     @Environment(StudioStore.self) private var store
     @Environment(\.rtTheme) private var theme
@@ -93,7 +83,7 @@ private struct PlanHeader: View {
                     ActionButton(tr("停止执行", "Stop Execution"), symbol: "stop.fill", kind: .danger, action: requestStop)
                 }
             }
-            Heading(plan.goal.isEmpty ? plan.originalIdea.shortened() : plan.goal, size: 21).textSelection(.enabled)
+            goal.textSelection(.enabled)
             if !plan.constraints.isEmpty { Hint(tr("约束 · \(plan.constraints)", "Constraints · \(plan.constraints)")) }
             if !plan.error.isEmpty { Warning(Labels.diagnostic(plan.error)) }
             if !plan.notice.isEmpty { Hint(plan.notice) }
@@ -106,6 +96,20 @@ private struct PlanHeader: View {
                 }
                 .foregroundStyle(theme.muted)
             }
+        }
+    }
+
+    /// A sentence is a title. A goal of a paragraph is set as text.
+    @ViewBuilder private var goal: some View {
+        let text = plan.goal.isEmpty ? plan.originalIdea.shortened() : plan.goal.trimmed
+        if text.count > 120 || text.contains(where: \.isNewline) {
+            Text(text)
+                .font(theme.textFont(16, weight: .medium))
+                .lineSpacing(5)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+        } else {
+            Heading(text, size: 21)
         }
     }
 

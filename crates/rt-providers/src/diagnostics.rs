@@ -7,7 +7,9 @@ use serde::Serialize;
 use serde_json::Value;
 use std::{path::Path, time::Duration};
 
-#[derive(Serialize)]
+pub use crate::status_cache::statuses_cached;
+
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderStatus {
     pub is_custom: bool,

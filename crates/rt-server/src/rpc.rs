@@ -24,7 +24,8 @@ impl AppService {
                 json!({"documents":self.board.read_report_stage(room,field(&params,"round")?,field(&params,"phase")?)?.documents}),
             ),
             "providers.status" => {
-                let statuses = rt_providers::diagnostics::statuses(&self.data_dir).await?;
+                let force = params["force"].as_bool().unwrap_or(false);
+                let statuses = rt_providers::diagnostics::statuses_cached(&self.data_dir, force).await?;
                 Ok(json!({"providers":statuses}))
             }
             "providers.configure" => {
@@ -51,8 +52,9 @@ impl AppService {
                 let source = if ids.is_empty() { "使用 CLI 默认模型或手动输入" } else { id };
                 Ok(json!({"ids":ids,"source":source,"efforts":{}}))
             }
-            "workflows.list" | "workflows.save" | "workflows.delete" => {
-                let _lock = self.mutations.lock().await;
+            "workflows.list" => Ok(json!({"items":workflows::list(&self.state,room)?})),
+            "workflows.save" | "workflows.delete" => {
+                let _lock = self.room_lock(room).lock_owned().await;
                 if method == "workflows.save" {
                     workflows::save(
                         &self.state,
@@ -63,14 +65,12 @@ impl AppService {
                 if method == "workflows.delete" {
                     workflows::delete(&self.state, room, field(&params, "id")?)?;
                 }
-                if method != "workflows.list" {
-                    self.notify(room);
-                }
+                self.notify(room);
                 Ok(json!({"items":workflows::list(&self.state,room)?}))
             }
             "plan.diff" => self.diff(room).await,
             "mcp.targets" | "mcp.install" => {
-                let _lock = self.mutations.lock().await;
+                let _lock = if method == "mcp.install" { Some(self.installs.lock().await) } else { None };
                 let target = if method == "mcp.install" { Some(field(&params, "target")?) } else { None };
                 let binary = if target.is_some() {
                     serde_json::from_value(params["binaryPath"].clone())?

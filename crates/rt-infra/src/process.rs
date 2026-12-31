@@ -41,7 +41,12 @@ pub async fn run_with_key(
         .stderr(Stdio::piped())
         .spawn()?;
     let mut stdin = child.stdin.take().unwrap();
-    let write = async move { stdin.write_all(input.as_bytes()).await };
+    let write = async move {
+        stdin.write_all(input.as_bytes()).await?;
+        stdin.shutdown().await?;
+        drop(stdin);
+        Ok::<_, std::io::Error>(())
+    };
     let execute = async { tokio::try_join!(write, child.wait_with_output()) };
     tokio::select! {
         _ = cancel.cancelled() => crate::bail!("已取消"),
@@ -51,6 +56,22 @@ pub async fn run_with_key(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn child_waiting_for_eof() -> Result<()> {
+        let args = ["-e".into(), "process.stdin.pipe(process.stdout)".into()];
+        let input = "hello".repeat(65536);
+        let output = run(
+            "node",
+            &args,
+            &std::env::temp_dir(),
+            &input,
+            Duration::from_secs(5),
+            &CancellationToken::new(),
+        )
+        .await?;
+        assert_eq!(output.stdout, input.as_bytes());
+        Ok(())
+    }
     #[tokio::test]
     async fn cancellation_and_timeout() {
         let args = ["-e".into(), "setTimeout(()=>{},10000)".into()];
@@ -71,15 +92,9 @@ mod tests {
     async fn passes_text_without_shell_expansion() -> Result<()> {
         let raw = "$(echo test) && quote ' 🎯";
         let args = ["-e".into(), "process.stdin.pipe(process.stdout)".into()];
-        let output = run(
-            "node",
-            &args,
-            &std::env::temp_dir(),
-            raw,
-            Duration::from_secs(5),
-            &Default::default(),
-        )
-        .await?;
+        let output =
+            run("node", &args, &std::env::temp_dir(), raw, Duration::from_secs(5), &Default::default())
+                .await?;
         assert_eq!(output.stdout, raw.as_bytes());
         Ok(())
     }

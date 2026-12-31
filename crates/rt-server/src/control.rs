@@ -35,7 +35,7 @@ impl AppService {
 
     /// Replacements for a run whose own models are all gone. A single one takes two roles.
     async fn connected_nodes(&self) -> Result<Vec<String>> {
-        let mut statuses = rt_providers::diagnostics::statuses(&self.data_dir).await?;
+        let mut statuses = rt_providers::diagnostics::statuses_cached(&self.data_dir, false).await?;
         statuses.retain(|s| {
             s.enabled
                 && s.state == "connected"
@@ -173,7 +173,8 @@ impl AppService {
             "BLUEPRINT.md",
         ])
         .await?;
-        let _guard = self.mutations.lock().await;
+        let target = workspace::project_room_id(&canonical);
+        let _guard = self.room_lock(&target).lock_owned().await;
         let room = self.state.register_project(&canonical)?;
         *self.current.write() = room.clone();
         self.control_plane(&room)?

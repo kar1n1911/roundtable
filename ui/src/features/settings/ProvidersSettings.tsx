@@ -52,13 +52,13 @@ export function ProvidersSettings() {
               {t('添加自定义接入')}
             </Button>
           )}
-          <Button icon="refresh" disabled={checking} onPress={() => controller.refresh()}>
+          <Button icon="refresh" disabled={checking} onPress={() => controller.refresh(true)}>
             {checking ? t('检测中…') : t('重新检测')}
           </Button>
         </Row>
       </div>
       {adding && <AddCustomProvider onAdded={showAdded} onCancel={() => setAdding(false)} />}
-      {failure && <ResourceStatus failure={failure} loadingText="" retry={() => void controller.refresh()} />}
+      {failure && <ResourceStatus failure={failure} loadingText="" retry={() => void controller.refresh(true)} />}
       {/* One flat list, so a card keeps its state when it moves to the other section. */}
       {checked && (
         <div ref={list} className="flex flex-col gap-2">

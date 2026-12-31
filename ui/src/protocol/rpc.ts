@@ -35,8 +35,8 @@ export interface RpcMethodMap {
   }
   'providers.list': { params: Record<string, never>; result: { providers: ProviderInfo[] } }
   'providers.models': { params: { provider: string; port?: number }; result: ModelCatalog }
-  /** Looks for the CLIs, their logins and the local server. */
-  'providers.status': { params: Record<string, never>; result: { providers: ProviderStatus[] } }
+  /** Looks for the CLIs, their logins and the local server. Answers from a short cache unless forced. */
+  'providers.status': { params: { force?: boolean }; result: { providers: ProviderStatus[] } }
   'providers.configure': { params: ConfigureProviderInput; result: { provider: ProviderStatus } }
   /** Only custom providers can be removed. */
   'providers.remove': { params: { id: string }; result: { ok: boolean; providers: ProviderStatus[] } }

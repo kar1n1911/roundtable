@@ -16,6 +16,10 @@ struct StageDialogue: View {
                 HStack(spacing: 7) {
                     WorkingDot()
                     Hint(tr("正在解释…", "Explaining…"))
+                    Spacer()
+                    Button(tr("取消", "Cancel")) { store.cancelExplain() }
+                        .rtButton(.ghost)
+                        .help(tr("不再等待。已经开始的回答完成后仍会显示在这里。", "Stops waiting. An answer already under way still appears here when it is done."))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

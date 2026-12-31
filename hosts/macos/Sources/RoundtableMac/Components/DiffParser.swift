@@ -14,6 +14,18 @@ struct DiffFile: Hashable, Identifiable {
     var added = 0
     var removed = 0
     var id: String { path }
+
+    /// The changes as text, with the markers of a unified diff.
+    var copyText: String {
+        lines.map { line in
+            switch line.kind {
+            case .added: "+" + line.text
+            case .removed: "-" + line.text
+            case .context: " " + line.text
+            case .hunk, .meta: line.text
+            }
+        }.joined(separator: "\n")
+    }
 }
 
 /// One line of the side-by-side view.

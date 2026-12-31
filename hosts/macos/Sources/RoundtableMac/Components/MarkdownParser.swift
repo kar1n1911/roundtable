@@ -29,6 +29,22 @@ struct MarkdownParser {
         return blocks
     }
 
+    @MainActor private static var parsed: [String: [MarkdownBlock]] = [:]
+    /// The cached sources, the oldest first.
+    @MainActor private static var sources: [String] = []
+    static let cacheLimit = 64
+    @MainActor static var cacheCount: Int { parsed.count }
+
+    /// Views ask again on every redraw, also when only something beside them changed.
+    @MainActor static func cached(_ source: String) -> [MarkdownBlock] {
+        if let blocks = parsed[source] { return blocks }
+        let blocks = parse(source)
+        if sources.count == cacheLimit { parsed[sources.removeFirst()] = nil }
+        parsed[source] = blocks
+        sources.append(source)
+        return blocks
+    }
+
     private init(_ source: String) {
         lines = source.replacing("\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false)
     }

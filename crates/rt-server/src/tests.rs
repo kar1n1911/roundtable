@@ -1,3 +1,4 @@
+mod concurrency;
 mod lifecycle;
 mod providers;
 mod control;
@@ -220,7 +221,7 @@ async fn stop_slow_revision(app: &AppService, room: &str, gate: &DraftGate) -> R
 async fn read_bypasses_held_mutation_lock() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let app = AppService::open(dir.path())?;
-    let _guard = app.mutations.lock().await;
+    let _guard = app.room_lock("main").lock_owned().await;
     let read = StudioCommand::Discussion(DiscussionCommand::Read { room: "main".into(), after: 42 });
     let snapshot = timeout(Duration::from_millis(500), app.command(read)).await??;
     assert_eq!(snapshot.cursor, 42);
