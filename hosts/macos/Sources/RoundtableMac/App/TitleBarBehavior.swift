@@ -15,37 +15,116 @@ enum TitleBarAction: Equatable {
     }
 }
 
-/// Repairs two things a toolbar without its own background breaks on macOS: the double click on the
-/// title bar, which never reaches AppKit, and a gray strip behind the toolbar in full screen.
+/// Keep native tracking and the tiling menu. Only fill in clicks that AppKit missed.
 @MainActor
 final class TitleBarBehavior {
-    private var monitor: Any?
-    private var pressed: NSPoint?
+    private var local: Any?
+    private var global: Any?
+    private var transition = 0
+    private var greenDown: WindowClick?
+    private var titleClicks = TitleBarClicks()
+    private var lastEvent: (time: TimeInterval, type: NSEvent.EventType)?
+    private var pending: Task<Void, Never>?
+
+    isolated deinit {
+        stopWatching()
+    }
+
+    private func stopWatching() {
+        if let local { NSEvent.removeMonitor(local) }
+        if let global { NSEvent.removeMonitor(global) }
+        lastEvent = nil
+        transitionStarted()
+    }
+
+    func transitionStarted() {
+        transition += 1
+        pending?.cancel()
+        greenDown = nil
+        titleClicks = TitleBarClicks()
+    }
 
     func watch(_ window: NSWindow) {
-        pressed = nil
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) {
-            [weak self, weak window] event in
-            if let window, event.window === window { self?.handle(event, in: window) }
+        stopWatching()
+        let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseUp]
+        local = NSEvent.addLocalMonitorForEvents(matching: clicks) { [weak self, weak window] event in
+            if let window { self?.handle(event, in: window, isLocal: true) }
             return event
+        }
+        // The system zoom menu can receive both halves of a click intended for the green button.
+        global = NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self, weak window] event in
+            if let window { self?.handle(event, in: window, isLocal: false) }
         }
     }
 
-    private func handle(_ event: NSEvent, in window: NSWindow) {
-        guard event.clickCount == 2, !window.styleMask.contains(.fullScreen) else { return }
-        if event.type == .leftMouseDown {
-            pressed = Self.isEmptyTitleBar(event.locationInWindow, in: window) ? event.locationInWindow : nil
+    private static func available(_ window: NSWindow) -> Bool {
+        window.isVisible && !window.isMiniaturized
+            && !window.styleMask.contains(.fullScreen) && window.attachedSheet == nil
+    }
+
+    static func zoomButtonScreenRect(in window: NSWindow) -> CGRect? {
+        guard available(window), let button = window.standardWindowButton(.zoomButton),
+            button.isEnabled, !button.isHiddenOrHasHiddenAncestor, button.window === window
+        else { return nil }
+        return window.convertToScreen(button.convert(button.bounds, to: nil))
+    }
+
+    private func handle(_ event: NSEvent, in window: NSWindow, isLocal: Bool) {
+        guard Self.available(window) else {
+            greenDown = nil
+            titleClicks = TitleBarClicks()
             return
         }
-        guard let start = pressed else { return }
-        pressed = nil
-        let end = event.locationInWindow
-        guard Self.withinClickSlop(from: start, to: end), Self.isEmptyTitleBar(end, in: window) else { return }
-        let before = window.frame
-        // After AppKit had its turn, so that a release that handles the click does not zoom twice.
-        DispatchQueue.main.async {
-            guard window.frame == before, !window.isMiniaturized else { return }
+        if let lastEvent, event.timestamp < lastEvent.time
+            || (event.timestamp == lastEvent.time && event.type == lastEvent.type) { return }
+        lastEvent = (event.timestamp, event.type)
+        let point = NSEvent.mouseLocation
+        let click = WindowClick(point: point, time: event.timestamp, frame: window.frame, transition: transition)
+        if event.type == .leftMouseUp {
+            guard let start = greenDown else { return }
+            greenDown = nil
+            guard let rect = Self.zoomButtonScreenRect(in: window),
+                let action = start.greenAction(on: click, in: rect, option: event.modifierFlags.contains(.option)),
+                WindowCoverage.unobstructed(point, in: window)
+            else { return }
+            schedule(in: window, click: click, green: action)
+            return
+        }
+
+        greenDown = nil
+        if let rect = Self.zoomButtonScreenRect(in: window), rect.contains(point) {
+            titleClicks = TitleBarClicks()
+            if WindowCoverage.unobstructed(point, in: window) { greenDown = click }
+        } else if isLocal, event.window === window, Self.isEmptyTitleBar(event.locationInWindow, in: window) {
+            if titleClicks.down(click, interval: NSEvent.doubleClickInterval) {
+                schedule(in: window, click: click, green: nil)
+            }
+        } else {
+            titleClicks = TitleBarClicks()
+        }
+    }
+
+    private func schedule(in window: NSWindow, click: WindowClick, green: WindowClick.GreenAction?) {
+        pending?.cancel()
+        pending = Task { [weak self, weak window] in
+            do { try await Task.sleep(for: .milliseconds(green == nil ? 30 : 70)) }
+            catch { return }
+            guard let self, let window, Self.available(window),
+                click.stillUnhandled(frame: window.frame, transition: self.transition)
+            else { return }
+            if let green {
+                guard Self.zoomButtonScreenRect(in: window)?.contains(click.point) == true,
+                    WindowCoverage.unobstructed(click.point, in: window)
+                else { return }
+                // The system tiling menu may still hold focus after swallowing the click.
+                if !NSApp.isActive { NSApp.activate() }
+                switch green {
+                case .zoom: window.performZoom(nil)
+                case .fullScreen: window.toggleFullScreen(nil)
+                }
+                return
+            }
+            guard Self.withinClickSlop(from: click.point, to: NSEvent.mouseLocation) else { return }
             switch TitleBarAction(preference: UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick")) {
             case .zoom: window.performZoom(nil)
             case .minimize: window.performMiniaturize(nil)
@@ -54,17 +133,25 @@ final class TitleBarBehavior {
         }
     }
 
-    /// Allow small trackpad drift in screen points, independent of display scale.
-    static func withinClickSlop(from start: CGPoint, to end: CGPoint) -> Bool {
+    nonisolated static func withinClickSlop(from start: CGPoint, to end: CGPoint) -> Bool {
         hypot(start.x - end.x, start.y - end.y) <= 4
     }
 
-    /// Above the content, and neither on a window button nor on a toolbar item.
-    private static func isEmptyTitleBar(_ point: NSPoint, in window: NSWindow) -> Bool {
+    static func isEmptyTitleBar(_ point: NSPoint, in window: NSWindow) -> Bool {
         guard point.y > window.contentLayoutRect.maxY,
-            let hit = window.contentView?.superview?.hitTest(point), !(hit is NSControl)
+            let hit = window.contentView?.superview?.hitTest(point)
         else { return false }
-        return !(window.toolbar?.items ?? []).contains { item in item.view.map(hit.isDescendant) ?? false }
+        for item in window.toolbar?.items ?? [] {
+            guard let view = item.view, hit === view || hit.isDescendant(of: view) else { continue }
+            return item.itemIdentifier == .flexibleSpace || item.itemIdentifier == .space
+        }
+        var ancestor: NSView? = hit
+        while let view = ancestor {
+            if view.className == "NSTitlebarView" || view.className == "_NSToolbarFlexibleSpace" { break }
+            if view is NSControl || view.className.contains("ToolbarItemHostingView") { return false }
+            ancestor = view.superview
+        }
+        return true
     }
 
     /// In full screen AppKit moves the toolbar to a window of its own and puts a material behind it.

@@ -36,9 +36,13 @@ final class MainWindowCoordinator {
             // The animation of a zoom counts as live resizing too, but holds no button.
             observe(NSWindow.willStartLiveResizeNotification) { $0.isDragged = NSEvent.pressedMouseButtons & 1 == 1 },
             observe(NSWindow.didEndLiveResizeNotification) { if $0.isDragged { $0.teachZoom() } },
-            observe(NSWindow.willEnterFullScreenNotification) { $0.isFullScreen = true },
+            observe(NSWindow.willEnterFullScreenNotification) {
+                $0.titleBar.transitionStarted()
+                $0.isFullScreen = true
+            },
             observe(NSWindow.didEnterFullScreenNotification) { _ in TitleBarBehavior.showMaterial(false) },
             observe(NSWindow.willExitFullScreenNotification) {
+                $0.titleBar.transitionStarted()
                 $0.isFullScreen = false
                 TitleBarBehavior.showMaterial(true)
             },

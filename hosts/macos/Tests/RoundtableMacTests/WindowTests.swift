@@ -80,3 +80,69 @@ import Testing
         #expect(!coordinator.bringBack() && !coordinator.isFullScreen)
     }
 }
+
+extension WindowTests {
+    private func click(_ time: Double, x: CGFloat = 66, y: CGFloat = 1058,
+                       offset: CGFloat = 0, transition: Int = 0) -> WindowClick {
+        WindowClick(point: CGPoint(x: x, y: y), time: time,
+                    frame: screen.offsetBy(dx: offset, dy: 0), transition: transition)
+    }
+
+    @Test func consecutiveDownsNeedNeitherAnUpNorAppKitClickCount() {
+        var clicks = TitleBarClicks()
+        let interval = NSEvent.doubleClickInterval
+        let first = clicks.down(click(0, x: 400), interval: interval)
+        #expect(!first)
+        let second = clicks.down(click(interval, x: 403), interval: interval)
+        #expect(second)
+        let third = clicks.down(click(interval * 1.5, x: 403), interval: interval)
+        #expect(!third)
+    }
+
+    @Test func titleClicksRejectSlowPairsDragsAndDuplicateDowns() {
+        for end in [click(0), click(0.51), click(0.2, x: 71), click(0.2, offset: 5),
+                    click(0.2, transition: 1)] {
+            var clicks = TitleBarClicks()
+            let initial = clicks.down(click(0), interval: 0.5)
+            #expect(!initial)
+            let rejected = clicks.down(end, interval: 0.5)
+            #expect(!rejected)
+        }
+    }
+
+    @Test func greenButtonRequiresAShortClickInsideTheButton() {
+        let rect = CGRect(x: 60, y: 1052, width: 12, height: 12)
+        let start = click(0)
+        #expect(start.greenAction(on: click(0.55, x: 70), in: rect, option: false) == .fullScreen)
+        #expect(start.greenAction(on: click(0.1), in: rect, option: true) == .zoom)
+        for end in [click(0.551), click(-1), click(0.1, x: 71), click(0.1, offset: 1),
+                    click(0.1, transition: 1)] {
+            #expect(start.greenAction(on: end, in: rect, option: false) == nil)
+        }
+        let edge = click(0, x: 61)
+        #expect(edge.greenAction(on: click(0.1, x: 59), in: rect, option: true) == nil)
+        #expect(click(0, x: 59).greenAction(on: click(0.1, x: 61), in: rect, option: false) == nil)
+    }
+
+    @Test func nativeTransitionSuppressesFallbackEvenAtTheSameSize() {
+        let release = click(1, transition: 2)
+        #expect(release.stillUnhandled(frame: screen, transition: 2))
+        #expect(!release.stillUnhandled(frame: screen, transition: 3))
+        #expect(!release.stillUnhandled(frame: screen.insetBy(dx: 5, dy: 0), transition: 2))
+    }
+
+    @Test func normalWindowsCoverTheButtonButTheSystemPopupDoesNot() {
+        let point = WindowCoverage.quartzPoint(click(0).point, primaryHeight: 1117)
+        #expect(point == CGPoint(x: 66, y: 59))
+        let otherScreen = WindowCoverage.quartzPoint(CGPoint(x: -100, y: 1200), primaryHeight: 1117)
+        #expect(otherScreen == CGPoint(x: -100, y: -83))
+        let bounds = CGRect(x: 42, y: 30, width: 600, height: 400)
+        #expect(WindowCoverage.covers(point, layer: 0, owner: "Roundtable", bounds: bounds))
+        #expect(WindowCoverage.covers(point, layer: 0, owner: nil, bounds: bounds))
+        #expect(!WindowCoverage.covers(otherScreen, layer: 0, owner: nil, bounds: bounds))
+        #expect(!WindowCoverage.covers(point, layer: 101, owner: nil, bounds: bounds))
+        #expect(!WindowCoverage.covers(point, layer: 0, owner: "ThemeWidgetControlViewService", bounds: bounds))
+        #expect(!WindowCoverage.covers(
+            point, layer: 0, owner: "ThemeWidgetControlViewService (Roundtable · 圆桌)", bounds: bounds))
+    }
+}
