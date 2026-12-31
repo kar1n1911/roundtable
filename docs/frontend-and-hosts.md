@@ -13,7 +13,9 @@ Implement each UI feature in both clients. For protocol changes, follow the [pro
 
 ## Convergence
 
-Both clients use two columns. The left lists projects, starting with New Idea (room `main`), with settings at the bottom. The right shows one studio for the selected project. There are no other pages to choose from. A code plan temporarily covers the studio, and the archive opens on top of it.
+Both clients use two columns. The left has New Idea (room `main`) at the top, the projects in a section of their own and settings at the bottom. The right shows one studio for the selected project. There are no other pages to choose from. A code plan temporarily covers the studio, and the archive opens on top of it.
+
+`startNewIdea()` in both clients handles every way to New Idea. It opens an empty page and sets `isNewIdea`, which keeps the last finished run closed during background reads. A run in progress clears the flag and is shown instead, and it stays on screen when it ends. Earlier runs are offered on the empty page. After a restart, the app shows the last result of the room it opens.
 
 `control.project_brief` supplies the project state, and the studio follows it.
 
@@ -161,7 +163,7 @@ Prefer the existing studio over another workspace.
 - Show details of a run in the drawer. Selection rules live in `Models/StageSelection.swift` and content in `Workspaces/ConvergenceEvidence.swift`.
 - Put new input actions in `OmniComposerView.swift` and their logic in a `StudioStore` extension.
 - Add rarely used options as a tab in `App/SettingsView.swift` with a case in `SettingsTab`.
-- `Workspace` has two cases, `convergence` and `plan`. The sidebar, the Projects menu and `⌘1` to `⌘9` list projects through `orderedRooms`.
+- `Workspace` has two cases, `convergence` and `plan`. The sidebar, the Projects menu and `⌘1` to `⌘9` list projects through `projectRooms`, which leaves out the room for ideas.
 
 ## React UI
 

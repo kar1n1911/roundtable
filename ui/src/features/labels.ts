@@ -8,11 +8,9 @@ import type {
   RoomListEntry,
   WorkspacePermission,
 } from '../protocol/types'
-import type { RoomStatus } from '../state/room-views'
+import { IDEA_ROOM, type RoomStatus } from '../state/room-views'
 import { getActiveLocale, localizedLabels, t } from '../i18n'
 
-/** The room without a project, where ideas start. The engine always has it. */
-export const IDEA_ROOM = 'main'
 
 export function roomTitle(entry: RoomListEntry): string {
   if (entry.project) return entry.project.name

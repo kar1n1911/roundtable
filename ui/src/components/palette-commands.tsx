@@ -2,7 +2,7 @@
 import type { Studio } from '../app/create-studio'
 import { roomTitle } from '../features/labels'
 import { formTeam } from '../features/members/member-info'
-import { orderedRooms } from '../features/rooms/room-order'
+import { projectRooms } from '../features/rooms/room-order'
 import { isConnected } from '../features/settings/provider-view'
 import { LOCALE_SETTINGS, type Message, t } from '../i18n'
 import { readPlan } from '../state/room-views'
@@ -17,7 +17,7 @@ import {
   VISUAL_STYLES,
 } from '../state/theme'
 import type { IconName } from './icons'
-import { SHORTCUT_KEY } from './TitleBar'
+import { NEW_IDEA_KEYS, SHORTCUT_KEY } from './TitleBar'
 
 export interface PaletteCommand {
   id: string
@@ -106,7 +106,7 @@ export function listCommands(studio: Studio, state: Readonly<StudioState>): Pale
       run: () => studio.navigate('plan'),
     })
   }
-  const rooms = orderedRooms(state).map((entry) => ({
+  const rooms = projectRooms(state).map((entry) => ({
     id: `room:${entry.room}`,
     group: t('项目'),
     label: roomTitle(entry),
@@ -115,6 +115,15 @@ export function listCommands(studio: Studio, state: Readonly<StudioState>): Pale
     run: () => studio.openRoom(entry.room),
   }))
   const actions: PaletteCommand[] = [
+    {
+      id: 'action:new-idea',
+      group: t('操作'),
+      label: t('新想法'),
+      hint: studio.bridge.capabilities.inDesktopWindow ? NEW_IDEA_KEYS : 'new idea',
+      keywords: 'new idea chat 新建 想法',
+      icon: 'pencil',
+      run: studio.startNewIdea,
+    },
     {
       id: 'action:team',
       group: t('操作'),
@@ -159,7 +168,7 @@ export function listCommands(studio: Studio, state: Readonly<StudioState>): Pale
       run: () => studio.controller.refresh(),
     },
   ]
-  return [...pages, ...rooms, ...appearanceCommands(studio, state), ...actions]
+  return [...actions, ...rooms, ...pages, ...appearanceCommands(studio, state)]
 }
 
 export function matchesQuery(command: PaletteCommand, query: string): boolean {

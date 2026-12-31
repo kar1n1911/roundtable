@@ -10,6 +10,7 @@ import { t } from '../i18n'
 
 export const isMac = /Mac/.test(navigator.platform)
 export const SHORTCUT_KEY = isMac ? '⌘' : 'Ctrl'
+export const NEW_IDEA_KEYS = isMac ? '⇧⌘N' : 'Ctrl Shift N'
 
 interface TitleBarProps {
   railOpen: boolean

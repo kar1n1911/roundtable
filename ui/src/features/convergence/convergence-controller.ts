@@ -74,14 +74,25 @@ export class ConvergenceController {
     const { convergence } = this.store.state
     const next = { ...convergence, ...changes }
     if (next.asking && next.run && hasArrived(next.asking, next.run)) next.asking = null
+    if (next.isNewIdea && changes.run?.running) next.isNewIdea = false
+    if (next.run) this.store.setLive(this.store.state.room, isRunActive(next))
     if (JSON.stringify(next) !== JSON.stringify(convergence)) this.store.update({ convergence: next })
   }
 
   /** The latest run is followed rather than picked, so the next one replaces it. */
   open(runId: string): Promise<void> {
     this.version += 1
-    const isLatest = runId === this.store.state.convergence.runs[0]?.runId
-    this.accept({ pickedId: isLatest ? null : runId })
+    const { runs, isNewIdea, run } = this.store.state.convergence
+    const isLatest = runId === runs[0]?.runId
+    // Behind a new idea waits the latest run, which must not flash up before the chosen one.
+    this.accept({ pickedId: isLatest ? null : runId, isNewIdea: false, run: isNewIdea && !isLatest ? null : run })
+    return this.refresh()
+  }
+
+  /** Makes room for a new idea. A run in progress is shown instead. */
+  startNewIdea(): Promise<void> {
+    this.version += 1
+    this.accept({ pickedId: null, isNewIdea: true })
     return this.refresh()
   }
 
@@ -152,7 +163,7 @@ export class ConvergenceController {
     this.version += 1
     // An earlier refusal no longer applies.
     this.store.update({ notice: null })
-    this.accept({ run, pickedId: null, failure: '' })
+    this.accept({ run, pickedId: null, isNewIdea: false, failure: '' })
     void this.refresh()
   }
 }

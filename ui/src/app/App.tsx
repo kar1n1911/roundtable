@@ -52,6 +52,7 @@ function RailSlot({ panel, children }: { panel: SidePanel; children: ReactNode }
 function ActivePage() {
   const view = useStudioState((state) => state.view)
   const room = useStudioState((state) => state.room)
+  const ideaVisits = useStudioState((state) => state.ideaVisits)
   const hasSnapshot = useStudioState((state) => state.snapshot !== null)
   if (!hasSnapshot) {
     return (
@@ -61,9 +62,9 @@ function ActivePage() {
     )
   }
   const Page = view === 'plan' ? PlanPage : ConvergencePage
-  // The key gives every room its own page state.
+  // The key gives every room, and every new idea, its own page state.
   return (
-    <ErrorBoundary key={`${view}:${room}`}>
+    <ErrorBoundary key={`${view}:${room}:${ideaVisits}`}>
       <Page />
     </ErrorBoundary>
   )

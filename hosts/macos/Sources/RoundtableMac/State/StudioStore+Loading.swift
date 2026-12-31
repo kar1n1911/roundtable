@@ -111,6 +111,7 @@ extension StudioStore {
         snapshotVersion += 1
         controlRuns = []
         selectedControlRunId = nil
+        isNewIdea = false
         projectBrief = nil
         controlSnapshot = nil
         snapshot = nil

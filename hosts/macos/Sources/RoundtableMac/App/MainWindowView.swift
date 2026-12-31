@@ -48,8 +48,8 @@ private struct WorkspaceDetail: View {
                 case .plan: PlanWorkspaceView(snapshot: snapshot)
                 }
             }
-            // Every room gets its own view state.
-            .id(snapshot.room)
+            // Every room, and every new idea, gets its own view state.
+            .id("\(snapshot.room):\(store.ideaVisits)")
         } else {
             EngineStatusView()
         }

@@ -36,6 +36,7 @@ English: [testing-and-release.md](testing-and-release.md)
 | `npm run build:ui` | 网页构建 |
 | `cargo test --manifest-path hosts/desktop/Cargo.toml` | Windows 桌面版，需要先构建网页 |
 | `node hosts/orca/build.mjs` | Orca 插件构建，需要先构建网页 |
+| `node --test ui/tests/*.test.mjs` | 网页界面的状态测试，需要先运行 `npm ci` |
 | `node --test` | 1.x 插件的全部离线测试 |
 
 这些命令都不检查界面的实际显示。改动界面后要运行起来看：四种风格都要切换，并留意长文、空状态和进行中的状态。

@@ -4,6 +4,7 @@ import { ConvergenceController } from '../features/convergence/convergence-contr
 import { ProviderController } from '../features/settings/provider-controller'
 import type { StudioController } from '../state/controller'
 import { errorMessage } from '../state/errors'
+import { IDEA_ROOM } from '../state/room-views'
 import type { ConfirmRequest, SettingsTab, StudioStore, StudioView } from '../state/store'
 import { type Preferences, applyPreferences, savePreferences } from '../state/theme'
 
@@ -21,6 +22,8 @@ export interface Studio {
   navigate(view: StudioView): void
   /** Shows the studio of a room, also when the room is open already. */
   openRoom(room: string): Promise<void>
+  /** Like a new chat: an empty page for the next idea, or the idea that is still being worked on. */
+  startNewIdea(): Promise<void>
   openSettings(tab: SettingsTab): void
   /** Changes the style, font, text size or language, and remembers the choice. */
   setPreferences(changes: Partial<Preferences>): void
@@ -44,20 +47,36 @@ export function createStudio(
     if (view === store.state.view) return
     store.update({ view, notice: null, confirmation: null })
   }
+  const openRoom: Studio['openRoom'] = async (room) => {
+    await controller.selectRoom(room)
+    navigate('studio')
+  }
+  const convergence = new ConvergenceController(bridge, store)
   return {
     bridge,
     store,
     controller,
-    convergence: new ConvergenceController(bridge, store),
+    convergence,
     providers: new ProviderController(bridge, store, () => controller.loadProviders()),
     run,
     notify,
     confirm: (confirmation) => store.update({ confirmation }),
     openSettings: (settingsTab) => store.update({ settingsTab }),
     navigate,
-    async openRoom(room) {
-      await controller.selectRoom(room)
+    openRoom,
+    async startNewIdea() {
+      const text = store.form(IDEA_ROOM, 'omni-goal')
+      const files = store.form(IDEA_ROOM, 'omni-files')
+      if (text || (Array.isArray(files) && files.length)) {
+        store.setForm(IDEA_ROOM, 'previous-idea', { text: text ?? '', files: files ?? [] })
+        store.setForm(IDEA_ROOM, 'omni-goal', undefined)
+        store.setForm(IDEA_ROOM, 'omni-files', undefined)
+      }
+      // Entering the room starts a new idea by itself.
+      if (store.state.room !== IDEA_ROOM) return openRoom(IDEA_ROOM)
       navigate('studio')
+      store.update({ ideaVisits: store.state.ideaVisits + 1 })
+      await convergence.startNewIdea()
     },
     setPreferences(changes) {
       const locale = applyPreferences({ ...store.state, ...changes })

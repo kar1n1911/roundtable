@@ -83,10 +83,8 @@ import Testing
     @Test func projectOrder() throws {
         let rooms: [RoomListEntry] = try Fixtures.decode(
             #"[{"room":"p","project":{"name":"P","path":"/p"}},{"room":"old","project":null},{"room":"main","project":null}]"#)
-        #expect(RoomListEntry.ordered(rooms, current: "p").map(\.room) == ["main", "p"])
-        #expect(RoomListEntry.ordered(rooms, current: "old").map(\.room) == ["main", "p", "old"])
-        #expect(RoomListEntry.ordered([], current: "").map(\.room) == ["main"])
-        #expect(L10n.$override.withValue(.en) { RoomListEntry.ordered([], current: "")[0].title } == "New Idea")
+        #expect(RoomListEntry.projects(rooms).map(\.room) == ["p"])
+        #expect(L10n.$override.withValue(.en) { rooms[2].title } == "New Idea")
     }
 
     @Test func modelsOfANewRun() throws {

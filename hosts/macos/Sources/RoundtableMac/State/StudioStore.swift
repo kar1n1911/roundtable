@@ -81,6 +81,11 @@ final class StudioStore {
     var controlRuns: [RunSummary] = []
     var controlSnapshot: RunSnapshot?
     var selectedControlRunId: String?
+    /// The user is about to write a new idea, so a finished run stays closed. A run in progress ends this.
+    var isNewIdea = false
+    /// Rises when the user asks for a new idea in the open idea room, which resets the page.
+    var ideaVisits = 0
+    var previousIdea: (text: String, files: [Attachment])?
     var liveControls: [String: String] = [:]
     var controlPending: Set<String> = []
     var asking: [String: PendingQuestion] = [:]
@@ -115,7 +120,7 @@ final class StudioStore {
     var isOnline: Bool { snapshot?.online == true }
     var study: StudyView? { snapshot.flatMap(StudyView.init) }
     var plan: PlanView? { snapshot.flatMap(PlanView.init) }
-    var orderedRooms: [RoomListEntry] { RoomListEntry.ordered(rooms, current: room) }
+    var projectRooms: [RoomListEntry] { RoomListEntry.projects(rooms) }
     /// Research reports of 1.x, or a study started elsewhere that can be stopped from there.
     var hasArchive: Bool { !history.isEmpty || study?.isActive == true }
     var canStart: Bool { isOnline && !controlRunning && !controlPending.contains(room) && !seatChoice.hasNobody }

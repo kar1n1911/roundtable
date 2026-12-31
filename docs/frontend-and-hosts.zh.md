@@ -13,7 +13,9 @@ English: [frontend-and-hosts.md](frontend-and-hosts.md)
 
 ## 收敛 · 统一
 
-两套界面都分两栏。左侧是项目列表，「新想法」（房间 `main`）排在最前，底部是设置。右侧是当前项目的统一工作台，没有其他页面需要选择。代码计划会临时盖住工作台，「过往记录」在工作台上方打开。
+两套界面都分两栏。左侧最上面是「新想法」（房间 `main`），项目列表自成一节，底部是设置。右侧是当前项目的统一工作台，没有其他页面需要选择。代码计划会临时盖住工作台，「过往记录」在工作台上方打开。
+
+两端的「新想法」入口都调用 `startNewIdea()`。它打开空白页并设置 `isNewIdea`，后台刷新时不会重新打开上次完成的结果。有运行正在进行时，这个标记会被清除并显示该运行，运行结束后仍停留在它的结果上。空白页上可以选择以往的运行。重启应用后，显示所在房间上次的结果。
 
 `control.project_brief` 返回项目状态，工作台据此显示：
 
@@ -166,7 +168,7 @@ hosts/macos/.build/debug/RoundtableMac
 - 运行的细节放进抽屉。选择规则在 `Models/StageSelection.swift`，内容在 `Workspaces/ConvergenceEvidence.swift`。
 - 新的输入操作放在 `OmniComposerView.swift`，逻辑写在 `StudioStore` 的扩展中。
 - 不常用的选项做成 `App/SettingsView.swift` 的标签页，并在 `SettingsTab` 中加一项。
-- `Workspace` 只有 `convergence` 和 `plan` 两项。侧栏、「项目」菜单和 `⌘1` 到 `⌘9` 通过 `orderedRooms` 列出项目。
+- `Workspace` 只有 `convergence` 和 `plan` 两项。侧栏、「项目」菜单和 `⌘1` 到 `⌘9` 通过 `projectRooms` 列出项目，其中不含「新想法」的房间。
 
 ## React 界面
 

@@ -1,6 +1,9 @@
 /** Texts of the window shell, the composer and the reading view. */
 export const WORKBENCH = {
-  新想法: 'New idea',
+  新想法: 'New Idea',
+  恢复上次草稿: 'Restore Previous Draft',
+  新想法与项目: 'New idea and projects',
+  以往想法: 'Earlier ideas',
   项目列表: 'Projects',
   点击重新连接后台: 'Click to reconnect to the daemon',
   '项目权限：{label}': 'Project permission: {label}',

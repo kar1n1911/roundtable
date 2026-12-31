@@ -1,49 +1,77 @@
-/** Every room of the engine, with its project and what is going on there. */
+/** The way to a new idea, and every project with what is going on there. */
+import type { ReactNode } from 'react'
 import { useStudio, useStudioState } from '../../app/studio'
-import { Icon } from '../../components/icons'
+import { Icon, type IconName } from '../../components/icons'
+import { NEW_IDEA_KEYS } from '../../components/TitleBar'
 import { Badge } from '../../components/ui'
-import type { RoomListEntry } from '../../protocol/types'
-import type { RoomStatus } from '../../state/room-views'
-import { IDEA_ROOM, ROOM_STATUS_LABELS, roomTitle } from '../labels'
-import { orderedRooms } from './room-order'
+import { IDEA_ROOM, type RoomStatus } from '../../state/room-views'
+import { ROOM_STATUS_LABELS, roomTitle } from '../labels'
+import { projectRooms } from './room-order'
+import { t } from '../../i18n'
 
 const WAITING_FOR_USER = new Set<RoomStatus>(['draft', 'blocked', 'mergeable'])
 
-function RoomRow({ entry, onNavigate }: { entry: RoomListEntry; onNavigate(): void }) {
-  const { openRoom, run } = useStudio()
-  const isOpen = useStudioState((state) => state.room === entry.room)
+interface RoomRowProps {
+  room: string
+  icon: IconName
+  label: string
+  title: string
+  /** Shown while nothing is going on. */
+  hint?: ReactNode
+  onOpen(): Promise<void>
+}
+
+function RoomRow({ room, icon, label, title, hint, onOpen }: RoomRowProps) {
+  const { run } = useStudio()
+  const isOpen = useStudioState((state) => state.room === room)
   const status = useStudioState((state) => {
-    if (state.drafting.has(entry.room)) return 'planning'
-    return state.roomStatuses.get(entry.room) ?? null
+    if (state.drafting.has(room)) return 'planning'
+    if (state.liveRooms.has(room)) return 'running'
+    return state.roomStatuses.get(room) ?? null
   })
-  const open = async () => {
-    await openRoom(entry.room)
-    onNavigate()
-  }
-  const isIdea = entry.room === IDEA_ROOM && !entry.project
   return (
     <button
       type="button"
-      data-room={entry.room}
-      className={`nav-row ${isIdea ? 'idea-row' : ''}`}
+      data-room={room}
+      className="nav-row"
       aria-current={isOpen ? 'true' : undefined}
-      title={entry.project?.path ?? entry.room}
-      onClick={() => void run(open)}
+      title={title}
+      onClick={() => void run(onOpen)}
     >
-      <Icon name={entry.project ? 'folder' : isIdea ? 'pencil' : 'lounge'} />
-      <span className="min-w-0 flex-1 truncate">{roomTitle(entry)}</span>
-      {status && <Badge tone={WAITING_FOR_USER.has(status) ? 'warn' : 'good'}>{ROOM_STATUS_LABELS[status]}</Badge>}
+      <Icon name={icon} />
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {status ? <Badge tone={WAITING_FOR_USER.has(status) ? 'warn' : 'good'}>{ROOM_STATUS_LABELS[status]}</Badge> : hint}
     </button>
   )
 }
 
-export function RoomList({ onNavigate }: { onNavigate(): void }) {
-  const state = useStudioState((current) => current)
+export function NewIdeaRow({ onNavigate }: { onNavigate(): void }) {
+  const { bridge, startNewIdea } = useStudio()
+  const open = async () => {
+    await startNewIdea()
+    onNavigate()
+  }
+  const hint = bridge.capabilities.inDesktopWindow && <kbd className="keycap">{NEW_IDEA_KEYS}</kbd>
   return (
-    <div className="flex flex-col gap-0.5">
-      {orderedRooms(state).map((entry) => (
-        <RoomRow key={entry.room} entry={entry} onNavigate={onNavigate} />
-      ))}
-    </div>
+    <RoomRow room={IDEA_ROOM} icon="pencil" label={t('新想法')} title={t('从一个想法开始')} hint={hint} onOpen={open} />
   )
+}
+
+export function ProjectList({ onNavigate }: { onNavigate(): void }) {
+  const { openRoom } = useStudio()
+  const state = useStudioState((current) => current)
+  const open = async (room: string) => {
+    await openRoom(room)
+    onNavigate()
+  }
+  return projectRooms(state).map((entry) => (
+    <RoomRow
+      key={entry.room}
+      room={entry.room}
+      icon={entry.project ? 'folder' : 'lounge'}
+      label={roomTitle(entry)}
+      title={entry.project?.path ?? entry.room}
+      onOpen={() => open(entry.room)}
+    />
+  ))
 }

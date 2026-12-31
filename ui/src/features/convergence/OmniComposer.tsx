@@ -5,7 +5,7 @@ import { Button, Card, Hint, Row } from '../../components/ui'
 import type { RunSnapshot } from '../../protocol/types'
 import { shorten } from '../labels'
 import { shortName } from '../settings/provider-view'
-import { withAttachments } from './attachments'
+import { type Attachment, withAttachments } from './attachments'
 import { ComposerBox, focusComposer } from './ComposerBox'
 import { type Selection, isRunActive } from './run-view'
 import { impactOf, stageTitle } from './stage-target'
@@ -57,10 +57,11 @@ const starters = () => [
   t('一个比较多份合同差异的命令行程序'),
 ]
 
-function ProjectComposer({ run }: { run: RunSnapshot }) {
+/** `isFirst`: nothing is on screen that a new goal could follow. */
+export function ProjectComposer({ isFirst = false }: { isFirst?: boolean }) {
   const { project, online } = useSnapshot()
   const { text, setText, files, setFiles, seats, analyze, start } = useNewRun()
-  const isFirst = !run.runId
+  const [previous, savePrevious] = useRoomForm<{ text: string; files: Attachment[] } | null>('previous-idea', null)
   const isUntouched = project !== null && isFirst
   const disabled = !online || hasNobody(seats)
   const submit = isUntouched ? analyze : start
@@ -96,6 +97,16 @@ function ProjectComposer({ run }: { run: RunSnapshot }) {
     >
       {isFirst && !project && !text && (
         <Row>
+          {previous && !files.length && (
+            <button type="button" className="omni-chip" onClick={() => {
+              setText(previous.text)
+              setFiles(previous.files)
+              savePrevious(null)
+              focusComposer()
+            }}>
+              {t('恢复上次草稿')}
+            </button>
+          )}
           {starters().map((idea) => (
             <button
               key={idea}
@@ -226,5 +237,5 @@ export function OmniComposer(props: Omit<StageComposerProps, 'target'> & { targe
   const { target } = props
   const isActive = useStudioState((state) => isRunActive(state.convergence))
   if (isActive) return <RunningBar />
-  return target ? <StageComposer {...props} target={target} /> : <ProjectComposer run={props.run} />
+  return target ? <StageComposer {...props} target={target} /> : <ProjectComposer />
 }

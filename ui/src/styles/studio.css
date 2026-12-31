@@ -51,10 +51,6 @@
 
 .card-shell > .materialize { border-color: var(--rt-accent); background: linear-gradient(var(--rt-accent-tint), var(--rt-accent-tint)) var(--rt-surface); }
 
-/* The room for ideas stands apart from the projects on disk. */
-.idea-row { min-height: 38px; border: 1px dashed color-mix(in srgb, var(--rt-ink) 22%, transparent); color: var(--rt-ink); }
-.idea-row[aria-current] { border-style: solid; border-color: var(--rt-accent); }
-
 /* A phone has no room for a third suggestion. */
 @media (max-width: 520px) {
   .omni-question:last-child { display: none; }

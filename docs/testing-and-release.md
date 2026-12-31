@@ -36,6 +36,7 @@ Verify all nine crates with the locked workspace tests. Check that the 11 MCP to
 | `npm run build:ui` | Web build |
 | `cargo test --manifest-path hosts/desktop/Cargo.toml` | Windows desktop tests. Build the web UI first |
 | `node hosts/orca/build.mjs` | Orca plugin build. Build the web UI first |
+| `node --test ui/tests/*.test.mjs` | Web UI state tests. Requires `npm ci` |
 | `node --test` | All offline tests for the 1.x plugin |
 
 These commands cannot verify the rendered UI. After a UI change, run the app and inspect all four styles with long documents, empty views and work in progress.

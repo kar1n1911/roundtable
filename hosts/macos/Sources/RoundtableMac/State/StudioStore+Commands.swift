@@ -21,6 +21,29 @@ extension StudioStore {
         try await open(.switchRoom(room))
     }
 
+    /// Like a new chat: an empty page for the next idea, or the idea that is still being worked on.
+    func startNewIdea() async throws {
+        let idea = RoomListEntry.ideaRoom
+        isArchiveOpen = false
+        isPaletteOpen = false
+        updateDraft(in: idea) { draft in
+            draft.editingPlan = false
+            if !draft.controlGoal.isEmpty || !draft.files.isEmpty {
+                previousIdea = (draft.controlGoal, draft.files)
+                draft.controlGoal = ""
+                draft.files = []
+            }
+        }
+        // Entering the room starts a new idea by itself.
+        guard room == idea else { return try await selectRoom(idea) }
+        workspace = .convergence
+        selectedControlRunId = nil
+        navigationVersion += 1
+        isNewIdea = true
+        ideaVisits += 1
+        try await refreshControl(idea)
+    }
+
     func openDirectory(_ url: URL, mode: DirectoryMode = .existing) async throws {
         try await open(.openDirectory(path: url.path, mode: mode))
     }
@@ -32,6 +55,8 @@ extension StudioStore {
         guard navigation == navigationVersion else { return }
         workspace = .convergence
         enter(loaded.room)
+        // Coming back for an idea means a new one. Only a restart shows the last result again.
+        isNewIdea = loaded.room == RoomListEntry.ideaRoom
         accept(loaded)
         try await refresh()
     }

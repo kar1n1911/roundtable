@@ -26,10 +26,8 @@ extension RoomListEntry {
 
     var title: String { project?.name ?? (room == Self.ideaRoom ? tr("新想法", "New Idea") : room) }
 
-    /// Order of the sidebar and of Command 1 to 9: ideas first, then the projects.
-    /// A room without a project is only listed while it is open.
-    static func ordered(_ rooms: [Self], current: String) -> [Self] {
-        let idea = rooms.first { $0.room == ideaRoom } ?? Self(room: ideaRoom, project: nil)
-        return [idea] + rooms.filter { $0.room != ideaRoom && ($0.project != nil || $0.room == current) }
+    /// Order of the sidebar and of Command 1 to 9. The room for ideas is no project.
+    static func projects(_ rooms: [Self]) -> [Self] {
+        rooms.filter { $0.room != ideaRoom && $0.project != nil }
     }
 }

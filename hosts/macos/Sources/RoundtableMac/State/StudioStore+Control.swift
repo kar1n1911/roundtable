@@ -3,6 +3,12 @@ import Foundation
 extension StudioStore {
     var controlRunning: Bool { liveControls[room] != nil || controlSnapshot?.running == true }
 
+    /// The run on the page. None before the first one and for a new idea.
+    var shownRun: RunSnapshot? {
+        guard !isNewIdea, let run = controlSnapshot, !run.runId.isEmpty else { return nil }
+        return run
+    }
+
     func refreshControl(_ target: String) async throws {
         controlVersions[target, default: 0] += 1
         let version = controlVersions[target]
@@ -24,10 +30,14 @@ extension StudioStore {
         projectBrief = project
         controlRuns = list
         controlSnapshot = shown
+        if latest.running { isNewIdea = false }
     }
 
     func selectControl(_ id: String?) async throws {
         selectedControlRunId = id
+        // Behind a new idea waits the latest run, which must not flash up before the chosen one.
+        if isNewIdea, id != nil { controlSnapshot = nil }
+        isNewIdea = false
         try await refreshControl(room)
     }
 
@@ -78,7 +88,10 @@ extension StudioStore {
             if case .revise(let stage) = action { draft.clear(stage, typed) }
         }
         if target == room, selectedControlRunId == selection, followLatest || response.runId == controlSnapshot?.runId {
-            if followLatest { selectedControlRunId = nil }
+            if followLatest {
+                selectedControlRunId = nil
+                isNewIdea = false
+            }
             controlSnapshot = response
         }
         try await refreshControl(target)
@@ -116,6 +129,17 @@ extension StudioStore {
 extension RoomDraft {
     fileprivate mutating func clear(_ stage: StageTarget, _ sent: String) {
         if stageTexts[stage.draftKey]?.trimmed == sent { stageTexts[stage.draftKey] = nil }
+    }
+}
+
+extension RunSummary {
+    /// The engine reports UTC. The menus show the local time.
+    var menuTitle: String {
+        guard let start = try? Date(startedAt, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) else {
+            return title
+        }
+        let format = Date.FormatStyle(locale: L10n.shared.current.locale).month().day().hour().minute()
+        return "\(title) · \(start.formatted(format))"
     }
 }
 

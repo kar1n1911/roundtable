@@ -56,7 +56,10 @@ private struct ProjectComposer: View {
         let hasProject = store.project != nil
         let isUntouched = hasProject && isFirst
         let quota = tr("会消耗所选模型账号的额度（⌘↩）", "Uses quota of the selected models (⌘↩)")
-        ComposerBox(text: $store.draft.controlGoal, placeholder: placeholder(isUntouched, hasProject)) {
+        ComposerBox(
+            text: $store.draft.controlGoal, placeholder: placeholder(isUntouched, hasProject),
+            focusesOnAppear: store.isNewIdea
+        ) {
             if isFirst, !hasProject, isEmpty { starters }
         } tools: {
             SeatChips()

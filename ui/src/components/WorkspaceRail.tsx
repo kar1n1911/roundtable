@@ -1,8 +1,8 @@
-/** Left rail: the projects, and below them the settings. A project always opens in its studio. */
+/** Left rail: a new idea, the projects, and below them the settings. A project always opens in its studio. */
 import { useSnapshot, useStudio, useStudioState } from '../app/studio'
 import { ROOM_STATUS_LABELS } from '../features/labels'
 import { OpenRoomPanel } from '../features/rooms/OpenRoomPanel'
-import { RoomList } from '../features/rooms/RoomList'
+import { NewIdeaRow, ProjectList } from '../features/rooms/RoomList'
 import { readStudy } from '../state/room-views'
 import { Icon } from './icons'
 import { SHORTCUT_KEY } from './TitleBar'
@@ -34,12 +34,18 @@ export function WorkspaceRail({ onNavigate }: { onNavigate(): void }) {
   const hasSnapshot = useStudioState((state) => state.snapshot !== null)
   return (
     <aside
-      aria-label={t('项目')}
+      aria-label={t('新想法与项目')}
       className="flex h-full w-[240px] shrink-0 flex-col border-r border-line bg-rail"
     >
       <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-3">
-        <RoomList onNavigate={onNavigate} />
-        <OpenRoomPanel onNavigate={onNavigate} />
+        <NewIdeaRow onNavigate={onNavigate} />
+        <section aria-labelledby="projects-heading" className="mt-4 flex flex-col gap-1">
+          <h2 id="projects-heading" className="section-label px-2 font-sans">
+            {t('项目')}
+          </h2>
+          <ProjectList onNavigate={onNavigate} />
+          <OpenRoomPanel onNavigate={onNavigate} />
+        </section>
       </div>
       <div className="flex shrink-0 flex-col gap-0.5 border-t border-line p-3">
         {hasSnapshot && <RecordsButton onNavigate={onNavigate} />}

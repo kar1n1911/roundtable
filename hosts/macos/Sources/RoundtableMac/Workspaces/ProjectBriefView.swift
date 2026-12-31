@@ -35,8 +35,36 @@ struct ProjectBriefView: View {
                 Text(tr("写下最初的想法。团队会独立提案、比较取舍，形成一份统一蓝图。确认蓝图后，你可以用它创建本地项目。",
                         "Describe your idea. Peers propose approaches independently, resolve trade-offs and agree on a blueprint. You choose when to create the project files."))
                     .foregroundStyle(theme.muted)
+                if !store.controlRuns.isEmpty { EarlierIdeas() }
+                if store.isNewIdea, let saved = store.previousIdea,
+                   store.draft.controlGoal.isEmpty, store.draft.files.isEmpty {
+                    Button(tr("恢复上次草稿", "Restore Previous Draft")) {
+                        store.draft.controlGoal = saved.text
+                        store.draft.files = saved.files
+                        store.previousIdea = nil
+                        store.ideaVisits += 1
+                    }.rtButton(.ghost)
+                }
             }
         }.frame(maxWidth: .infinity, alignment: .leading).card()
+    }
+}
+
+/// The way back to the runs a new idea leaves behind.
+private struct EarlierIdeas: View {
+    @Environment(StudioStore.self) private var store
+
+    var body: some View {
+        Menu(tr("以往想法", "Earlier Ideas")) {
+            ForEach(store.controlRuns, id: \.runId) { item in
+                Button(item.menuTitle) {
+                    // The latest run is followed rather than picked, so the next one replaces it.
+                    let isLatest = item.runId == store.controlRuns.first?.runId
+                    store.perform { try await store.selectControl(isLatest ? nil : item.runId) }
+                }
+            }
+        }
+        .fixedSize()
     }
 }
 

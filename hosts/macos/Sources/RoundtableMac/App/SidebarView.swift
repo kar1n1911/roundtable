@@ -1,13 +1,14 @@
 import SwiftUI
 
-/// The projects. Ideas without one stay on top.
+/// A new idea on top, the projects below it.
 struct SidebarView: View {
     @Environment(StudioStore.self) private var store
 
     var body: some View {
         List {
+            Section { ideaRow }
             Section(tr("项目", "Projects")) {
-                ForEach(Array(store.orderedRooms.enumerated()), id: \.element.id) { index, entry in
+                ForEach(Array(store.projectRooms.enumerated()), id: \.element.id) { index, entry in
                     row(entry, number: index + 1)
                 }
             }
@@ -26,23 +27,27 @@ struct SidebarView: View {
         .safeAreaInset(edge: .bottom) { SidebarFooter() }
     }
 
+    private var ideaRow: some View {
+        SidebarRow(
+            title: tr("新想法", "New Idea"), symbol: "square.and.pencil", isSelected: store.room == RoomListEntry.ideaRoom
+        ) {
+            store.perform(store.startNewIdea)
+        } trailing: {
+            RoomActivity(room: RoomListEntry.ideaRoom, shortcut: "⇧⌘N")
+        }
+        .help(tr("从一个想法开始，不需要项目", "Start from an idea, without a project"))
+    }
+
     private func row(_ entry: RoomListEntry, number: Int) -> some View {
-        let isIdea = entry.room == RoomListEntry.ideaRoom
-        return SidebarRow(
-            title: entry.title, symbol: isIdea ? "lightbulb" : entry.project == nil ? "bubble.left" : "folder",
+        SidebarRow(
+            title: entry.title, symbol: entry.project == nil ? "bubble.left" : "folder",
             isSelected: entry.room == store.room
         ) {
             store.perform { try await store.selectRoom(entry.room) }
         } trailing: {
-            if store.liveControls[entry.room] != nil {
-                StatusBadge(status: .running)
-            } else if let status = store.statuses[entry.room] {
-                StatusBadge(status: status)
-            } else if number <= 9 {
-                Hint("⌘\(number)")
-            }
+            RoomActivity(room: entry.room, shortcut: number <= 9 ? "⌘\(number)" : nil)
         }
-        .help(entry.project?.path ?? tr("还没有项目时，从一个想法开始", "Start from an idea, without a project"))
+        .help(entry.project?.path ?? entry.room)
         .contextMenu {
             if let project = entry.project {
                 ForEach(ProjectApp.installed) { app in
@@ -51,6 +56,23 @@ struct SidebarView: View {
                     }
                 }
             }
+        }
+    }
+}
+
+/// What is going on in a room, or else the shortcut that opens it.
+private struct RoomActivity: View {
+    @Environment(StudioStore.self) private var store
+    var room: String
+    var shortcut: String?
+
+    var body: some View {
+        if store.liveControls[room] != nil {
+            StatusBadge(status: .running)
+        } else if let status = store.statuses[room] {
+            StatusBadge(status: status)
+        } else if let shortcut {
+            Hint(shortcut)
         }
     }
 }

@@ -8,6 +8,7 @@ import type {
   PlanGraphSpec,
   PlanTaskSpec,
   RoomSnapshot,
+  RunSummary,
   StudyPhase,
   WorkflowMode,
 } from '../protocol/types'
@@ -207,6 +208,13 @@ export function isPlanning(snapshot: RoomSnapshot): boolean {
 
 /** What the plan needs from the user. */
 export type PlanAttention = 'draft' | 'blocked' | 'mergeable'
+/** The room without a project, where ideas start. The engine always has it. */
+export const IDEA_ROOM = 'main'
+
+/** Only one run works at a time, but an older one may be on screen meanwhile. */
+export const hasActiveRun = (runs: RunSummary[]): boolean =>
+  runs.some(({ finishedAt, phase }) => !finishedAt && !['Idle', 'Completed', 'Failed'].includes(phase))
+
 export type RoomStatus = PlanAttention | 'studying' | 'planning' | 'running'
 
 /** What is going on in the room, or null. `ROOM_STATUS_LABELS` has the texts. */

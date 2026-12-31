@@ -6,9 +6,10 @@ import { ResourceStatus } from '../components/ui'
 import { RunProvider } from '../features/convergence/bits'
 import { Evidence } from '../features/convergence/Evidence'
 import { FlowGraph } from '../features/convergence/FlowGraph'
-import { OmniComposer } from '../features/convergence/OmniComposer'
+import { focusComposer } from '../features/convergence/ComposerBox'
+import { OmniComposer, ProjectComposer } from '../features/convergence/OmniComposer'
 import { ResultColumn } from '../features/convergence/ResultColumn'
-import { RunStatus } from '../features/convergence/RunControls'
+import { RunSelect, RunStatus } from '../features/convergence/RunControls'
 import { type Selection, defaultSelection, hasSelection, isSameSelection } from '../features/convergence/run-view'
 import { PlanBanner } from '../features/plan/PlanBanner'
 import { MaterializeBar } from '../features/projects/MaterializeBar'
@@ -73,6 +74,22 @@ function useStageChoice(run: RunSnapshot) {
   }
 }
 
+/** Before the first run, and for every new idea. */
+function StartPage() {
+  const { project } = useSnapshot()
+  const isNewIdea = useStudioState((state) => state.convergence.isNewIdea)
+  useEffect(() => {
+    if (isNewIdea) focusComposer()
+  }, [isNewIdea])
+  return (
+    <PageFrame wide footer={<ProjectComposer isFirst />}>
+      <PlanBanner />
+      {project ? <ProjectIntro /> : <IdeaIntro />}
+      {isNewIdea && <RunSelect placeholder={t('以往想法')} />}
+    </PageFrame>
+  )
+}
+
 function Workbench({ run }: { run: RunSnapshot }) {
   const { project } = useSnapshot()
   const { selection, target, select, close } = useStageChoice(run)
@@ -82,14 +99,6 @@ function Workbench({ run }: { run: RunSnapshot }) {
     document.querySelector('.page-scroller')?.scrollTo({ top: 0 })
   }, [run.runId])
   const composer = <OmniComposer run={run} target={target} onAsk={() => reveal(placeOf(target))} onClear={close} />
-  if (!run.runId) {
-    return (
-      <PageFrame wide footer={composer}>
-        <PlanBanner />
-        {project ? <ProjectIntro /> : <IdeaIntro />}
-      </PageFrame>
-    )
-  }
   return (
     <PageFrame wide="full" footer={composer}>
       <RunProvider value={{ run, selection, select, close }}>
@@ -108,7 +117,8 @@ function Workbench({ run }: { run: RunSnapshot }) {
 
 export function ConvergencePage() {
   const { convergence } = useStudio()
-  const { run, failure } = useStudioState((state) => state.convergence)
+  const { run, failure, isNewIdea } = useStudioState((state) => state.convergence)
+  if (run && (isNewIdea || !run.runId)) return <StartPage />
   if (run) return <Workbench run={run} />
   return (
     <PageFrame>

@@ -9,6 +9,8 @@ struct ComposerEditor: View {
     var maxHeight: CGFloat = 220
     /// The engine refuses longer texts.
     var limit = 4000
+    var focusesOnAppear = false
+    @FocusState private var isFocused: Bool
 
     /// `TextEditor` insets its text by this much.
     private static let inset: CGFloat = 5
@@ -27,6 +29,13 @@ struct ComposerEditor: View {
                     .font(theme.body)
                     .scrollContentBackground(.hidden)
                     .accessibilityLabel(placeholder)
+                    .focused($isFocused)
+            }
+            .task {
+                guard focusesOnAppear else { return }
+                // Focus moves only after the editor is in the window.
+                try? await Task.sleep(for: .milliseconds(50))
+                if !Task.isCancelled { isFocused = true }
             }
             .font(theme.body)
             .overlay(alignment: .bottomTrailing) {

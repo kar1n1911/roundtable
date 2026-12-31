@@ -54,6 +54,8 @@ export interface ConvergenceState {
   asking: PendingQuestion | null
   /** An older run the user opened. Null follows the latest one. */
   pickedId: string | null
+  /** The user is about to write a new idea, so a finished run stays closed. A run in progress ends this. */
+  isNewIdea: boolean
   /** Why the last read failed. */
   failure: string
 }
@@ -79,6 +81,10 @@ export interface StudioState extends Preferences {
   rooms: RoomListEntry[]
   /** What is going on in the rooms that are not open. */
   roomStatuses: ReadonlyMap<string, RoomStatus | null>
+  /** Rooms with a convergence run in progress. */
+  liveRooms: ReadonlySet<string>
+  /** Rises when the user asks for a new idea in the open idea room, which resets the page. */
+  ideaVisits: number
   view: StudioView
   /** The dialog with the studies and discussions of earlier versions. */
   recordsOpen: boolean
@@ -117,6 +123,7 @@ const NO_CONVERGENCE: ConvergenceState = {
   brief: null,
   asking: null,
   pickedId: null,
+  isNewIdea: false,
   failure: '',
 }
 
@@ -124,6 +131,8 @@ const INITIAL_STATE: StudioState = {
   room: '',
   rooms: [],
   roomStatuses: new Map(),
+  liveRooms: new Set(),
+  ideaVisits: 0,
   view: 'studio',
   recordsOpen: false,
   snapshot: null,
@@ -165,14 +174,14 @@ export class StudioStore {
   }
 
   /** Switches rooms and drops everything that belonged to the previous one, forms excepted. */
-  enterRoom(room: string): void {
+  enterRoom(room: string, isNewIdea = false): void {
     this.update({
       room,
       view: 'studio',
       recordsOpen: false,
       snapshot: null,
       roomRevision: this.current.roomRevision + 1,
-      convergence: NO_CONVERGENCE,
+      convergence: { ...NO_CONVERGENCE, isNewIdea },
       history: [],
       notice: null,
       confirmation: null,
@@ -207,6 +216,14 @@ export class StudioStore {
   setRoomStatus(room: string, status: RoomStatus | null): void {
     if ((this.current.roomStatuses.get(room) ?? null) === status) return
     this.update({ roomStatuses: new Map(this.current.roomStatuses).set(room, status) })
+  }
+
+  setLive(room: string, isLive: boolean): void {
+    if (this.current.liveRooms.has(room) === isLive) return
+    const liveRooms = new Set(this.current.liveRooms)
+    if (isLive) liveRooms.add(room)
+    else liveRooms.delete(room)
+    this.update({ liveRooms })
   }
 
   /** Unsent text and settings survive tab and room switches because they are kept per room. */

@@ -7,6 +7,7 @@ struct ComposerBox<Header: View, Tools: View, Actions: View>: View {
     @Binding var text: String
     var placeholder: String
     var takesFiles = true
+    var focusesOnAppear = false
     @ViewBuilder var header: Header
     @ViewBuilder var tools: Tools
     @ViewBuilder var actions: Actions
@@ -16,7 +17,9 @@ struct ComposerBox<Header: View, Tools: View, Actions: View>: View {
             header
             if takesFiles, !store.draft.files.isEmpty { FileChips() }
             // Runs take long goals. Only the ideas behind code plans are limited.
-            ComposerEditor(text: $text, placeholder: placeholder, minHeight: 34, maxHeight: 120, limit: .max / 10)
+            ComposerEditor(
+                text: $text, placeholder: placeholder, minHeight: 34, maxHeight: 120, limit: .max / 10,
+                focusesOnAppear: focusesOnAppear)
             HStack(alignment: .bottom, spacing: 8) {
                 if takesFiles {
                     Button(tr("添加文件", "Attach files"), systemImage: "paperclip", action: chooseFiles)

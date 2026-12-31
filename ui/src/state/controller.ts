@@ -8,7 +8,7 @@ import type {
   StudioCommand,
 } from '../protocol/types'
 import { errorMessage } from './errors'
-import { readPlan, roomStatus } from './room-views'
+import { IDEA_ROOM, hasActiveRun, readPlan, roomStatus } from './room-views'
 import type { StudioStore } from './store'
 import { t } from '../i18n'
 
@@ -129,13 +129,14 @@ export class StudioController {
     const { current, rooms } = await this.bridge.request('studio.rooms', {})
     if (navigation !== this.navigationVersion) return
     this.store.update({ rooms })
-    this.store.enterRoom(current || rooms[0]?.room || 'main')
+    this.store.enterRoom(current || rooms[0]?.room || IDEA_ROOM)
     void this.loadRoomStatuses(rooms)
     await this.loadSnapshot()
   }
 
   private async enterRoom(snapshot: RoomSnapshot): Promise<void> {
-    this.store.enterRoom(snapshot.room)
+    // Coming back for an idea means a new one. Only a restart shows the last result again.
+    this.store.enterRoom(snapshot.room, snapshot.room === IDEA_ROOM)
     this.acceptSnapshot(snapshot)
     await this.loadRooms()
   }
@@ -148,12 +149,17 @@ export class StudioController {
   /** Reads the rooms that are not open, for the labels in the room list. */
   private async loadRoomStatuses(rooms: Pick<RoomListEntry, 'room'>[]): Promise<void> {
     const readStatus = async ({ room }: Pick<RoomListEntry, 'room'>) => {
-      const snapshot = await this.bridge.request('studio.command', {
-        domain: 'discussion',
-        // Only the state matters here, so skip the whole timeline.
-        payload: { action: 'read', room, after: Number.MAX_SAFE_INTEGER },
-      })
+      const [snapshot, { runs }] = await Promise.all([
+        this.bridge.request('studio.command', {
+          domain: 'discussion',
+          // Only the state matters here, so skip the whole timeline.
+          payload: { action: 'read', room, after: Number.MAX_SAFE_INTEGER },
+        }),
+        this.bridge.request('control.runs', { room }),
+      ])
       this.store.setRoomStatus(room, roomStatus(snapshot))
+      // The open room follows its runs itself and may know better by now.
+      if (room !== this.store.state.room) this.store.setLive(room, hasActiveRun(runs))
     }
     const others = rooms.filter(({ room }) => room !== this.store.state.room)
     await Promise.allSettled(others.map(readStatus))

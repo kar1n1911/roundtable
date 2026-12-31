@@ -10,6 +10,8 @@ struct AppCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
+            Button(tr("新想法", "New Idea")) { inMainWindow { store.perform(store.startNewIdea) } }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
             Button(tr("打开已有项目…", "Open Project…")) { inMainWindow { store.chooseProject() } }
                 .keyboardShortcut("o")
             Button(tr("新建空项目…", "New Project…")) { inMainWindow { store.isCreatingProject = true } }
@@ -24,7 +26,7 @@ struct AppCommands: Commands {
         // This scene gets no such item from the system, not even as a packaged app.
         CommandGroup(after: .sidebar) { FullScreenCommand() }
         CommandMenu(tr("项目", "Projects")) {
-            ForEach(Array(store.orderedRooms.prefix(9).enumerated()), id: \.element.id) { index, entry in
+            ForEach(Array(store.projectRooms.prefix(9).enumerated()), id: \.element.id) { index, entry in
                 Button(entry.title) { inMainWindow { store.perform { try await store.selectRoom(entry.room) } } }
                     .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
             }

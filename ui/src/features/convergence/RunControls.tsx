@@ -41,21 +41,27 @@ function NodeChip({ node }: { node: PeerNode }) {
   )
 }
 
-function RunSelect() {
+/** With a `placeholder`, no run is open and every one is offered. */
+export function RunSelect({ placeholder }: { placeholder?: string }) {
   const { convergence, run } = useStudio()
   const { run: open, runs, pickedId } = useStudioState((state) => state.convergence)
-  if (runs.length < 2) return null
+  if (runs.length < (placeholder ? 1 : 2)) return null
   return (
     <select
       id="convergence-run"
       className="input w-auto max-w-[280px] min-w-0 truncate"
-      aria-label={t('运行记录')}
-      value={pickedId ?? open?.runId}
+      aria-label={placeholder ?? t('运行记录')}
+      value={placeholder ? '' : (pickedId ?? open?.runId)}
       onChange={(event) => {
         const { value } = event.target
         void run(() => convergence.open(value))
       }}
     >
+      {placeholder && (
+        <option value="" disabled>
+          {placeholder}
+        </option>
+      )}
       {runs.map((item) => (
         <option key={item.runId} value={item.runId}>
           {joinParts(

@@ -128,11 +128,11 @@ struct CommandPaletteView: View {
     private func close() { store.isPaletteOpen = false }
 
     private var commands: [PaletteCommand] {
-        let rooms = store.orderedRooms.enumerated().map { index, entry in
+        let rooms = store.projectRooms.enumerated().map { index, entry in
             PaletteCommand(
                 id: "room.\(entry.room)", group: tr("项目", "Projects"), title: entry.title,
                 detail: entry.room == store.room ? tr("当前", "Current") : entry.project?.path ?? "⌘\(index + 1)",
-                symbol: entry.project == nil ? "lightbulb" : "folder"
+                symbol: entry.project == nil ? "bubble.left" : "folder"
             ) { store.perform { try await store.selectRoom(entry.room) } }
         }
         let styles = VisualStyle.allCases.map { option in
@@ -142,7 +142,7 @@ struct CommandPaletteView: View {
                 symbol: "paintpalette"
             ) { withAnimation(.spring(duration: 0.4)) { style = option } }
         }
-        let actions = [
+        let settings = [
             PaletteCommand(id: "providers.manage", group: tr("设置", "Settings"),
                 title: tr("管理 CLI 接入", "Manage Providers"), detail: "CLI", symbol: "terminal") {
                 store.selectedSettingsTab = .providers
@@ -156,6 +156,14 @@ struct CommandPaletteView: View {
             PaletteCommand(id: "providers.refresh", group: tr("设置", "Settings"),
                 title: tr("重新检测 CLI 连接", "Refresh CLI Connections"), detail: "Providers", symbol: "arrow.clockwise") {
                 Task { await store.refreshProviderStatuses() }
+            },
+        ]
+        let actions = [
+            PaletteCommand(
+                id: "action.idea", group: tr("操作", "Actions"), title: tr("新想法", "New Idea"), detail: "⇧⌘N",
+                symbol: "square.and.pencil"
+            ) {
+                store.perform(store.startNewIdea)
             },
             PaletteCommand(
                 id: "action.team", group: tr("操作", "Actions"), title: tr("自动组队", "Auto Team"), detail: "Auto-Team",
@@ -198,6 +206,6 @@ struct CommandPaletteView: View {
             id: "archive", group: tr("操作", "Actions"), title: tr("过往记录", "Archive"), detail: "",
             symbol: "clock.arrow.circlepath"
         ) { store.isArchiveOpen = true }
-        return rooms + (store.hasArchive ? [archive] : []) + styles + languages + fonts + sizes + actions
+        return actions + (store.hasArchive ? [archive] : []) + rooms + settings + styles + languages + fonts + sizes
     }
 }

@@ -12,7 +12,7 @@ struct ConvergenceWorkspaceView: View {
     @State private var selection = StageSelection()
 
     var body: some View {
-        let run = store.controlSnapshot.flatMap { $0.runId.isEmpty ? nil : $0 }
+        let run = store.shownRun
         let drawer = run.flatMap(selection.drawer)
         GeometryReader { bounds in
             let isSplit = bounds.size.width >= Self.splitWidth
@@ -123,7 +123,7 @@ private struct RunHeader: View {
         return Picker(tr("运行记录", "Saved runs"), selection: selection) {
             Text(tr("当前 · 最新", "Current / latest")).tag("")
             ForEach(store.controlRuns, id: \.runId) { item in
-                Text("\(item.title) · \(item.startedAt.prefix(16))").tag(item.runId)
+                Text(item.menuTitle).tag(item.runId)
             }
         }
         .labelsHidden()

@@ -42,14 +42,15 @@ The native Swift app requires macOS 14 or later. It uses system Liquid Glass eff
 
 The distributed app has an ad hoc signature and lacks Apple notarization. If macOS blocks the first launch, go to System Settings → Privacy & Security and choose Open Anyway.
 
-The window has two columns. The sidebar lists your projects, with **New Idea** at the top and **Settings** at the bottom. The rest of the window is the studio for the selected project. Drop a folder on the window to open it as a project, or drop text files to attach them to your input.
+The window has two columns. The sidebar has **New Idea** at the top, your projects below it and **Settings** at the bottom. New Idea works like a new chat. It opens an empty page, or the idea still being worked on. Finished ideas stay available under Earlier Ideas. The rest of the window is the studio for the selected project. Drop a folder on the window to open it as a project, or drop text files to attach them to your input.
 
 Closing the window keeps the app running in the menu bar. Its popover shows work in progress and plans awaiting your decision. The app starts the engine automatically and stops the engine it started when you quit.
 
 | Shortcut | Action |
 |---|---|
-| `⌘1` to `⌘9` | Switch projects in sidebar order. New Idea is `⌘1` |
-| `⌘K` | Open the command palette to switch projects or styles, open settings or form a team |
+| `⇧⌘N` | Start a new idea |
+| `⌘1` to `⌘9` | Switch projects in sidebar order |
+| `⌘K` | Open the command palette to start an idea, switch projects or styles, open settings or form a team |
 | `⌘O` | Open a project directory |
 | `⌘N` | Create a project |
 | `⇧⌘R` | Refresh the current room |

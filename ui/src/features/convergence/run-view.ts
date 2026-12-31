@@ -1,10 +1,11 @@
 /** Pure helpers that turn a run into what the page shows. */
 import type { RunSnapshot, WorkItem } from '../../protocol/types'
+import { hasActiveRun } from '../../state/room-views'
 import type { ConvergenceState } from '../../state/store'
 
 /** Also true while an older, finished run is on screen. */
 export const isRunActive = ({ run, runs }: ConvergenceState): boolean =>
-  run?.running === true || runs.some(({ finishedAt, phase }) => !finishedAt && phase !== 'Idle')
+  run?.running === true || hasActiveRun(runs)
 
 export type SelectionKind = 'Charter' | 'Proposal' | 'Rfc' | 'WorkItem' | 'Delivery'
 export interface Selection {
