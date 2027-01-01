@@ -56,7 +56,7 @@ fn validate_task(root: &Path, task: &PlanTaskSpec) -> Result<()> {
     for path in task.files.iter().chain(&task.inputs) {
         safe_path(root, path)?;
     }
-    ensure!(task.checks.len() <= 4, "验收项过多");
+    ensure!(task.checks.len() <= 8, "验收项过多");
     for check in &task.checks {
         ensure!(
             !check.name.trim().is_empty()

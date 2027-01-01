@@ -31,6 +31,7 @@ Every state has one input. `OmniComposer.tsx` and `OmniComposerView.swift` choos
 - **Attachments.** Up to five UTF-8 text or code files, each smaller than 32 KiB, travel inside the goal, question or change. Both clients write and read the same markers, so keep `attachments.ts` and `Attachments.swift` identical.
 - **Stage target.** Selecting a stage in the graph opens its evidence in a drawer and points the input at it. Explain calls `control.explain`. Modify & Re-run calls `control.revise_stage`. The hint about what will be recomputed only explains the engine's rules. Clicking the stage again, the close button or `Esc` clears the selection.
 - **Plan banner.** While a plan drafts, runs or needs the user, a banner above the studio opens it.
+- **Recovery card.** When review does not pass, one card offers two ways on with one optional note. Fix Unpassed Items Only keeps what has passed. Rewrite starts over. Blocked plans send `decide_blocked_task` with `*` or `revise_draft`. Finished runs send `control.revise_stage` with `unpassed` or `charter`. Failed and stopped plans, and failed runs without unpassed items, offer only the rewrite. Unsent notes survive room switches and clear after a successful submission. See `RecoveryCard.tsx` and `RecoveryCard.swift`.
 
 During a run, the graph and the evidence follow the current stage until the user selects another. After it finishes, the unified document takes the page and disagreements stay collapsed. The drawer sits beside the document when the studio is at least 780 points wide and stacks otherwise.
 

@@ -146,6 +146,9 @@ curl -s http://127.0.0.1:4317/api/rpc \
 | `rfc` | RFC、任务和交付 | 全部提案与互评 |
 | `work_item` | 该任务、下游任务和交付 | 提案、RFC 和其他任务 |
 | `delivery` | 交付 | 其他全部内容 |
+| `unpassed` | 未通过的任务、下游任务和交付 | 目标、提案、RFC 和已通过的任务 |
+
+`unpassed` 只用于 `control.revise_stage`，`targetId` 固定为 `work_items`。阶段不是 `Integrated` 或末次复核不是 `OK` 的任务算作未通过。新运行的 `revisedTarget` 为 `unpassed:work_items`。`unpassed` 和 `charter` 的 `instruction` 可以为空，其他类型必须填写。
 
 `nodes` 指定由哪些模型重算。省略时的规则见[修改运行的席位](backend-and-providers.zh.md#修改运行的席位)。
 
@@ -248,9 +251,9 @@ curl -s http://127.0.0.1:4317/api/rpc \
 | `action` | 其他字段 | 说明 |
 |---|---|---|
 | `generate_draft` | `repo`、`goal`、`test_runner` | 完成后才返回，可能需要几分钟。`test_runner` 为空字符串时自动识别 |
-| `revise_draft` | `repo`、`change` | 同上，只能用于待批准的草案 |
+| `revise_draft` | `repo`、`change` | 同上。`draft` 状态要求 `change` 不为空。计划为 `blocked`、`failed` 或 `stopped` 时，`change` 是可选备注，旧草案没有 `spec` 也能重写 |
 | `approve` | `repo`、`version`、`spec_hash` | 与当前草案完全一致才会执行 |
-| `decide_blocked_task` | `task_id`、`choice`：`retry` 或 `drop` | 有其他任务依赖它时不能 `drop` |
+| `decide_blocked_task` | `task_id`、`choice`：`retry` 或 `drop`，可选 `note` | `retry` 继续执行受阻任务，保留已集成的提交，并把上次失败原因和 `note` 交给执行者与复核者。`task_id` 为 `*` 时重试全部受阻任务。`drop` 需要具体编号，且没有其他任务依赖它 |
 | `stop` | | 停止起草或执行 |
 | `fast_forward_merge` | `version` | 本地快进合入 |
 

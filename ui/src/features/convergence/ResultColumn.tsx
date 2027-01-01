@@ -9,6 +9,7 @@ import { draftPlanFrom, planObstacle } from './plan-handoff'
 import { EventTimeline } from './EventTimeline'
 import { ResolutionTable } from './ResolutionTable'
 import { StageDialogue } from './StageDialogue'
+import { UnpassedRecovery } from './UnpassedRecovery'
 import { countEvidence, failureOf, headingKey } from './run-view'
 import { t } from '../../i18n'
 
@@ -163,6 +164,7 @@ export function ResultColumn() {
   return (
     <article id="convergence-result" className="cv-result">
       <Summary />
+      <UnpassedRecovery />
       <ConvergenceDigest />
       <StageDialogue selection={{ kind: 'Delivery', name: run.delivery.meta.name }} />
       <UnifiedResult body={body} />

@@ -66,6 +66,13 @@ export const CONVERGENCE = {
   复核通过: 'Verified by',
   涉及分歧: 'Settled disputes',
 
+  // Recovery
+  '{count} 项内容复核未通过': 'Items that did not pass review: {count}',
+  本次收敛未能完成: 'This run did not complete',
+  '备注（可选）：补充修改要求或复核说明…': 'Optional note: add change requests or review notes…',
+  未通过项: 'Unpassed items',
+  整套方案: 'Entire scheme',
+
   // Handing over to a plan
   请先处理当前计划: 'Finish the current plan first',
   收敛结论: 'Converged conclusion:',

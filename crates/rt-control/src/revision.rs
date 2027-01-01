@@ -19,6 +19,9 @@ impl Revision {
         match self.kind.as_str() {
             "proposal" => stage == Stage::Proposal && i == self.index,
             "rfc" => stage == Stage::Rfc,
+            "unpassed" => {
+                matches!(stage, Stage::Work | Stage::Finalize) && !self.baseline[i].is_null()
+            }
             "work_item" => matches!(stage, Stage::Work | Stage::Finalize) && i == self.index,
             "delivery" => stage == Stage::Delivery,
             _ => false,
@@ -26,7 +29,14 @@ impl Revision {
     }
 
     fn reset_work(&self, s: &mut RunSnapshot) {
-        let mut affected = HashSet::from([self.id.clone()]);
+        let direct = |i: usize| self.applies(Stage::Work, i);
+        let mut affected: HashSet<_> = s
+            .work_items
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| direct(*i))
+            .map(|(_, w)| w.meta.name.clone())
+            .collect();
         loop {
             let count = affected.len();
             for w in &s.work_items {
@@ -38,10 +48,20 @@ impl Revision {
                 break;
             }
         }
-        for w in &mut s.work_items {
+        for (i, w) in s.work_items.iter_mut().enumerate() {
             if affected.contains(&w.meta.name) {
                 w.meta.generation += 1;
-                if w.meta.name == self.id {
+                if direct(i)
+                    && self.kind == "unpassed"
+                    && let Some(review) = w.status.attempts.last().and_then(|a| a.review.as_ref())
+                    && review.verdict != "OK"
+                    && !review.critique.trim().is_empty()
+                {
+                    w.spec
+                        .contract
+                        .push_str(&format!("\n[上次复核意见]: {}", review.critique));
+                }
+                if direct(i) && !self.instruction.is_empty() {
                     w.spec
                         .contract
                         .push_str(&format!("\n[用户修订要求]: {}", self.instruction));
@@ -81,10 +101,12 @@ impl Revision {
         }
         let phase = match self.kind.as_str() {
             "charter" => {
-                s.charter
-                    .spec
-                    .goal
-                    .push_str(&format!("\n[用户修订要求]: {}", self.instruction));
+                if !self.instruction.is_empty() {
+                    s.charter
+                        .spec
+                        .goal
+                        .push_str(&format!("\n[用户修订要求]: {}", self.instruction));
+                }
                 s.charter.meta.generation += 1;
                 s.proposals =
                     initial(s.run_id.clone(), s.charter.spec.clone(), s.nodes.clone()).proposals;
@@ -120,7 +142,7 @@ impl Revision {
                 s.rfc.status.phase = "Synthesizing".into();
                 "ConvergingRfc"
             }
-            "work_item" => {
+            "work_item" | "unpassed" => {
                 self.reset_work(s);
                 "ExecutingWork"
             }
@@ -146,6 +168,25 @@ impl Revision {
     }
 }
 
+// Keep the original indices so each worker sees only its own prior attempts.
+fn unpassed_baselines(run: &RunSnapshot) -> Result<serde_json::Value> {
+    let previous: Vec<_> = run
+        .work_items
+        .iter()
+        .map(|w| {
+            let contested = w
+                .status
+                .attempts
+                .last()
+                .and_then(|a| a.review.as_ref())
+                .is_some_and(|r| r.verdict != "OK");
+            (w.status.phase != "Integrated" || contested).then_some(w)
+        })
+        .collect();
+    ensure!(previous.iter().any(Option::is_some), "没有未通过的工作项");
+    Ok(serde_json::to_value(previous)?)
+}
+
 impl ControlPlane {
     pub fn revise(
         self: &Arc<Self>,
@@ -156,22 +197,32 @@ impl ControlPlane {
         instruction: &str,
         nodes: Option<Vec<String>>,
     ) -> Result<RunSnapshot> {
-        ensure!(!instruction.trim().is_empty(), "修订要求不能为空");
+        let instruction = instruction.trim();
+        ensure!(
+            matches!(kind, "unpassed" | "charter") || !instruction.is_empty(),
+            "修订要求不能为空"
+        );
         ensure!(self.active_id().is_none(), "该房间已有运行中的任务");
         let mut s = self.snapshot(run_id)?;
         ensure!(
             !s.running && matches!(s.charter.status.phase.as_str(), "Completed" | "Failed"),
             "请选择已结束的运行"
         );
-        let target = s.target(kind, id)?;
+        let (index, baseline) = if kind == "unpassed" {
+            ensure!(id == "work_items", "无效工作项目标");
+            (0, unpassed_baselines(&s)?)
+        } else {
+            let target = s.target(kind, id)?;
+            (target.index, target.content)
+        };
         let revision = Revision {
             kind: kind.into(),
             id: id.into(),
             instruction: instruction.into(),
-            baseline: target.content,
-            index: target.index,
+            baseline,
+            index,
         };
-        s.nodes = self.revision_nodes(settings, run_id, nodes)?;
+        s.nodes = self.revision_nodes(settings, Some(&s.run_id), nodes)?;
         ensure!(!s.nodes.is_empty(), "没有可用节点");
         s.charter.spec.cwd = settings
             .project
@@ -197,48 +248,4 @@ impl ControlPlane {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn downstream_closure_does_not_depend_on_storage_order() {
-        let mut s = initial("test".into(), CharterSpec::default(), vec![]);
-        for (name, deps) in [
-            ("end", vec!["mid"]),
-            ("sibling", vec!["root"]),
-            ("mid", vec!["edit"]),
-            ("edit", vec!["root"]),
-            ("root", vec![]),
-        ] {
-            s.work_items.push(WorkItem::new(
-                "WorkItem",
-                name,
-                WorkItemSpec {
-                    deps: deps.into_iter().map(String::from).collect(),
-                    ..Default::default()
-                },
-                WorkItemStatus {
-                    phase: "Integrated".into(),
-                    final_markdown: name.into(),
-                    ..Default::default()
-                },
-            ));
-        }
-        let revision = Revision {
-            kind: "work_item".into(),
-            id: "edit".into(),
-            instruction: "check".into(),
-            baseline: serde_json::Value::Null,
-            index: 3,
-        };
-        let original = s.work_items.clone();
-        revision.reset_work(&mut s);
-        for i in [0, 2, 3] {
-            let item = &s.work_items[i];
-            assert_eq!(item.meta.generation, 2);
-            assert!(item.status.final_markdown.is_empty());
-            assert_eq!(item.status.phase, "Open");
-        }
-        assert_eq!(s.work_items[1], original[1]);
-        assert_eq!(s.work_items[4], original[4]);
-    }
-}
+mod tests;

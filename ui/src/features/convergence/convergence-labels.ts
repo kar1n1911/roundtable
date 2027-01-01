@@ -40,6 +40,12 @@ export const DELIVERY_LABELS: Labels = localizedLabels({
   Completed: '已完成',
 })
 
+/** Revisions that concern more than one stage, by the engine's `revisedTarget`. */
+export const REVISED_LABELS: Labels = localizedLabels({
+  'unpassed:work_items': '未通过项',
+  'charter:goal': '整套方案',
+})
+
 /** Badge tones. Declared here because the root type check covers `.ts` files without JSX. */
 type PhaseTone = 'neutral' | 'good' | 'warn' | 'danger' | 'info'
 

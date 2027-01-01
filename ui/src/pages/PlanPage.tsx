@@ -6,8 +6,10 @@ import { hasSteps, splitSteps } from '../components/step-text'
 import { Badge, Button, Card, Disclosure, Hint, Prose, Row, Warning } from '../components/ui'
 import { PLAN_STATE_LABELS } from '../features/labels'
 import { DraftingBanner, RevisionForm } from '../features/plan/DraftForms'
+import { BlockedGate } from '../features/plan/BlockedGate'
 import { PlanDelivery } from '../features/plan/PlanDelivery'
 import { isReplaceable } from '../features/plan/plan-drafting'
+import { needsRecovery } from '../features/plan/plan-recovery'
 import { PlanTasks } from '../features/plan/PlanTasks'
 import { engineText } from '../state/errors'
 import { type PlanView, readPlan, readStudy } from '../state/room-views'
@@ -124,6 +126,7 @@ function PlanContent({ plan, repo, isDrafting }: { plan: PlanView; repo: string;
     <>
       <PlanHeader plan={plan} />
       {awaitsApproval && <ApprovalGate plan={plan} repo={repo} />}
+      {needsRecovery(plan) && !isDrafting && <BlockedGate plan={plan} repo={repo} />}
       {plan.status === 'done' && <PlanDelivery plan={plan} />}
       {plan.spec && <PlanTasks key={JSON.stringify([repo, plan.version, plan.specHash])} plan={plan} />}
       {awaitsApproval && <RevisionForm plan={plan} repo={repo} />}

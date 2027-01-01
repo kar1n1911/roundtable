@@ -7,8 +7,12 @@ struct StageTarget: Equatable, Sendable {
     let title: String
     let generation: UInt64
 
+    /// True when work that did not pass is done again. The note is then optional.
+    var isRecovery = false
+
     /// Drafts belong to the stage, also after a change has produced a new run.
-    var draftKey: String { "\(kind):\(id)" }
+    /// The note of a recovery belongs to the run, whichever way the user chooses.
+    var draftKey: String { isRecovery ? "recovery:\(runId)" : "\(kind):\(id)" }
 
     func params(room: String, _ key: String, _ text: String) -> [String: String] {
         ["room": room, "runId": runId, "targetKind": kind, "targetId": id, key: text]
@@ -31,7 +35,46 @@ struct StageTarget: Equatable, Sendable {
     }
 }
 
+/// How much of a finished run is done again.
+enum RecoveryScope { case unpassed, charter }
+
 extension RunSnapshot {
+    /// Work items that are not integrated or whose last review still objects, by the rule of the engine.
+    var unpassed: [String] {
+        workItems.filter { item in
+            let verdict = item.status.attempts.last?.review?.verdict
+            return item.status.phase != "Integrated" || (verdict != nil && verdict != "OK")
+        }
+        .map(\.id)
+    }
+
+    var needsRecovery: Bool {
+        let phase = charter.status.phase
+        return !running && (phase == "Failed" || (phase == "Completed" && !unpassed.isEmpty))
+    }
+
+    func recoveryTarget(_ scope: RecoveryScope) -> StageTarget {
+        switch scope {
+        case .unpassed:
+            StageTarget(
+                runId: runId, kind: "unpassed", id: "work_items", title: tr("未通过项", "Unpassed items"),
+                generation: 0, isRecovery: true)
+        case .charter:
+            StageTarget(
+                runId: runId, kind: "charter", id: charter.meta.name, title: tr("整套方案", "Entire scheme"),
+                generation: charter.meta.generation, isRecovery: true)
+        }
+    }
+
+    /// What this run has changed in the one before it.
+    var revisedTitle: String? {
+        switch revisedTarget {
+        case "unpassed:work_items": tr("未通过项", "Unpassed items")
+        case "charter:goal": tr("整套方案", "Entire scheme")
+        default: revisedTarget
+        }
+    }
+
     func target(_ selection: Evidence) -> StageTarget? {
         func stage(_ kind: String, _ meta: ObjectMeta, _ title: String) -> StageTarget {
             StageTarget(runId: runId, kind: kind, id: meta.name, title: title, generation: meta.generation)

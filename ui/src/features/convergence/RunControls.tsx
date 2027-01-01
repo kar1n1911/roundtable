@@ -8,7 +8,7 @@ import { formatEventTime, joinParts, shorten } from '../labels'
 import { CompanyMark, PhaseBadge } from './bits'
 import { NODE_LABELS, RUN_LABELS } from './convergence-labels'
 import { formatElapsed } from './run-view'
-import { parseTarget, stageTitle } from './stage-target'
+import { revisedTitle } from './stage-target'
 import { t } from '../../i18n'
 
 /** Counts up only while the run is in progress. */
@@ -79,12 +79,12 @@ export function RunSelect({ placeholder }: { placeholder?: string }) {
 function RevisionOrigin({ run }: { run: RunSnapshot }) {
   const { convergence } = useStudio()
   const runs = useStudioState((state) => state.convergence.runs)
-  const target = parseTarget(run.revisedTarget)
+  const title = revisedTitle(run)
   const parent = runs.find(({ runId }) => runId === run.parentRunId)
-  if (!target) return null
+  if (!title) return null
   return (
     <span className="flex min-w-0 items-center gap-1">
-      <Badge tone="info">{t('修改自 {stage}', { stage: shorten(stageTitle(run, target), 32) })}</Badge>
+      <Badge tone="info">{t('修改自 {stage}', { stage: shorten(title, 32) })}</Badge>
       {parent && (
         <Button variant="ghost" icon="history" onPress={() => convergence.open(parent.runId)}>
           {t('查看修改前')}

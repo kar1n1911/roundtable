@@ -127,6 +127,8 @@ pub enum PlanCommand {
         room: String,
         task_id: String,
         choice: PlanTaskDecision,
+        #[serde(default)]
+        note: String,
     },
     Stop {
         room: String,

@@ -6,6 +6,7 @@ mod execution;
 pub mod http_rpc;
 pub mod mcp_stdio;
 mod plans;
+mod plan_recovery;
 mod rpc;
 pub mod service;
 mod studies;

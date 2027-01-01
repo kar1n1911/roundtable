@@ -67,7 +67,15 @@ export interface RpcMethodMap {
   /** Answers only when the model has, which can take minutes. */
   'control.explain': { params: StageParams & { question: string }; result: RunSnapshot }
   /** Starts a new run that keeps every result the change does not touch. */
-  'control.revise_stage': { params: StageParams & { instruction: string; nodes?: string[] }; result: RunSnapshot }
+  /** `unpassed` with the ID `work_items` redoes all items that did not pass. It and `charter` need no instruction. */
+  'control.revise_stage': {
+    params: Omit<StageParams, 'targetKind'> & {
+      targetKind: StageTargetKind | 'unpassed'
+      instruction: string
+      nodes?: string[]
+    }
+    result: RunSnapshot
+  }
   /** Creates a Git project with the blueprint of a finished run, and a room for it. */
   'control.materialize_project': {
     params: { sourceRoom: string; runId?: string | null; path: string }

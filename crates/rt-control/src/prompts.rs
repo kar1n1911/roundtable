@@ -87,7 +87,12 @@ pub fn build(
         .map(|r| {
             format!(
                 "Revise the baseline selectively. User instruction: {}\nBaseline: {}",
-                r.instruction, r.baseline
+                r.instruction,
+                if r.kind == "unpassed" {
+                    &r.baseline[i]
+                } else {
+                    &r.baseline
+                }
             )
         })
         .unwrap_or_default();

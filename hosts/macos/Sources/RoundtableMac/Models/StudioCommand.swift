@@ -121,7 +121,8 @@ enum PlanCommand: Hashable, Sendable {
     case generateDraft(room: String, repo: String, goal: String, testRunner: String)
     case reviseDraft(room: String, repo: String, change: String)
     case approve(room: String, repo: String, version: Int, specHash: String)
-    case decide(room: String, taskID: String, choice: TaskDecision)
+    /// `*` retries every blocked task. Dropping needs the ID of one.
+    case decide(room: String, taskID: String, choice: TaskDecision, note: String = "")
     case stop(room: String)
     case merge(room: String, version: Int)
 
@@ -142,10 +143,10 @@ enum PlanCommand: Hashable, Sendable {
                 "action": "approve", "room": .string(room), "repo": .string(repo),
                 "version": .integer(version), "spec_hash": .string(specHash),
             ]
-        case .decide(let room, let taskID, let choice):
+        case .decide(let room, let taskID, let choice, let note):
             [
                 "action": "decide_blocked_task", "room": .string(room), "task_id": .string(taskID),
-                "choice": .string(choice.rawValue),
+                "choice": .string(choice.rawValue), "note": .string(note),
             ]
         case .stop(let room):
             ["action": "stop", "room": .string(room)]

@@ -146,6 +146,9 @@ A summary contains `runId`, `title`, `phase`, `startedAt` and nullable `finished
 | `rfc` | RFC, work items and delivery | All proposals and critiques |
 | `work_item` | That item, its dependents and the delivery | Proposals, RFC and other items |
 | `delivery` | Delivery | Everything else |
+| `unpassed` | Items that did not pass, their dependents and the delivery | Charter, proposals, RFC and passed items |
+
+`unpassed` applies only to `control.revise_stage`. Its `targetId` is always `work_items`. An item has not passed if its phase is not `Integrated` or its last review is not `OK`. The new run reports `unpassed:work_items` in `revisedTarget`. `instruction` may be empty for `unpassed` and `charter`. Every other kind requires it.
 
 Use `nodes` to choose the models that recompute the stage. See [Seats for a revision](backend-and-providers.md#seats-for-a-revision) for the rules when it is absent.
 
@@ -248,9 +251,9 @@ Wrap each command in `{"domain", "payload"}`. Set `payload.action` to the comman
 | `action` | Other fields | Behavior |
 |---|---|---|
 | `generate_draft` | `repo`, `goal`, `test_runner` | Wait for the draft, which may take several minutes. An empty `test_runner` string enables automatic detection |
-| `revise_draft` | `repo`, `change` | Wait for the revised draft. Only drafts awaiting approval qualify |
+| `revise_draft` | `repo`, `change` | Wait for the revised draft. A `draft` requires a nonempty `change`. For a `blocked`, `failed` or `stopped` plan it is an optional note, and the engine writes a new draft even if the old one has no `spec` |
 | `approve` | `repo`, `version`, `spec_hash` | Run only if the supplied values match the current draft exactly |
-| `decide_blocked_task` | `task_id`, `choice` (`retry` or `drop`) | Cannot `drop` a task that another task depends on |
+| `decide_blocked_task` | `task_id`, `choice` (`retry` or `drop`), optional `note` | `retry` resumes the blocked tasks, keeps integrated commits and passes the last failure and `note` to the worker and the reviewer. Use `*` as `task_id` to retry all of them. `drop` needs the ID of a task that no other task depends on |
 | `stop` |  | Stop drafting or execution |
 | `fast_forward_merge` | `version` | Merge locally by fast-forward |
 

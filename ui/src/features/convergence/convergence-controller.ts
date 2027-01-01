@@ -4,7 +4,7 @@ import type { ProjectBrief, RunKind, RunSnapshot } from '../../protocol/types'
 import { errorMessage } from '../../state/errors'
 import type { ConvergenceState, PendingQuestion, StudioStore } from '../../state/store'
 import { type Selection, isRunActive } from './run-view'
-import { hasArrived, targetKind } from './stage-target'
+import { type RecoveryScope, hasArrived, recoveryTarget, targetKind } from './stage-target'
 
 export class ConvergenceController {
   /** The room and revision of the last read that was started. */
@@ -143,6 +143,13 @@ export class ConvergenceController {
   async revise(run: RunSnapshot, selection: Selection, instruction: string): Promise<void> {
     const { room } = this.store.state
     const params = { room, runId: run.runId, targetKind: targetKind(selection), targetId: selection.name, instruction }
+    this.show(room, await this.bridge.request('control.revise_stage', params))
+  }
+
+  /** Does work that did not pass again. The engine knows the objections, so the note may be empty. */
+  async recover(run: RunSnapshot, scope: RecoveryScope, note: string): Promise<void> {
+    const { room } = this.store.state
+    const params = { room, runId: run.runId, ...recoveryTarget(run, scope), instruction: note }
     this.show(room, await this.bridge.request('control.revise_stage', params))
   }
 

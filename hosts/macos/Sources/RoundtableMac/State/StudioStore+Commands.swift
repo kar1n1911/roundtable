@@ -152,7 +152,7 @@ extension StudioStore {
     }
 
     /// Returns true when a draft was produced and false when the user stopped it.
-    private func runDraft(_ command: PlanCommand, in room: String) async throws -> Bool {
+    func runDraft(_ command: PlanCommand, in room: String) async throws -> Bool {
         defer { stoppingDrafts.remove(room) }
         // The user may have moved on to another project by the time the answer arrives.
         func addressed(_ text: String) -> String { room == self.room ? text : "\(roomTitle(room))：\(text)" }

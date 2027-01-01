@@ -99,3 +99,16 @@ fn coordination_requires_a_new_draft() -> rt_infra::Result<()> {
     assert!(messages.submit("two", Request::Extend { files: vec!["../secret".into()] }).is_err());
     Ok(())
 }
+
+#[test]
+fn accepts_up_to_eight_checks() -> rt_infra::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut draft = graph();
+    let check = serde_json::from_value(json!({"name":"test","expect":"keep","script":"true"}))?;
+    draft.tasks[0].checks = vec![check; 8];
+    validate(dir.path(), &mut draft, true)?;
+    let extra = draft.tasks[0].checks[0].clone();
+    draft.tasks[0].checks.push(extra);
+    assert_eq!(validate(dir.path(), &mut draft, true).unwrap_err().to_string(), "验收项过多");
+    Ok(())
+}

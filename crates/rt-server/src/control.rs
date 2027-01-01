@@ -94,6 +94,13 @@ impl AppService {
                             .await?
                     ))
                 } else {
+                    // Discovery may await several probes. Keep the same parent throughout.
+                    let parent = match run_id {
+                        Some(id) => id.to_owned(),
+                        None => plane.snapshot(None)?.run_id,
+                    };
+                    ensure!(!parent.is_empty(), "请选择已结束的运行");
+                    let run_id = Some(parent.as_str());
                     let mut nodes: Option<Vec<String>> =
                         serde_json::from_value(params["nodes"].clone())?;
                     if nodes.is_none()
@@ -101,7 +108,7 @@ impl AppService {
                     {
                         nodes = Some(self.connected_nodes().await?);
                     }
-                    let instruction = field(params, "instruction")?;
+                    let instruction = params["instruction"].as_str().unwrap_or_default();
                     Ok(json!(plane.revise(
                         &settings,
                         run_id,

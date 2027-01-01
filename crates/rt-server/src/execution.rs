@@ -29,34 +29,32 @@ impl AppService {
         room: &str,
         id: &str,
         choice: PlanTaskDecision,
+        note: &str,
         guard: MutexGuard<'_, ()>,
     ) -> Result<()> {
         let mut plan = self.load_plan(room)?;
-        ensure!(plan.status == "blocked", "没有阻塞任务");
-        let task = plan
-            .tasks
-            .iter_mut()
-            .find(|task| task["id"] == id && task["awaitingDecision"] == true)
-            .context("任务不匹配")?;
-        if choice == PlanTaskDecision::Drop {
-            ensure!(
-                !plan.spec.tasks.iter().any(|other| other.deps.iter().any(|dep| dep == id)),
-                "不能丢弃依赖项"
-            );
-            *task = json!({"id":id,"state":"dropped"});
-        } else {
-            plan.tasks.retain(|task| task["id"] != id);
+        plan.decide(id, choice, note)?;
+        if plan.tasks.iter().any(|t| t["state"] == "blocked") {
+            return self.save_plan(&plan);
         }
         self.start_plan(plan, guard).await
     }
     pub(crate) async fn start_plan(&self, mut plan: Plan, guard: MutexGuard<'_, ()>) -> Result<()> {
         schema::validate(Path::new(&plan.repo), &mut plan.spec, false)?;
-        ensure!(schema::spec_hash(&plan.spec, &plan.base, &plan.runner)? == plan.spec_hash, "计划已变化");
+        ensure!(
+            schema::spec_hash(&plan.spec, &plan.base, &plan.runner)? == plan.spec_hash,
+            "计划已变化"
+        );
         let members = self.enabled_members(&plan.room)?;
         let git = GitRepo::new(&plan.repo);
-        let execution =
-            Execution { service: self.clone(), room: plan.room.clone(), cancel: CancellationToken::new() };
-        self.plans.lock().insert(plan.room.clone(), execution.cancel.clone());
+        let execution = Execution {
+            service: self.clone(),
+            room: plan.room.clone(),
+            cancel: CancellationToken::new(),
+        };
+        self.plans
+            .lock()
+            .insert(plan.room.clone(), execution.cancel.clone());
         drop(guard);
         let head = tokio::select! {
             _ = execution.cancel.cancelled() => anyhow::bail!("计划已停止"),
@@ -69,7 +67,10 @@ impl AppService {
             let estimate = forecast_with_config(&plan.spec, &members, &quotas, &configs)?;
             for (name, cost) in estimate.cost {
                 if let Some(reading) = quotas.get(&name) {
-                    ensure!(allowed(reading.remaining_percent, cost, false), "额度不足，等待重置");
+                    ensure!(
+                        allowed(reading.remaining_percent, cost, false),
+                        "额度不足，等待重置"
+                    );
                 }
             }
             let name = format!("roundtable/{}", uuid::Uuid::new_v4());
@@ -89,7 +90,12 @@ impl AppService {
             let result = service.build(&mut plan, &members, cancel).await;
             if let Err(error) = result {
                 plan.error = error.to_string();
-                plan.status = if cancel.is_cancelled() { "stopped" } else { "blocked" }.into();
+                plan.status = if cancel.is_cancelled() {
+                    "stopped"
+                } else {
+                    "blocked"
+                }
+                .into();
             } else {
                 plan.status = "done".into();
             }
@@ -115,7 +121,10 @@ impl AppService {
         ensure!(
             checkout.snapshot_head().await? == branch.commit
                 && checkout.command(&["branch", "--show-current"]).await? == branch.name
-                && checkout.command(&["status", "--porcelain"]).await?.is_empty(),
+                && checkout
+                    .command(&["status", "--porcelain"])
+                    .await?
+                    .is_empty(),
             "工作树已变化"
         );
         for index in schema::order(&plan.spec)? {
@@ -124,7 +133,16 @@ impl AppService {
                 continue;
             }
             ensure!(!cancel.is_cancelled(), "计划已停止");
-            let outcome = self.execute_task(&path, task, &plan.runner, members, cancel).await;
+            let outcome = self
+                .execute_task(
+                    &path,
+                    task,
+                    &plan.runner,
+                    members,
+                    cancel,
+                    plan.notes.get(&task.id),
+                )
+                .await;
             match outcome {
                 Ok(commit) => {
                     plan.branch.as_mut().unwrap().commit = commit;
@@ -148,20 +166,40 @@ impl AppService {
         runner: &str,
         members: &[MemberRecord],
         cancel: &CancellationToken,
+        retry: Option<&runner::TaskRetryContext>,
     ) -> Result<String> {
         let quotas = self.quota.read().clone();
         let worker = worker_for(members, &quotas, task, true).context("执行者额度不足")?;
         let configs = rt_providers::config::load(&self.data_dir)?;
-        let reviewer = assign_with_config(members, &quotas, TaskKind::Review, Some(worker), true, &configs)
-            .context("复核者额度不足")?;
-        let commit = runner::run_task(path, task, runner, cancel, |root, review, prompt| {
-            let member = if review { reviewer } else { worker };
-            let mut call = request(member, PathBuf::from(root), prompt, WorkloadStage::Implementation);
-            if !review {
-                call.permission = WorkspacePermission::Workspace;
-            }
-            self.invoke(member, call, cancel.clone())
-        })
+        let reviewer = assign_with_config(
+            members,
+            &quotas,
+            TaskKind::Review,
+            Some(worker),
+            true,
+            &configs,
+        )
+        .context("复核者额度不足")?;
+        let commit = runner::run_task_with_context(
+            path,
+            task,
+            runner,
+            cancel,
+            retry,
+            |root, review, prompt| {
+                let member = if review { reviewer } else { worker };
+                let mut call = request(
+                    member,
+                    PathBuf::from(root),
+                    prompt,
+                    WorkloadStage::Implementation,
+                );
+                if !review {
+                    call.permission = WorkspacePermission::Workspace;
+                }
+                self.invoke(member, call, cancel.clone())
+            },
+        )
         .await?;
         let mut readings = self.quota.write();
         for (seat, work) in [(worker, kind(task)), (reviewer, TaskKind::Review)] {

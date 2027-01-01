@@ -110,7 +110,7 @@ extension StudioStore {
             do { response = try await request.value } catch is CancellationError { return }
             followLatest = false
         case .revise(let stage):
-            guard !typed.isEmpty else { throw UserError(tr("请写下想怎么改", "Describe the change first")) }
+            guard stage.isRecovery || !typed.isEmpty else { throw UserError(tr("请写下想怎么改", "Describe the change first")) }
             response = try await rpc.reviseStage(room: target, stage: stage, instruction: input)
         }
         updateDraft(in: target) { draft in

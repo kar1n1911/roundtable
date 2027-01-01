@@ -29,6 +29,11 @@ struct PlanWorkspaceView: View {
                     if let plan {
                         PlanHeader(plan: plan)
                         if plan.status == "draft", !isDrafting { ApprovalGate(plan: plan, project: project) }
+                        if plan.needsRecovery, !isDrafting {
+                            PlanRecoveryCard(plan: plan) { id in
+                                withAnimation { proxy.scrollTo(id, anchor: .center) }
+                            }
+                        }
                         if plan.status == "done" { PlanDeliveryView(plan: plan, project: project) }
                         if !plan.tasks.isEmpty {
                             PlanTasksView(plan: plan) { id in

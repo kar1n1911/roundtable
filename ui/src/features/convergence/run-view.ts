@@ -47,6 +47,18 @@ export function formatElapsed(ms: number): string {
 export const isContested = ({ status }: WorkItem) =>
   status.phase === 'Integrated' && status.attempts.at(-1)?.review?.verdict === 'DISPUTE'
 
+/** Items that are not integrated or whose last review still objects, by the rule of the engine. */
+export function unpassedItems(run: RunSnapshot): string[] {
+  const hasPassed = ({ status }: WorkItem) =>
+    status.phase === 'Integrated' && (status.attempts.at(-1)?.review?.verdict ?? 'OK') === 'OK'
+  return run.workItems.filter((item) => !hasPassed(item)).map(({ meta }) => meta.name)
+}
+
+export function needsRecovery(run: RunSnapshot): boolean {
+  const { phase } = run.charter.status
+  return !run.running && (phase === 'Failed' || (phase === 'Completed' && unpassedItems(run).length > 0))
+}
+
 /** The reason a run stopped, as the control plane recorded it. */
 export const failureOf = (run: RunSnapshot) =>
   run.charter.status.phase === 'Failed' ? (run.events.findLast((event) => event.reason === 'Failed')?.message ?? '') : ''

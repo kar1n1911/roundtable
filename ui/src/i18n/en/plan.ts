@@ -69,11 +69,18 @@ export const PLAN = {
   改动前必须失败: 'has to fail before the change',
   查看要求: 'View requirements',
   最近反馈: 'Latest feedback',
-  '需要你决定是否重试该任务。': 'Decide whether to retry this task.',
-  再试一次: 'Try again',
   放弃该任务: 'Drop this task',
   放弃: 'Drop',
   '确认放弃任务 {id}？其余任务会继续执行。': 'Drop task {id}? The other tasks continue.',
+
+  // Recovery, also of a convergence run
+  '复核未通过 · 选择处理方式': 'Review did not pass · Choose how to proceed',
+  '计划已停止 · 可以重新写方案': 'Plan stopped · You can rewrite it',
+  '计划未能完成 · 可以重新写方案': 'Plan did not complete · You can rewrite it',
+  备注: 'Note',
+  '备注（可选）：补充修改说明、实现要求或复核边界…': 'Optional note: add fix instructions or review constraints…',
+  只修改未通过的内容: 'Fix unpassed items only',
+  重新写整个方案: 'Rewrite entire plan',
 
   // Delivery and diff
   交付结果: 'Delivery',

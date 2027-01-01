@@ -1,6 +1,7 @@
 /** Pure helpers for asking about one stage of a run, or changing it. */
 import type { RunSnapshot, StageExplanation, StageTargetKind } from '../../protocol/types'
 import type { PendingQuestion } from '../../state/store'
+import { REVISED_LABELS } from './convergence-labels'
 import type { Selection, SelectionKind } from './run-view'
 import { t } from '../../i18n'
 
@@ -19,6 +20,22 @@ export function parseTarget(text: string | null | undefined): Selection | null {
   const [target, ...name] = (text ?? '').split(':')
   const kind = (Object.keys(TARGET_KINDS) as SelectionKind[]).find((key) => TARGET_KINDS[key] === target)
   return kind && name.length ? { kind, name: name.join(':') } : null
+}
+
+/** How much of a finished run is done again. */
+export type RecoveryScope = 'unpassed' | 'charter'
+
+export const recoveryTarget = (run: RunSnapshot, scope: RecoveryScope) =>
+  scope === 'unpassed'
+    ? ({ targetKind: 'unpassed', targetId: 'work_items' } as const)
+    : ({ targetKind: 'charter', targetId: run.charter.meta.name } as const)
+
+/** What a run has changed in the one before it. Empty when nothing known. */
+export function revisedTitle(run: RunSnapshot): string {
+  const known = run.revisedTarget && REVISED_LABELS[run.revisedTarget]
+  if (known) return known
+  const target = parseTarget(run.revisedTarget)
+  return target ? stageTitle(run, target) : ''
 }
 
 /** Short name of a stage, for the composer and the header of a revision. */

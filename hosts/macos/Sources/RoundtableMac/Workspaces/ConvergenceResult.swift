@@ -15,7 +15,11 @@ struct ConvergenceResult: View {
             if run.charter.status.phase == "Failed", let last = run.events.last { Warning(last.message) }
             if !result.executiveSummary.isEmpty { NativeMarkdownView(source: result.executiveSummary) }
             // An open objection must not hide inside the folded part.
-            if !digest.contested.isEmpty { contested(digest.contested) }
+            if run.needsRecovery {
+                UnpassedRecoveryCard(run: run, onSelect: onSelect)
+            } else if !digest.contested.isEmpty {
+                contested(digest.contested)
+            }
             if !digest.isEmpty { resolutions(digest) }
             if let stage = run.target(.result) { StageDialogue(run: run, stage: stage) }
             if result.unifiedMarkdown.isEmpty {

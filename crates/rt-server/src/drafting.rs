@@ -70,6 +70,13 @@ impl<'a> DraftReservation<'a> {
     fn interrupt(&mut self, status: &str, error: &str) -> Result<()> {
         let mut record = match self.previous.as_ref() {
             Some(old) if old["status"] == "draft" => old.clone(),
+            Some(old) if matches!(old["status"].as_str(), Some("blocked" | "stopped")) => {
+                // A failed rewrite must not destroy the option to resume the old branch.
+                self.service.state.save_plan_state(self.room, old)?;
+                self.finished = true;
+                self.service.notify(self.room);
+                return Ok(());
+            }
             _ => {
                 self.pending["status"] = json!(status);
                 self.pending.clone()

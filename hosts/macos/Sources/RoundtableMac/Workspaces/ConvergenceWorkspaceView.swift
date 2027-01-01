@@ -102,7 +102,7 @@ private struct RunHeader: View {
         let phase = run.charter.status.phase
         FlowLayout(spacing: 6) {
             Badge(controlLabel(phase), run.running ? \.info : phase == "Failed" ? \.danger : \.good)
-            if let revised = run.revisedTarget {
+            if let revised = run.revisedTitle {
                 Badge(tr("增量修订 · ", "Revised · ") + revised, \.info).help(run.parentRunId ?? "")
             }
             ForEach(run.nodes) { node in

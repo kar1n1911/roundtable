@@ -4,10 +4,11 @@ import { useSnapshot, useStudio } from '../../app/studio'
 import { Icon } from '../../components/icons'
 import { StepText } from '../../components/StepText'
 import { Badge, Button, Card, CodeBlock, Disclosure, Row, Warning } from '../../components/ui'
-import type { PlanTaskDecision, PlanTaskSpec } from '../../protocol/types'
+import type { PlanTaskSpec } from '../../protocol/types'
 import { engineText } from '../../state/errors'
 import type { PlanTaskProgress, PlanView } from '../../state/room-views'
 import { PLAN_STATE_LABELS, joinParts } from '../labels'
+import { canDrop } from './plan-recovery'
 import { TaskGraphView, taskCardId } from './TaskGraphView'
 import { t } from '../../i18n'
 
@@ -70,44 +71,39 @@ function TaskDetails({ task }: { task: PlanTaskSpec }) {
   )
 }
 
-function Decision({ task, progress }: { task: PlanTaskSpec; progress: PlanTaskProgress }) {
+/** How to go on is chosen once at the top of the page. Here a task can only be given up. */
+function DropTask({ task }: { task: PlanTaskSpec }) {
   const { controller, confirm } = useStudio()
-  const { room } = useSnapshot()
-  const decide = (choice: PlanTaskDecision) =>
-    controller.execute({
-      domain: 'plan',
-      payload: { action: 'decide_blocked_task', room, task_id: task.id, choice },
-    })
+  const { room, online } = useSnapshot()
   const askToDrop = () =>
     confirm({
       message: t('确认放弃任务 {id}？其余任务会继续执行。', { id: task.id }),
       confirmLabel: t('放弃'),
       tone: 'danger',
-      onConfirm: () => decide('drop'),
+      onConfirm: () =>
+        controller.execute({
+          domain: 'plan',
+          payload: { action: 'decide_blocked_task', room, task_id: task.id, choice: 'drop' },
+        }),
     })
   return (
-    <div className="flex flex-col gap-2 rounded-card bg-warn-tint p-3">
-      <StepText source={progress.decisionQuestion.trim() || t('需要你决定是否重试该任务。')} />
-      <Row>
-        <Button variant="primary" icon="refresh" onPress={() => decide('retry')}>
-          {t('再试一次')}
-        </Button>
-        <Button variant="danger" onPress={askToDrop}>
-          {t('放弃该任务')}
-        </Button>
-      </Row>
-    </div>
+    <Row>
+      <Button variant="danger" disabled={!online} onPress={askToDrop}>
+        {t('放弃该任务')}
+      </Button>
+    </Row>
   )
 }
 
 interface TaskCardProps {
   task: PlanTaskSpec
   progress?: PlanTaskProgress
+  canBeDropped: boolean
   isSelected: boolean
   onSelect: () => void
 }
 
-function TaskCard({ task, progress, isSelected, onSelect }: TaskCardProps) {
+function TaskCard({ task, progress, canBeDropped, isSelected, onSelect }: TaskCardProps) {
   const isFinished = progress !== undefined && FINISHED_STATES.has(progress.state)
   const people = progress?.worker
     ? [progress.worker, progress.reviewer].filter(Boolean).join(' → ')
@@ -138,8 +134,8 @@ function TaskCard({ task, progress, isSelected, onSelect }: TaskCardProps) {
           </Badge>
         )}
       </Row>
-      {progress?.awaitingDecision && <Decision task={task} progress={progress} />}
       {progress?.error && <Warning>{engineText(progress.error)}</Warning>}
+      {progress?.awaitingDecision && progress.decisionQuestion.trim() && <StepText source={progress.decisionQuestion} />}
       {isFinished ? (
         <Disclosure summary={t('查看要求')}>
           <TaskDetails task={task} />
@@ -152,6 +148,7 @@ function TaskCard({ task, progress, isSelected, onSelect }: TaskCardProps) {
           <CodeBlock>{progress.feedback}</CodeBlock>
         </Disclosure>
       )}
+      {canBeDropped && <DropTask task={task} />}
     </Card>
   )
 }
@@ -188,6 +185,7 @@ export function PlanTasks({ plan }: { plan: PlanView }) {
           key={task.id}
           task={task}
           progress={plan.progress.get(task.id)}
+          canBeDropped={canDrop(plan, task.id)}
           isSelected={task.id === selectedId}
           onSelect={() => setChosenId(task.id === selectedId ? null : task.id)}
         />

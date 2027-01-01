@@ -24,7 +24,9 @@ struct PlanTasksView: View {
         // Tasks waiting for the user come first.
         ForEach(plan.tasks.filter(isWaiting) + plan.tasks.filter { !isWaiting($0) }) { task in
             let isSelected = selectedTaskID == task.id
-            PlanTaskCard(task: task, progress: plan.progress[task.id], isSelected: isSelected) {
+            PlanTaskCard(
+                task: task, progress: plan.progress[task.id], canDrop: plan.canDrop(task.id), isSelected: isSelected
+            ) {
                 selectedTaskID = isSelected ? nil : task.id
             }
             .id(task.id)
@@ -44,6 +46,7 @@ private struct PlanTaskCard: View {
     @Environment(\.rtTheme) private var theme
     var task: PlanView.Task
     var progress: PlanView.Progress?
+    var canDrop: Bool
     var isSelected: Bool
     var onSelect: () -> Void
 
@@ -64,8 +67,10 @@ private struct PlanTaskCard: View {
             .buttonStyle(.plain)
             .help(tr("在依赖图中标出", "Show in the graph"))
             .accessibilityAddTraits(isSelected ? .isSelected : [])
-            if let progress, progress.awaitsDecision { DecisionPrompt(task: task, progress: progress) }
             if let error = progress?.error, !error.isEmpty { Warning(Labels.diagnostic(error)) }
+            if let progress, progress.awaitsDecision, !progress.question.trimmed.isEmpty {
+                StepTextView(progress.question)
+            }
             if !task.acceptance.isEmpty { StepTextView(task.acceptance) }
             VStack(alignment: .leading, spacing: 6) {
                 boundary(
@@ -79,6 +84,7 @@ private struct PlanTaskCard: View {
                     CodeBlock(text: feedback, language: tr("日志", "Log")).padding(.top, 6)
                 }
             }
+            if canDrop { DropTaskButton(task: task) }
         }
         .card(needsAttention: progress?.awaitsDecision == true, isSolid: true)
         .overlay {
@@ -133,37 +139,19 @@ private struct PlanTaskCard: View {
     }
 }
 
-/// A blocked task goes on only as the user decides.
-private struct DecisionPrompt: View {
+/// How to go on is chosen once at the top of the page. Here a task can only be given up.
+private struct DropTaskButton: View {
     @Environment(StudioStore.self) private var store
-    @Environment(\.rtTheme) private var theme
     var task: PlanView.Task
-    var progress: PlanView.Progress
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            StepTextView(
-                progress.question.trimmed.isEmpty
-                    ? tr("需要你决定是否重试该任务。", "Decide whether to retry this task.") : progress.question)
-            HStack {
-                ActionButton(tr("再试一次", "Retry"), symbol: "arrow.clockwise", kind: .primary) {
-                    try await decide(.retry)
-                }
-                ActionButton(tr("放弃该任务", "Drop Task"), kind: .danger) {
-                    store.confirmation = ConfirmRequest(
-                        title: tr("放弃任务 \(task.id)？", "Drop task \(task.id)?"),
-                        message: tr("其余任务会继续执行。", "Other tasks will continue."), actionLabel: tr("放弃", "Drop"),
-                        isDestructive: true
-                    ) { try await decide(.drop) }
-                }
-            }
+        ActionButton(tr("放弃该任务", "Drop Task"), kind: .danger) {
+            store.confirmation = ConfirmRequest(
+                title: tr("放弃任务 \(task.id)？", "Drop task \(task.id)?"),
+                message: tr("其余任务会继续执行。", "Other tasks will continue."), actionLabel: tr("放弃", "Drop"),
+                isDestructive: true
+            ) { try await store.execute(.plan(.decide(room: store.room, taskID: task.id, choice: .drop))) }
         }
-        .padding(11)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.warn.tint, in: .rect(cornerRadius: theme.controlRadius))
-    }
-
-    private func decide(_ choice: TaskDecision) async throws {
-        try await store.execute(.plan(.decide(room: store.room, taskID: task.id, choice: choice)))
+        .disabled(!store.isOnline)
     }
 }

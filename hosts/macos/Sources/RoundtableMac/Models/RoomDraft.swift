@@ -19,6 +19,8 @@ struct RoomDraft: Hashable, Sendable {
     var leftOut: Set<String> = []
     var goal = ""
     var change = ""
+    /// Goes with either way to continue a plan that did not pass.
+    var blockedNote = ""
 }
 
 extension RoomListEntry {

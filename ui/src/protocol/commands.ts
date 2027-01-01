@@ -49,7 +49,8 @@ export type PlanCommand =
   | { action: 'generate_draft'; room: string; repo: string; goal: string; test_runner: string }
   | { action: 'revise_draft'; room: string; repo: string; change: string }
   | { action: 'approve'; room: string; repo: string; version: number; spec_hash: string }
-  | { action: 'decide_blocked_task'; room: string; task_id: string; choice: PlanTaskDecision }
+  /** `*` retries every blocked task. Dropping needs the ID of one. */
+  | { action: 'decide_blocked_task'; room: string; task_id: string; choice: PlanTaskDecision; note?: string }
   | { action: 'stop'; room: string }
   | { action: 'fast_forward_merge'; room: string; version: number }
 
