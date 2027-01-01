@@ -36,6 +36,63 @@
   margin-top: 0.25em;
 }
 
+/* Steps, group headings and notes found in dense text. Wrapped lines align with the text, not the number. */
+.step-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.step-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.step-marker {
+  flex: none;
+  width: 2em;
+  border-radius: 4px;
+  background: var(--rt-raised);
+  color: var(--rt-muted);
+  font-family: var(--rt-font-mono);
+  font-size: 0.82em;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.step-body {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.step-body code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--rt-raised);
+  font-family: var(--rt-font-mono);
+  font-size: 0.88em;
+}
+
+.step-callout .badge {
+  max-width: 45%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.step-heading {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.step-heading:not(:first-child),
+.step-callout {
+  margin-top: 4px;
+}
+
 .markdown blockquote {
   padding-left: 12px;
   border-left: 2px solid var(--rt-line);

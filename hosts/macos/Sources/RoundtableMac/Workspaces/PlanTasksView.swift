@@ -66,9 +66,7 @@ private struct PlanTaskCard: View {
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             if let progress, progress.awaitsDecision { DecisionPrompt(task: task, progress: progress) }
             if let error = progress?.error, !error.isEmpty { Warning(Labels.diagnostic(error)) }
-            if !task.acceptance.isEmpty {
-                Text(task.acceptance).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-            }
+            if !task.acceptance.isEmpty { StepTextView(task.acceptance) }
             VStack(alignment: .leading, spacing: 6) {
                 boundary(
                     tr("依赖", "Dependencies"), "arrow.right", task.deps, empty: tr("无，可并行", "None, can run in parallel"))
@@ -144,10 +142,9 @@ private struct DecisionPrompt: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text(
-                progress.question.isEmpty
-                    ? tr("需要你决定是否重试该任务。", "Decide whether to retry this task.") : progress.question
-            ).textSelection(.enabled)
+            StepTextView(
+                progress.question.trimmed.isEmpty
+                    ? tr("需要你决定是否重试该任务。", "Decide whether to retry this task.") : progress.question)
             HStack {
                 ActionButton(tr("再试一次", "Retry"), symbol: "arrow.clockwise", kind: .primary) {
                     try await decide(.retry)

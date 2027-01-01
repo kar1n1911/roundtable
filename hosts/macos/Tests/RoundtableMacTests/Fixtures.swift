@@ -33,9 +33,10 @@ enum Fixtures {
             (0..<7).map { "\"hosts/macos/Sources/RoundtableMac/Workspaces/Feature\(task)/GeneratedView\($0).swift\"" }
                 .joined(separator: ",")
         }
+        let steps = (1...7).map { "\($0)) 行为符合要求，失败时保留原来的状态。" }.joined() + "手测：打开两次。"
         let tasks = (0..<count).map { index in
             """
-            {"id":"t\(index)","title":"任务 \(index)","acceptance":"\(String(repeating: "行为符合要求。", count: 12))","owner":"",
+            {"id":"t\(index)","title":"任务 \(index)","acceptance":"\(steps)","owner":"",
              "inputs":[\(paths(index + 100))],"files":[\(paths(index))],
              "deps":[\(index < 2 ? "" : "\"t\(index - 2)\"")],"checks":[]}
             """

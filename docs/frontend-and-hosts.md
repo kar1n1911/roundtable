@@ -245,6 +245,14 @@ Components call `controller.execute`. Results flow into `StudioStore` and update
 
 The Swift equivalents are `DiffParser.swift`, `NativeDiffViewer.swift`, `TaskGraphLayout.swift` and `TaskDAGCanvasView.swift`. macOS also has buttons that move the graph one column at a time.
 
+### Steps in dense text
+
+Models often write a whole specification as one paragraph. `StepText.tsx` and `StepTextView.swift` give every numbered step, group heading and note, such as `Windows 手测：`, a row of its own. Use them for task requirements, decisions, delivery summaries, plan goals and constraints, and the scope, contract and thesis of a stage.
+
+- `step-text.ts` and `StepText.swift` with `StepScanner.swift` hold the rules. A step starts after a sentence, a line break or a heading, and its numbers must count up. Nothing is split inside brackets or code. Only layout changes: the stored text stays as it is.
+- Both test suites read `ui/tests/fixtures/step-text.json`. Change the rules in both languages and add a case there.
+- Plans are shown as plain text because `*` and `\` are common in paths. Pass `markdown` in React only for convergence evidence.
+
 ### Adding a page or style
 
 Prefer the studio drawer or a settings tab over a new page. For a settings tab, add the ID to `SettingsTab` in `state/store.ts` and an entry to `PAGES` in `components/SettingsModal.tsx`.

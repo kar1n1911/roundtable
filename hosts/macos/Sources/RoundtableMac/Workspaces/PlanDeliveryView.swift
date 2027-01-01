@@ -10,7 +10,7 @@ struct PlanDeliveryView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             Heading(tr("交付结果", "Delivery"))
-            if !plan.summary.isEmpty { Text(plan.summary).textSelection(.enabled) }
+            if !plan.summary.isEmpty { StepTextView(plan.summary) }
             if let branch = plan.branch {
                 Label(status(of: branch), systemImage: "arrow.triangle.branch")
                     .foregroundStyle(branch.state == "deleted" ? theme.warn.ink : theme.good.ink)

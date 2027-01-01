@@ -1,6 +1,8 @@
 /** The code plan, over the studio: check and approve a drafted plan, follow it, take the delivery. */
 import { useIsDrafting, useSnapshot, useStudio } from '../app/studio'
 import { PageFrame } from '../components/PageFrame'
+import { StepText } from '../components/StepText'
+import { hasSteps, splitSteps } from '../components/step-text'
 import { Badge, Button, Card, Disclosure, Hint, Prose, Row, Warning } from '../components/ui'
 import { PLAN_STATE_LABELS } from '../features/labels'
 import { DraftingBanner, RevisionForm } from '../features/plan/DraftForms'
@@ -13,6 +15,30 @@ import { t } from '../i18n'
 
 const ATTENTION_STATUSES = new Set(['draft', 'blocked', 'failed'])
 
+/** A sentence is a title. Steps are set as text. */
+function PlanGoal({ goal }: { goal: string }) {
+  if (!hasSteps(splitSteps(goal))) {
+    return <h2 className="text-[22px] leading-snug break-words whitespace-pre-wrap">{goal}</h2>
+  }
+  return (
+    <div role="heading" aria-level={2} className="text-base font-medium">
+      <StepText source={goal} />
+    </div>
+  )
+}
+
+function PlanConstraints({ constraints }: { constraints: string }) {
+  if (!constraints.includes('\n') && !hasSteps(splitSteps(constraints))) {
+    return <Hint>{t('约束 · {constraints}', { constraints })}</Hint>
+  }
+  return (
+    <div className="flex flex-col gap-1 text-[13px] text-muted">
+      <span className="font-medium">{t('约束')}</span>
+      <StepText source={constraints} />
+    </div>
+  )
+}
+
 function PlanHeader({ plan }: { plan: PlanView }) {
   const { controller, confirm } = useStudio()
   const { room, online } = useSnapshot()
@@ -24,6 +50,7 @@ function PlanHeader({ plan }: { plan: PlanView }) {
       onConfirm: () => controller.execute({ domain: 'plan', payload: { action: 'stop', room } }),
     })
   const { spec, originalIdea } = plan
+  const goal = spec?.goal.trim() || originalIdea.trim()
   return (
     <header className="flex flex-col gap-2">
       <Row>
@@ -38,12 +65,8 @@ function PlanHeader({ plan }: { plan: PlanView }) {
           </Button>
         )}
       </Row>
-      {(spec || originalIdea) && (
-        <h2 className="text-[22px] leading-snug break-words whitespace-pre-wrap">
-          {spec?.goal || originalIdea}
-        </h2>
-      )}
-      {spec?.constraints && <Hint>{t('约束 · {constraints}', { constraints: spec.constraints })}</Hint>}
+      {goal && <PlanGoal goal={goal} />}
+      {spec?.constraints.trim() && <PlanConstraints constraints={spec.constraints} />}
       {plan.error && <Warning>{engineText(plan.error)}</Warning>}
       {plan.notice && <Hint>{plan.notice}</Hint>}
       {spec && originalIdea && originalIdea !== spec.goal && (

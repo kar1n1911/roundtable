@@ -1,0 +1,160 @@
+[
+  {
+    "name": "config-store",
+    "source": "1) 静态类 AppPaths(NetBinder.Service)：DataRoot=%ProgramData%\\WireShift，另有 ConfigFile、LogDirectory、CrashLog、ProcessLegacyConfig(当前进程用户的 %APPDATA%\\NetBinder\\config.json)。EnsureSecureDirectories() 遇重解析点抛异常；目录已被他人预建时重设属主为 Administrators，关闭 ACL 继承，仅保留 SYSTEM/Administrators FullControl。2) ConfigManager 构造函数不触盘，由调用方显式 Load()。目标不存在时迁移有效的 ProcessLegacyConfig；二者都不存在时只建内存默认值，不写盘，避免阻断 --legacy-config。3) GetSnapshot() 返回深拷贝，改动返回值不影响内部状态。4) T Mutate<T>(Func<NetBinderConfig,T>) 在锁内对克隆执行修改，同目录临时文件写入后原子替换，成功才切换内存；任何失败均抛出且内存不变。5) bool TryImportLegacy(string sourcePath, out string? error)：限 1MB、拒源文件及其父目录链中的重解析点、校验 JSON/枚举/Metric 范围，目标已存在时返回 false 且不覆盖。6) 损坏配置仍先备份为 .corrupt-*；备份失败时后续 Mutate 拒绝覆盖原文件。Windows 手测：两者都无时 Load() 后目标文件不存在；将 DataRoot 设为 junction 时拒绝启动。",
+    "blocks": [
+      ["step","1",0,"静态类 AppPaths(NetBinder.Service)：DataRoot=%ProgramData%\\WireShift，另有 ConfigFile、LogDirectory、CrashLog、ProcessLegacyConfig(当前进程用户的 %APPDATA%\\NetBinder\\config.json)。EnsureSecureDirectories() 遇重解析点抛异常；目录已被他人预建时重设属主为 Administrators，关闭 ACL 继承，仅保留 SYSTEM/Administrators FullControl。"],
+      ["step","2",0,"ConfigManager 构造函数不触盘，由调用方显式 Load()。目标不存在时迁移有效的 ProcessLegacyConfig；二者都不存在时只建内存默认值，不写盘，避免阻断 --legacy-config。"],
+      ["step","3",0,"GetSnapshot() 返回深拷贝，改动返回值不影响内部状态。"],
+      ["step","4",0,"T Mutate<T>(Func<NetBinderConfig,T>) 在锁内对克隆执行修改，同目录临时文件写入后原子替换，成功才切换内存；任何失败均抛出且内存不变。"],
+      ["step","5",0,"bool TryImportLegacy(string sourcePath, out string? error)：限 1MB、拒源文件及其父目录链中的重解析点、校验 JSON/枚举/Metric 范围，目标已存在时返回 false 且不覆盖。"],
+      ["step","6",0,"损坏配置仍先备份为 .corrupt-*；备份失败时后续 Mutate 拒绝覆盖原文件。"],
+      ["callout","Windows 手测","两者都无时 Load() 后目标文件不存在；将 DataRoot 设为 junction 时拒绝启动。"]
+    ]
+  },
+  {
+    "name": "redirector-relay",
+    "source": "RedirectorService：1) UpdateBindings 保存 BindingMapping 克隆；有效活动集合未变时直接返回，不刷新 DNS、不重置连接，否则 15s 协调会周期性断开用户连接。2) Stop 在生命周期锁内取出并清空句柄/线程引用，锁外 Close 与 Join；包线程自身触发 Stop 时不 Join 自己。3) PacketLoop 非主动停止而退出时 IsRunning=false、关闭句柄、Health=Failed 并记录 LastError；持续 Recv 错误不得空转。4) DNS 刷新使用 Environment.SystemDirectory 下 ipconfig.exe 的绝对路径。5) NatEntry 带 Generation，ScheduleNatCleanup(ushort localPort, long generation) 仅在代次一致时删除，端口复用后旧定时器不误删新条目。6) 移除每包一次的 Reverse NAT 日志，因为服务模式日志落盘，并修正文件内乱码注释。TransparentProxy：7) 暴露 ComponentHealth Health 与 event Action<Exception>? Faulted；IsRunning 反映接收循环真实存活；瞬态 SocketException 继续接收，致命错误标 Failed，并在循环结束后于锁外异步触发一次 Faulted；主动 Stop 不触发。8) 监听仍只绑 127.0.0.1，绑定目标网卡 IP 失败时仍拒绝连接。",
+    "blocks": [
+      ["heading","RedirectorService"],
+      ["step","1",0,"UpdateBindings 保存 BindingMapping 克隆；有效活动集合未变时直接返回，不刷新 DNS、不重置连接，否则 15s 协调会周期性断开用户连接。"],
+      ["step","2",0,"Stop 在生命周期锁内取出并清空句柄/线程引用，锁外 Close 与 Join；包线程自身触发 Stop 时不 Join 自己。"],
+      ["step","3",0,"PacketLoop 非主动停止而退出时 IsRunning=false、关闭句柄、Health=Failed 并记录 LastError；持续 Recv 错误不得空转。"],
+      ["step","4",0,"DNS 刷新使用 Environment.SystemDirectory 下 ipconfig.exe 的绝对路径。"],
+      ["step","5",0,"NatEntry 带 Generation，ScheduleNatCleanup(ushort localPort, long generation) 仅在代次一致时删除，端口复用后旧定时器不误删新条目。"],
+      ["step","6",0,"移除每包一次的 Reverse NAT 日志，因为服务模式日志落盘，并修正文件内乱码注释。"],
+      ["heading","TransparentProxy"],
+      ["step","7",0,"暴露 ComponentHealth Health 与 event Action<Exception>? Faulted；IsRunning 反映接收循环真实存活；瞬态 SocketException 继续接收，致命错误标 Failed，并在循环结束后于锁外异步触发一次 Faulted；主动 Stop 不触发。"],
+      ["step","8",0,"监听仍只绑 127.0.0.1，绑定目标网卡 IP 失败时仍拒绝连接。"]
+    ]
+  },
+  {
+    "name": "code tokens stay whole",
+    "source": "用 SemaphoreSlim(1,1) 串行。bool TryImportLegacy(string sourcePath, out string? error)：限 1MB。依赖 8.0.1，Metric 为 1..9999，每 15/30/60s 重试。Success=0、Unexpected=1；返回 0x0012019B(不含 1) 读 2) 写)。见 v2.0. 2 项。",
+    "blocks": [
+      ["text","用 SemaphoreSlim(1,1) 串行。bool TryImportLegacy(string sourcePath, out string? error)：限 1MB。依赖 8.0.1，Metric 为 1..9999，每 15/30/60s 重试。Success=0、Unexpected=1；返回 0x0012019B(不含 1) 读 2) 写)。见 v2.0. 2 项。"]
+    ]
+  },
+  {
+    "name": "a lone marker is no step",
+    "source": "调用 foo。1) 只有一处编号，后文没有第二步。",
+    "blocks": [
+      ["text","调用 foo。1) 只有一处编号，后文没有第二步。"]
+    ]
+  },
+  {
+    "name": "brackets and code hide markers",
+    "source": "先看（说明：1) 甲。2) 乙。）再看 `x；1) a；2) b`。",
+    "blocks": [
+      ["text","先看（说明：1) 甲。2) 乙。）再看 `x；1) a；2) b`。"]
+    ]
+  },
+  {
+    "name": "full-width, no spaces",
+    "source": "1）甲。2）乙；3）丙",
+    "blocks": [
+      ["step","1",0,"甲。"],
+      ["step","2",0,"乙；"],
+      ["step","3",0,"丙"]
+    ]
+  },
+  {
+    "name": "both parentheses after a lead",
+    "source": "只改一处。建议位置：(1) 甲。（2）乙。",
+    "blocks": [
+      ["text","只改一处。"],
+      ["heading","建议位置"],
+      ["step","1",0,"甲。"],
+      ["step","2",0,"乙。"]
+    ]
+  },
+  {
+    "name": "dots and English notes",
+    "source": "1. Add `a.ts`. 2. Keep v1.2.3. Manual test: run it twice. Note: stop after.",
+    "blocks": [
+      ["step","1",0,"Add `a.ts`."],
+      ["step","2",0,"Keep v1.2.3."],
+      ["callout","Manual test","run it twice."],
+      ["callout","Note","stop after."]
+    ]
+  },
+  {
+    "name": "circled",
+    "source": "① 甲。② 乙。",
+    "blocks": [
+      ["step","1",0,"甲。"],
+      ["step","2",0,"乙。"]
+    ]
+  },
+  {
+    "name": "nested",
+    "source": "(1) 覆盖：① 甲；② 乙；(2) 完整。",
+    "blocks": [
+      ["step","1",0,"覆盖："],
+      ["step","1",1,"甲；"],
+      ["step","2",1,"乙；"],
+      ["step","2",0,"完整。"]
+    ]
+  },
+  {
+    "name": "lines",
+    "source": "目标说明\n\n实现约束：\n1. 甲\n   续行\n2. 乙\n\n- 其他\n- 事项",
+    "blocks": [
+      ["text","目标说明"],
+      ["heading","实现约束"],
+      ["step","1",0,"甲\n续行"],
+      ["step","2",0,"乙"],
+      ["text","- 其他\n- 事项"]
+    ]
+  },
+  {
+    "name": "a named group",
+    "source": "验收：1) 甲。2) 乙。",
+    "blocks": [
+      ["heading","验收"],
+      ["step","1",0,"甲。"],
+      ["step","2",0,"乙。"]
+    ]
+  },
+  {
+    "name": "a list that goes on",
+    "source": "接上文。3) 丙。4) 丁。",
+    "blocks": [
+      ["text","接上文。"],
+      ["step","3",0,"丙。"],
+      ["step","4",0,"丁。"]
+    ]
+  },
+  {
+    "name": "notes alone",
+    "source": "行为不变。手测：打开两次。注意：不要联网。",
+    "blocks": [
+      ["text","行为不变。"],
+      ["callout","手测","打开两次。"],
+      ["callout","注意","不要联网。"]
+    ]
+  },
+  {
+    "name": "plain",
+    "source": "只改 README.md，不新增文件。\n第二行保留。",
+    "blocks": [
+      ["text","只改 README.md，不新增文件。\n第二行保留。"]
+    ]
+  },
+  {
+    "name": "fences",
+    "source": "```\n1) a\n2) b\n```\n结束",
+    "blocks": [
+      ["text","```\n1) a\n2) b\n```\n结束"]
+    ]
+  },
+  {
+    "name": "empty",
+    "source": "  ",
+    "blocks": []
+  },
+  {"name": "indented closing fence", "source": "```text\n1) code\n2) code\n  ```\n1) one\n2) two", "blocks": [["text", "```text\n1) code\n2) code\n  ```"], ["step", "1", 0, "one"], ["step", "2", 0, "two"]]},
+  {"name": "tilde fence", "source": "~~~ts\n1) a\n2) b\n~~~", "blocks": [["text", "~~~ts\n1) a\n2) b\n~~~"]]},
+  {"name": "mixed line endings", "source": "1) one\r\n2) two\r3) three", "blocks": [["step", "1", 0, "one"], ["step", "2", 0, "two"], ["step", "3", 0, "three"]]},
+  {"name": "blank lines", "source": "\t \r\n　\n", "blocks": []}
+]

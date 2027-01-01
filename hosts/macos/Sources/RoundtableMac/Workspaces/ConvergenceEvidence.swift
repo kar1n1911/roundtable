@@ -71,7 +71,7 @@ struct ConvergenceEvidence: View {
         }
         if let item = run.proposals.first(where: { $0.id == id }) {
             Hint("\(item.spec.model) · \(controlLabel(item.status.phase)) · \(item.status.durationMs) ms")
-            Text(item.status.thesis).fontWeight(.medium)
+            StepTextView(item.status.thesis).fontWeight(.medium)
             ForEach(item.status.proposedTasks, id: \.self) { Text("• " + $0) }
             NativeMarkdownView(source: item.status.rawMarkdown)
         }
@@ -100,8 +100,8 @@ struct ConvergenceEvidence: View {
 
     @ViewBuilder private func work(_ item: WorkItem) -> some View {
         Hint(controlLabel(item.status.phase))
-        Text(item.spec.scope)
-        Text(item.spec.contract).fontWeight(.medium)
+        StepTextView(item.spec.scope)
+        StepTextView(item.spec.contract).fontWeight(.medium)
         if !item.spec.deps.isEmpty {
             Hint(tr("依赖：", "Depends on: ") + item.spec.deps.joined(separator: ", "))
         }

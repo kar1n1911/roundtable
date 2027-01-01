@@ -23,6 +23,7 @@ export const PLAN = {
   // Header and approval
   '计划 v{version}': 'Plan v{version}',
   '计划 v{version} {label}': 'Plan v{version} · {label}',
+  约束: 'Constraints',
   '约束 · {constraints}': 'Constraints · {constraints}',
   最初的想法: 'Original idea',
   等你批准: 'Waiting for your approval',

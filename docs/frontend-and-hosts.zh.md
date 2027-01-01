@@ -250,6 +250,14 @@ Orca 的 `panel.tsx` 初始值为 `system`。面板和 Worker 都使用 `sidebar
 
 对应的 Swift 实现是 `DiffParser.swift`、`NativeDiffViewer.swift`、`TaskGraphLayout.swift` 和 `TaskDAGCanvasView.swift`。macOS 端另有逐列移动依赖图的按钮。
 
+### 密集文字中的步骤
+
+模型常把整份要求写成一段。`StepText.tsx` 和 `StepTextView.swift` 让每个编号步骤、分组小标题和附注（如 `Windows 手测：`）各占一行。任务要求、待决问题、交付摘要、计划目标与约束，以及阶段的范围、约定和主张都用它们显示。
+
+- 规则在 `step-text.ts`，以及 `StepText.swift` 和 `StepScanner.swift`。步骤只能从句末、换行或小标题之后开始，编号必须连续递增。括号和代码内部不拆分。只改变排版，保存的文字不变。
+- 两端的测试都读取 `ui/tests/fixtures/step-text.json`。修改规则时两种语言一起改，并在这里增加用例。
+- 计划按纯文本显示，因为路径中常有 `*` 和 `\`。React 端只在收敛证据中传 `markdown`。
+
 ### 新增页面或风格
 
 优先使用工作台的抽屉或设置页，不要新增页面。新增设置页时，在 `state/store.ts` 的 `SettingsTab` 中加上标识，并在 `components/SettingsModal.tsx` 的 `PAGES` 中登记。

@@ -1,6 +1,7 @@
 /** The panel beside the result: the original texts behind the stage selected in the graph. */
 import type { ReactNode } from 'react'
 import { Markdown } from '../../components/Markdown'
+import { StepText } from '../../components/StepText'
 import { CodeBlock, Disclosure, Hint, IconButton, Row } from '../../components/ui'
 import type { ObjectMeta, RunSnapshot } from '../../protocol/types'
 import { formatEventTime } from '../labels'
@@ -121,7 +122,7 @@ function ProposalEvidence({ name }: { name: string }) {
       )}
       {status.thesis && (
         <Section title={t('核心主张')}>
-          <Markdown source={status.thesis} />
+          <StepText source={status.thesis} markdown />
         </Section>
       )}
       {status.proposedTasks.length > 0 && (

@@ -186,7 +186,7 @@ async fn propose(
         "goal":"建议目标",
         "tasks":[{
             "id":"one","title":"标题","files":["文件路径"],"inputs":[],"deps":[],
-            "acceptance":"可复现验收条件",
+            "acceptance":"每小阶段换行的可复现验收条件",
             "checks":[{"name":"说明","expect":"new","script":"可执行的 Node ESM 检查脚本"}]
         }]
     });

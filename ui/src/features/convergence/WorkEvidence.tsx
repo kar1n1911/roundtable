@@ -1,4 +1,5 @@
 import { Markdown } from '../../components/Markdown'
+import { StepText } from '../../components/StepText'
 import { Badge, Disclosure, Hint, Row } from '../../components/ui'
 import type { PeerConsult, WorkAttempt, WorkItem } from '../../protocol/types'
 import { Elapsed, ItemLink, Peer, Section, VerdictTag } from './bits'
@@ -63,12 +64,12 @@ export function WorkEvidence({ item }: { item: WorkItem }) {
     <>
       {spec.scope && (
         <Section title={t('范围')}>
-          <Markdown source={spec.scope} />
+          <StepText source={spec.scope} markdown />
         </Section>
       )}
       {spec.contract && (
         <Section title={t('任务约定')}>
-          <Markdown source={spec.contract} />
+          <StepText source={spec.contract} markdown />
         </Section>
       )}
       {spec.deps.length > 0 && (

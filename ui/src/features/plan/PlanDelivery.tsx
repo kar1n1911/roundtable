@@ -1,6 +1,7 @@
 /** Delivered work: summary, fast-forward merge and the Git patch. */
 import { useAsyncResource, useSnapshot, useStudio } from '../../app/studio'
 import { DiffViewer } from '../../components/DiffViewer'
+import { StepText } from '../../components/StepText'
 import { Button, Card, Hint, Prose, ResourceStatus, Row } from '../../components/ui'
 import type { PlanBranchView, PlanView } from '../../state/room-views'
 import { t } from '../../i18n'
@@ -60,7 +61,7 @@ export function PlanDelivery({ plan }: { plan: PlanView }) {
     <>
       <Card attention={isOpen} className="flex flex-col gap-2">
         <h3 className="text-[17px]">{t('交付结果')}</h3>
-        {plan.summary && <Prose>{plan.summary}</Prose>}
+        {plan.summary && <StepText source={plan.summary} />}
         {branch && (
           <Prose className={branch.state === 'deleted' ? 'text-warn' : 'text-good'}>
             {branchStatus(branch)}

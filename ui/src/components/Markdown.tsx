@@ -20,7 +20,7 @@ function renderToken(token: string, key: number): ReactNode {
   return <MathText key={key} tex={token.slice(width, -width).trim()} source={token} display={display} />
 }
 
-function renderInline(text: string): ReactNode[] {
+export function renderInline(text: string): ReactNode[] {
   const parts: ReactNode[] = []
   let consumed = 0
   for (const match of text.matchAll(INLINE_TOKEN)) {

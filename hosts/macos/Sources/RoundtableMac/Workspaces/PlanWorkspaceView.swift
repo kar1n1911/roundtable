@@ -84,7 +84,7 @@ private struct PlanHeader: View {
                 }
             }
             goal.textSelection(.enabled)
-            if !plan.constraints.isEmpty { Hint(tr("约束 · \(plan.constraints)", "Constraints · \(plan.constraints)")) }
+            if !plan.constraints.trimmed.isEmpty { constraints }
             if !plan.error.isEmpty { Warning(Labels.diagnostic(plan.error)) }
             if !plan.notice.isEmpty { Hint(plan.notice) }
             if !plan.originalIdea.isEmpty, plan.goal != plan.originalIdea {
@@ -101,15 +101,27 @@ private struct PlanHeader: View {
 
     /// A sentence is a title. A goal of a paragraph is set as text.
     @ViewBuilder private var goal: some View {
-        let text = plan.goal.isEmpty ? plan.originalIdea.shortened() : plan.goal.trimmed
-        if text.count > 120 || text.contains(where: \.isNewline) {
-            Text(text)
+        let text = plan.goal.trimmed.isEmpty ? plan.originalIdea.trimmed : plan.goal.trimmed
+        if text.count > 120 || text.contains(where: \.isNewline) || StepText.hasSteps(StepText.split(text)) {
+            StepTextView(text)
                 .font(theme.textFont(16, weight: .medium))
-                .lineSpacing(5)
-                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
         } else {
             Heading(text, size: 21)
+        }
+    }
+
+    @ViewBuilder private var constraints: some View {
+        let text = plan.constraints
+        if text.contains(where: \.isNewline) || StepText.hasSteps(StepText.split(text)) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(tr("约束", "Constraints")).fontWeight(.medium)
+                StepTextView(text)
+            }
+            .font(theme.small)
+            .foregroundStyle(theme.muted)
+        } else {
+            Hint(tr("约束 · \(text)", "Constraints · \(text)"))
         }
     }
 

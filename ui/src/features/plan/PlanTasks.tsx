@@ -2,7 +2,8 @@
 import { useState } from 'react'
 import { useSnapshot, useStudio } from '../../app/studio'
 import { Icon } from '../../components/icons'
-import { Badge, Button, Card, CodeBlock, Disclosure, Prose, Row, Warning } from '../../components/ui'
+import { StepText } from '../../components/StepText'
+import { Badge, Button, Card, CodeBlock, Disclosure, Row, Warning } from '../../components/ui'
 import type { PlanTaskDecision, PlanTaskSpec } from '../../protocol/types'
 import { engineText } from '../../state/errors'
 import type { PlanTaskProgress, PlanView } from '../../state/room-views'
@@ -43,7 +44,7 @@ function Boundary({ label, values, emptyText, icon }: FileChipsProps) {
 function TaskDetails({ task }: { task: PlanTaskSpec }) {
   return (
     <>
-      <Prose>{task.acceptance}</Prose>
+      <StepText source={task.acceptance} />
       <dl className="flex flex-col gap-1.5">
         <Boundary label={t('依赖')} values={task.deps} emptyText={t('无，可并行')} icon="arrowRight" />
         <Boundary label={t('写入')} values={task.files} emptyText={t('无')} icon="pencil" />
@@ -86,7 +87,7 @@ function Decision({ task, progress }: { task: PlanTaskSpec; progress: PlanTaskPr
     })
   return (
     <div className="flex flex-col gap-2 rounded-card bg-warn-tint p-3">
-      <Prose>{progress.decisionQuestion || t('需要你决定是否重试该任务。')}</Prose>
+      <StepText source={progress.decisionQuestion.trim() || t('需要你决定是否重试该任务。')} />
       <Row>
         <Button variant="primary" icon="refresh" onPress={() => decide('retry')}>
           {t('再试一次')}
