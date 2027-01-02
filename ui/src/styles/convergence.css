@@ -23,6 +23,7 @@
 
 .cv-node-state { color: var(--rt-good); }
 .cv-node-state[data-state='Busy'] { color: var(--rt-info); }
+.cv-node-state[data-state='CoolingDown'] { color: var(--rt-muted); }
 .cv-node-state[data-state='Degraded'] { color: var(--rt-danger); }
 
 textarea.cv-goal {

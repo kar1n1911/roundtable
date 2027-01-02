@@ -1,10 +1,16 @@
+mod checkpoint;
+mod quota_repo;
 mod reports;
 mod rooms_repo;
 mod state_repo;
+mod wait_repo;
+pub use checkpoint::*;
+pub use quota_repo::*;
 pub use reports::*;
 pub use rooms_repo::*;
 use rusqlite::Connection;
 pub use state_repo::*;
+pub use wait_repo::StudyLease;
 use std::path::Path;
 fn open(dir: &Path, name: &str) -> crate::Result<Connection> {
     let mut builder = std::fs::DirBuilder::new();
@@ -22,5 +28,7 @@ pub fn valid_name(name: &str) -> bool {
     (1..=48).contains(&name.chars().count())
         && name.chars().all(|letter| letter.is_alphanumeric() || matches!(letter, '_' | '-'))
 }
+#[cfg(test)]
+mod quota_tests;
 #[cfg(test)]
 mod tests;

@@ -1,6 +1,5 @@
 use crate::{
-    Notify, PeerExecutor, RoomSettings,
-    controllers::Engine,
+    Notify, Parking, PeerExecutor, RoomSettings,
     crd::*,
     lease::Lease,
     run_state::{initial, now},
@@ -21,10 +20,10 @@ pub struct RunRequest {
     pub cwd: Option<PathBuf>,
     pub nodes: Option<Vec<String>>,
 }
-struct Active {
-    id: String,
-    cancel: CancellationToken,
-    done: watch::Receiver<Option<String>>,
+pub(crate) struct Active {
+    pub id: String,
+    pub cancel: CancellationToken,
+    pub done: watch::Receiver<Option<String>>,
 }
 pub struct ControlPlane {
     pub(crate) dir: PathBuf,
@@ -34,7 +33,9 @@ pub struct ControlPlane {
     pub auto_enabled: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     pub settings: RoomSettings,
     pub(crate) executor: Arc<dyn PeerExecutor>,
-    active: Mutex<Option<Active>>,
+    pub(crate) active: Mutex<Option<Active>>,
+    /// Where runs wait for quota.
+    pub parking: Option<Arc<dyn Parking>>,
     pub(crate) edits: Mutex<()>,
     pub(crate) headers: Mutex<crate::history::Headers>,
     pub(crate) events: broadcast::Sender<String>,
@@ -54,6 +55,7 @@ impl ControlPlane {
             settings: Default::default(),
             executor,
             active: Mutex::new(None),
+            parking: None,
             edits: Default::default(),
             headers: Default::default(),
             events: broadcast::channel(512).0,
@@ -65,7 +67,15 @@ impl ControlPlane {
     pub fn subscribe(&self) -> broadcast::Receiver<String> {
         self.events.subscribe()
     }
-    pub(crate) fn active_id(&self) -> Option<String> {
+    /// Nothing of this process runs in the room.
+    pub(crate) fn idle(&self) -> bool {
+        self.active
+            .lock()
+            .as_ref()
+            .is_none_or(|a| a.done.borrow().is_some())
+    }
+    /// The run that holds the room, in this or another process.
+    pub fn active_id(&self) -> Option<String> {
         let local = self
             .active
             .lock()
@@ -130,72 +140,6 @@ impl ControlPlane {
         };
         self.launch(initial(id, spec, nodes), settings, permission, None)
     }
-    pub(crate) fn launch(
-        self: &Arc<Self>,
-        mut run: RunSnapshot,
-        settings: &RoomSettings,
-        permission: rt_protocol::WorkspacePermission,
-        revision: Option<crate::revision::Revision>,
-    ) -> Result<RunSnapshot> {
-        ensure!(
-            self.active
-                .lock()
-                .as_ref()
-                .is_none_or(|a| a.done.borrow().is_some()),
-            "已有运行中的任务"
-        );
-        let id = run.run_id.clone();
-        let lease = Lease::acquire(&self.dir, &id)?;
-        if let Some(change) = &revision {
-            self.record(
-                &mut run,
-                "StageRevised",
-                &change.kind,
-                &change.id,
-                &change.instruction,
-            )?;
-        } else {
-            self.record(&mut run, "Started", "Charter", "goal", "开始独立提案")?;
-        }
-        let cancel = CancellationToken::new();
-        let (tx, done) = watch::channel(None);
-        *self.active.lock() = Some(Active {
-            id,
-            cancel: cancel.clone(),
-            done,
-        });
-        let mut engine = Engine {
-            revision,
-            auto_mode: settings.auto_mode,
-            permission: if settings.auto_mode { rt_protocol::WorkspacePermission::Read } else { permission },
-            ports: settings
-                .members
-                .iter()
-                .map(|m| (m.who.clone(), m.port))
-                .collect(),
-            run: run.clone(),
-            plane: self.clone(),
-            cancel,
-        };
-        tokio::spawn(async move {
-            let result = tokio::select! {
-                result = engine.drive() => result,
-                _ = lease.cancelled() => {
-                    engine.cancel.cancel();
-                    Err(anyhow::anyhow!("用户取消"))
-                }
-            };
-            let failure = result.err().map(|e| e.to_string());
-            let error = engine
-                .finish(failure)
-                .err()
-                .map(|e| e.to_string())
-                .unwrap_or_default();
-            drop(lease);
-            tx.send_replace(Some(error));
-        });
-        Ok(run)
-    }
     pub async fn wait(&self, id: &str) -> Result<RunSnapshot> {
         let receiver = self
             .active
@@ -210,12 +154,26 @@ impl ControlPlane {
         self.snapshot(Some(id))
     }
     pub async fn cancel(&self) -> Result<RunSnapshot> {
-        if let Some(run) = self.stop_local().await? {
-            return Ok(run);
+        let run = match self.stop_local().await? {
+            Some(run) => run,
+            None => {
+                let waiting = match self.active_id() {
+                    Some(_) => None,
+                    None => self.runs()?.into_iter().find(|row| row.waiting.is_some()),
+                };
+                let id = match waiting {
+                    Some(row) => row.run_id,
+                    None => Lease::request_cancel(&self.dir).await?,
+                };
+                (self.notify)(&self.room);
+                self.snapshot(Some(&id))?
+            }
+        };
+        // The run may have begun to wait just before it was told to stop.
+        if run.waiting.is_some() {
+            return self.abandon(&run.run_id);
         }
-        let id = Lease::request_cancel(&self.dir).await?;
-        (self.notify)(&self.room);
-        self.snapshot(Some(&id))
+        Ok(run)
     }
 
     pub(crate) async fn stop_local(&self) -> Result<Option<RunSnapshot>> {
@@ -247,6 +205,9 @@ impl ControlPlane {
                 | "RevisionNeeded"
                 | "ReviewLimit"
                 | "SinglePeer"
+                | "NodeCoolingDown"
+                | "SeatAbsent"
+                | "QuotaWaiting"
         );
         let event = ControlEvent {
             seq: s.events.len() as u64 + 1,

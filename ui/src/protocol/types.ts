@@ -222,4 +222,5 @@ export interface McpTargetInfo {
 export * from './commands'
 export * from './control'
 export * from './providers'
+export * from './quota'
 export * from './rpc'

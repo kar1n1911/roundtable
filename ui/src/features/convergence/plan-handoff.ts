@@ -1,7 +1,7 @@
 /** Turns a converged result into a code plan. */
 import type { Studio } from '../../app/create-studio'
 import type { RoomSnapshot, RunSnapshot } from '../../protocol/types'
-import { isPlanning, readPlan, readStudy } from '../../state/room-views'
+import { isPlanning, isStudying, readPlan } from '../../state/room-views'
 import { isAutomatic } from '../automation/automation-controls'
 import { isReplaceable, runDraft } from '../plan/plan-drafting'
 import { formTeam } from '../members/member-info'
@@ -16,7 +16,7 @@ export function planObstacle(snapshot: RoomSnapshot): string | null {
   const plan = readPlan(snapshot)
   if (plan && !isReplaceable(plan)) return t('请先处理当前计划')
   if (isPlanning(snapshot)) return t('请先处理当前计划')
-  return readStudy(snapshot)?.active ? t('独立研究结束后可生成或修订计划。') : null
+  return isStudying(snapshot) ? t('独立研究结束后可生成或修订计划。') : null
 }
 
 /** The goal and the conclusion come first, so the limit only ever cuts the details. */

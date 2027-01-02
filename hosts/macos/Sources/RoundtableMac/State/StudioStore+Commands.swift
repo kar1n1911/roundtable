@@ -4,12 +4,18 @@ import Foundation
 extension StudioStore {
     /// Drafts take minutes and stops must get through, so neither waits for the others.
     func execute(_ command: StudioCommand) async throws {
+        let client = rpc
+        try await submit(command.kind) { try await client.command(command) }
+    }
+
+    /// `request` returns the room after the change.
+    func submit(_ kind: StudioCommand.Kind, _ request: @MainActor () async throws -> RoomSnapshot) async throws {
         let room = room
-        try reserve(room, command.kind)
-        defer { release(room, command.kind) }
+        try reserve(room, kind)
+        defer { release(room, kind) }
         snapshotVersion += 1
         let version = snapshotVersion
-        let loaded = try await rpc.command(command)
+        let loaded = try await request()
         guard room == self.room else { return }
         // Something else was read or changed meanwhile, so this answer may already be old.
         if version == snapshotVersion && loaded.room == room { accept(loaded) } else { try? await loadSnapshot() }

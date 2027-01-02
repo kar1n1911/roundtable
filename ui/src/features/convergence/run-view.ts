@@ -56,7 +56,7 @@ export function unpassedItems(run: RunSnapshot): string[] {
 
 export function needsRecovery(run: RunSnapshot): boolean {
   const { phase } = run.charter.status
-  return !run.running && (phase === 'Failed' || (phase === 'Completed' && unpassedItems(run).length > 0))
+  return !run.running && !run.waiting && (phase === 'Failed' || (phase === 'Completed' && unpassedItems(run).length > 0))
 }
 
 /** The reason a run stopped, as the control plane recorded it. */

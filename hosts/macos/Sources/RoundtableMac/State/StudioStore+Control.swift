@@ -69,10 +69,25 @@ extension StudioStore {
             case .start, .analyze, .revise: \.controlPending
             }
         }
+
+        fileprivate var startsRun: Bool {
+            switch self {
+            case .start, .analyze, .revise: true
+            case .stop, .explain: false
+            }
+        }
     }
 
     /// `withFiles` is false for a question asked with one click, which leaves the draft alone.
-    func submitControl(_ action: ControlAction, text: String = "", withFiles: Bool = true) async throws {
+    /// `endsWait` is set once the user agreed that the waiting run ends.
+    func submitControl(
+        _ action: ControlAction, text: String = "", withFiles: Bool = true, endsWait: Bool = false
+    ) async throws {
+        if action.startsRun, hasWaitingRun, !endsWait {
+            return askToReplaceRun {
+                try await self.submitControl(action, text: text, withFiles: withFiles, endsWait: true)
+            }
+        }
         let target = room
         let selection = selectedControlRunId
         let navigation = navigationVersion
@@ -138,7 +153,8 @@ extension StudioStore {
     func cancelExplain() { explainTasks[room]?.cancel() }
 
     /// Turns the result into a code plan. It runs once the user, or automatic mode if allowed, approves it.
-    func draftPlan(from run: RunSnapshot) async throws {
+    func draftPlan(from run: RunSnapshot, endsWait: Bool = false) async throws {
+        if planWait != nil, !endsWait { return askToReplacePlan { try await self.draftPlan(from: run, endsWait: true) } }
         let room = room
         workspace = .plan
         // Runs work without seats, but the engine drafts and executes plans only with them.
@@ -174,15 +190,17 @@ extension RoomDraft {
 }
 
 extension RunSummary {
-    var isActive: Bool { !["Completed", "Failed"].contains(phase) }
+    /// A run that waits for quota keeps its phase, but does not work.
+    var isActive: Bool { waiting == nil && !["Completed", "Failed"].contains(phase) }
 
     /// The engine reports UTC. The menus show the local time.
     var menuTitle: String {
+        let label = waiting == nil ? title : "\(title) · \(RoomStatus.waiting.label)"
         guard let start = try? Date(startedAt, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) else {
-            return title
+            return label
         }
         let format = Date.FormatStyle(locale: L10n.shared.current.locale).month().day().hour().minute()
-        return "\(title) · \(start.formatted(format))"
+        return "\(label) · \(start.formatted(format))"
     }
 }
 

@@ -1,6 +1,7 @@
 import type { MemberHealth, MemberRecord, ProviderInfo } from '../../protocol/types'
 import type { Studio } from '../../app/create-studio'
 import { localizedLabels, t } from '../../i18n'
+import { formatTime, joinParts } from '../labels'
 
 const HEALTH_LABELS = localizedLabels<MemberHealth>({
   ok: '正常',
@@ -17,6 +18,10 @@ const STATE_LABELS: Readonly<Record<string, string>> = localizedLabels({
 
 export function memberStatus(member: MemberRecord): { label: string; tone: 'neutral' | 'good' | 'warn' } {
   if (member.paused) return { label: member.excluded ? t('已排除') : t('已暂停'), tone: 'neutral' }
+  if (member.health === 'cooldown') {
+    const returns = member.sleepUntil && t('约 {time} 恢复', { time: formatTime(new Date(member.sleepUntil)) })
+    return { label: joinParts(HEALTH_LABELS.cooldown, returns || null), tone: 'neutral' }
+  }
   if (member.health !== 'ok') return { label: HEALTH_LABELS[member.health], tone: 'warn' }
   return { label: STATE_LABELS[member.state] ?? (member.state || HEALTH_LABELS.ok), tone: 'good' }
 }

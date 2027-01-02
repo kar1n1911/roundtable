@@ -58,6 +58,7 @@ export const ROOM_STATUS_LABELS = localizedLabels<RoomStatus>({
   studying: '盲审中',
   planning: '起草中',
   running: '执行中',
+  waiting: '等待额度',
   draft: '待批准',
   blocked: '需处理',
   mergeable: '待合入',
@@ -185,11 +186,15 @@ export function joinParts(...parts: (string | false | null | undefined)[]): stri
   return parts.filter(Boolean).join(' · ')
 }
 
-/** Board timestamps are UTC without a zone. Today shows only the clock. */
+/** Board timestamps are UTC without a zone. */
 export function formatEventTime(timestamp: string): string {
   const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/.test(timestamp)
   const date = new Date(hasZone ? timestamp : `${timestamp.replace(' ', 'T')}Z`)
-  if (Number.isNaN(date.getTime())) return timestamp
+  return Number.isNaN(date.getTime()) ? timestamp : formatTime(date)
+}
+
+/** Today shows only the clock. */
+export function formatTime(date: Date): string {
   const clock = date.toLocaleTimeString(getActiveLocale() === 'zh' ? 'zh-CN' : 'en-GB', {
     hour: '2-digit',
     minute: '2-digit',

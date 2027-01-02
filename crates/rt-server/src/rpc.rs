@@ -30,6 +30,7 @@ impl AppService {
             "studio.report" => Ok(
                 json!({"documents":self.board.read_report_stage(room,field(&params,"round")?,field(&params,"phase")?)?.documents}),
             ),
+            method if method.starts_with("quota.") => self.quota_rpc(method, params).await,
             "providers.status" => {
                 let force = params["force"].as_bool().unwrap_or(false);
                 let statuses = rt_providers::diagnostics::statuses_cached(&self.data_dir, force).await?;
@@ -38,6 +39,10 @@ impl AppService {
             "providers.configure" => {
                 let id = field(&params, "id")?;
                 let cfg = rt_providers::config::configure(&self.data_dir, id, &params)?;
+                // A new key can belong to another account.
+                if params.get("apiKey").is_some() || params["clearApiKey"] == true {
+                    self.state.clear_quota(id)?;
+                }
                 let status = rt_providers::diagnostics::status(&self.data_dir, id, cfg).await?;
                 Ok(json!({"provider":status}))
             }

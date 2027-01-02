@@ -1,28 +1,42 @@
-use crate::{AppService, service::request};
+use crate::{AppService, quota::studies::StudyTerms, service::request};
 use anyhow::{Context, Result, ensure};
+use rt_infra::storage::{Report, StudyLease};
 use rt_protocol::{effort::WorkloadStage, *};
 use rt_research::{
     continuation,
     engine::Study,
-    runner::{self, Control},
+    runner::{self, Control, Ended},
     workflows,
 };
 use rt_team::staffing::*;
 use serde_json::json;
 use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 impl AppService {
     pub(crate) async fn research(&self, room: &str, action: ResearchCommand) -> Result<()> {
-        let (round, control) = match action {
-            ResearchCommand::Start { .. } => return self.start_study(room, action),
-            ResearchCommand::Cancel { round, .. } => (round, Control::Cancel),
-            ResearchCommand::SkipSeat { round, member, .. } => (round, Control::Skip(member)),
-            ResearchCommand::RetrySeat { round, member, .. } => (round, Control::Retry(member)),
-        };
-        let handle = self.studies.lock().get(room).cloned();
-        let Some((active, sender)) = handle else {
-            ensure!(matches!(control, Control::Cancel), "没有在研任务");
-            return self.state.cancel_active_study(room, &round);
-        };
+        match action {
+            ResearchCommand::Start { .. } => self.start_study(room, action),
+            ResearchCommand::Cancel { round, .. } => {
+                let active = self.studies.lock().get(room).cloned();
+                let Some((active, _, cancel)) = active else { return self.cancel_idle_study(room, &round) };
+                ensure!(active == round, "轮次已变化");
+                cancel.cancel();
+                Ok(())
+            }
+            ResearchCommand::SkipSeat { round, member, .. } => self.steer(room, &round, Control::Skip(member)).await,
+            ResearchCommand::RetrySeat { round, member, .. } => self.steer(room, &round, Control::Retry(member)).await,
+        }
+    }
+    async fn steer(&self, room: &str, round: &str, control: Control) -> Result<()> {
+        if !self.studies.lock().contains_key(room) {
+            return self.control_idle_study(room, round, control).await;
+        }
+        self.steer_running(room, round, control).await
+    }
+    /// Tools use this directly, because only the user may continue work that stands still.
+    pub(crate) async fn steer_running(&self, room: &str, round: &str, control: Control) -> Result<()> {
+        let active = self.studies.lock().get(room).cloned();
+        let (active, sender, _) = active.context("研究没有在运行，只有用户可以让它继续")?;
         ensure!(active == round, "轮次已变化");
         sender.send(control).await.map_err(|_| anyhow::anyhow!("研究已结束"))
     }
@@ -81,6 +95,7 @@ impl AppService {
             question,
             phase: StudyPhase::Answer,
             mode,
+            roster: selection.participants.clone(),
             participants: selection.participants,
             editor: selection.editor,
             budget,
@@ -91,45 +106,82 @@ impl AppService {
             incomplete: false,
             materials: inputs,
             published: vec![],
+            answers: Default::default(),
+            resting: vec![],
         })
     }
     fn start_study(&self, room: &str, action: ResearchCommand) -> Result<()> {
         ensure!(!self.studies.lock().contains_key(room) && !self.plans.lock().contains_key(room), "房间忙");
-        let mut study = self.prepare(action)?;
+        let lease = self.state.study_lease(room)?;
+        let study = self.prepare(action)?;
         study.prompt(&study.editor)?;
+        let round = study.round.clone();
+        let terms = self.study_terms(&study)?;
+        self.run_study(study, terms, lease)?;
+        // The new round replaces one that still waited.
+        for wait in self.state.quota_waits(Some(room))? {
+            if wait.kind == WaitKind::Study && wait.target != round {
+                self.state.remove_wait(room, &wait.id)?;
+            }
+        }
+        self.drop_checkpoints(room, WaitKind::Study, Some(&round));
+        Ok(())
+    }
+    /// Runs a new or restored study until it ends or has to wait.
+    pub(crate) fn run_study(&self, mut study: Study, mut terms: StudyTerms, lease: StudyLease) -> Result<()> {
         let (sender, commands) = mpsc::channel(32);
-        self.studies.lock().insert(room.into(), (study.round.clone(), sender));
-        if let Err(error) = self.save_study(&study, None) {
-            self.studies.lock().remove(room);
+        let cancel = CancellationToken::new();
+        let room = study.room.clone();
+        self.studies.lock().insert(room.clone(), (study.round.clone(), sender, cancel.clone()));
+        if let Err(error) = self.save_study(&study, &terms, None) {
+            self.studies.lock().remove(&room);
             return Err(error);
         }
         let service = self.clone();
-        let room = room.to_owned();
         tokio::spawn(async move {
-            let caller = service.clone();
-            let result = runner::run(
-                &mut study,
-                commands,
-                move |name, prompt, phase| {
-                    let caller = caller.clone();
-                    let room = room.to_string();
-                    async move { caller.blind_call(&room, &name, prompt, phase).await }
-                },
-                |study, report| service.save_study(study, report),
-            )
-            .await;
+            let progress = |study: &Study| (study.published.len(), study.answers.len());
+            let before = progress(&study);
+            let (caller, home, token) = (service.clone(), room.clone(), cancel.clone());
+            let call = move |name: String, prompt, phase| {
+                let (caller, home, token) = (caller.clone(), home.clone(), token.clone());
+                async move { caller.blind_call(&home, &name, prompt, phase, token).await }
+            };
+            let save = |study: &Study, report: Option<&Report>| service.save_study(study, &terms, report);
+            let mut result = runner::run(&mut study, commands, &cancel, call, save).await;
+            if matches!(result, Ok(Ended::Waiting)) {
+                let progressed = progress(&study) > before;
+                result = service.park_study(&study, &mut terms, progressed).map(|()| Ended::Waiting);
+            }
             if result.is_err() {
                 study.phase = StudyPhase::Cancelled;
-                let _ = service.save_study(&study, None);
+                let _ = service.save_study(&study, &terms, None);
             }
-            service.studies.lock().remove(&study.room);
-            service.notify(&study.room);
+            let waiting = matches!(result, Ok(Ended::Waiting));
+            if !waiting {
+                service.drop_checkpoints(&room, WaitKind::Study, None);
+            }
+            let cancelled = {
+                let mut active = service.studies.lock();
+                drop(lease);
+                active.remove(&room);
+                cancel.is_cancelled()
+            };
+            // The user may have cancelled while the wait was being saved.
+            if waiting && cancelled {
+                let _ = service.cancel_idle_study(&room, &study.round);
+            }
+            service.notify(&room);
         });
         Ok(())
     }
-    fn save_study(&self, study: &Study, report: Option<&rt_infra::storage::Report>) -> Result<()> {
+    /// Publishes, then saves the private checkpoint, then the state that the room shows.
+    fn save_study(&self, study: &Study, terms: &StudyTerms, report: Option<&Report>) -> Result<()> {
         if let Some(report) = report {
-            self.board.publish_research_batch(report, &study.participants)?;
+            self.board.publish_research_batch(report, &study.roster, study.participants.len())?;
+        }
+        let active = study.phase.is_active();
+        if active {
+            self.checkpoint_study(study, terms)?;
         }
         let mut view = json!(study);
         view["staffing"] = json!(study.rationale);
@@ -138,10 +190,22 @@ impl AppService {
             .seats()
             .into_iter()
             .map(|name| {
-                let state = if study.failed.contains(&name) { "failed" } else { study.phase.as_str() };
-                json!({"who":name,"state":state})
+                let resting = study.resting.iter().find(|seat| seat.who == name);
+                let state = if study.failed.contains(&name) {
+                    "failed"
+                } else if resting.is_some() {
+                    "cooldown"
+                } else {
+                    study.phase.as_str()
+                };
+                let reset = resting.and_then(|seat| seat.limit.reset_at_ms);
+                json!({"who":name,"state":state,"submitted":study.answers.contains_key(&name),"resetAtMs":reset})
             })
             .collect::<Vec<_>>();
+        if active {
+            view["submitted"] = json!(study.answers.len());
+            view["total"] = json!(seats.len());
+        }
         view["seats"] = json!(seats);
         self.state.save_study_state(&study.room, view)?;
         self.notify(&study.room);
@@ -153,6 +217,7 @@ impl AppService {
         name: &str,
         prompt: String,
         phase: StudyPhase,
+        cancel: CancellationToken,
     ) -> Result<String> {
         let member =
             self.state.load_members(room)?.into_iter().find(|peer| peer.who == name).context("成员缺失")?;
@@ -164,7 +229,7 @@ impl AppService {
         };
         let mut call = request(&member, self.cwd(room)?, prompt, stage);
         call.blind = true;
-        self.invoke(&member, call, Default::default()).await
+        self.invoke(&member, call, cancel).await
     }
 }
 

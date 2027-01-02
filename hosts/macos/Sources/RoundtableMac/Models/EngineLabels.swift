@@ -14,7 +14,7 @@ extension Labels {
 
     // Only translate recognized engine diagnostics. Preserve unknown provider details.
     static func diagnostic(_ message: String) -> String {
-        tr(message, diagnostics[message] ?? message)
+        tr(message, diagnostics[message] ?? QuotaDiagnostics.english(message) ?? message)
     }
 
     private static let diagnostics = [

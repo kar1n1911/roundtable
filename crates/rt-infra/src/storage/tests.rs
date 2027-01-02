@@ -34,7 +34,7 @@ fn atomic_stage() -> crate::Result<()> {
         documents: vec![],
     };
     for name in &seats {
-        assert!(repo.publish_research_batch(&report, &seats).is_err());
+        assert!(repo.publish_research_batch(&report, &seats, seats.len()).is_err());
         report.documents.push(PublishedDocument {
             label: String::new(),
             who: name.clone(),
@@ -42,7 +42,7 @@ fn atomic_stage() -> crate::Result<()> {
         });
     }
     for _ in 0..2 {
-        repo.publish_research_batch(&report, &seats)?;
+        repo.publish_research_batch(&report, &seats, seats.len())?;
     }
     assert_eq!(repo.read_board("main", 0)?.events.len(), 3);
     assert_eq!(repo.list_reports("main", None)?[0].documents[1].label, "B");

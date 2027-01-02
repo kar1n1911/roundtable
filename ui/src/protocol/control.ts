@@ -13,6 +13,17 @@ export interface RunSummary {
   phase: CharterPhase
   startedAt: string
   finishedAt: string | null
+  waiting?: RunWaiting
+}
+
+/** Why a run stands still. Its entry in `metadata.quotaWaits` tells when it goes on. */
+export interface RunWaiting {
+  waitId: string
+  who: string
+  /** The interrupted step. */
+  stage: string
+  since: string
+  resetAtMs: number | null
 }
 
 export type CharterPhase = 'Idle' | 'Proposing' | 'ConvergingRfc' | 'ExecutingWork' | 'Unifying' | 'Completed' | 'Failed'
@@ -38,7 +49,7 @@ export interface PeerNodeSpec {
   role: string
 }
 export interface PeerNodeStatus {
-  state: 'Ready' | 'Busy' | 'Degraded'
+  state: 'Ready' | 'Busy' | 'CoolingDown' | 'Degraded'
   activeLease: string | null
   completedCalls: number
   lastError: string | null
@@ -141,6 +152,8 @@ export interface DeliveryStatus {
   unifiedMarkdown: string
   lineage: SectionLineage[]
   durationMs: number
+  /** Seats that ran out of quota while the other companies went on. */
+  absentSeats?: string[]
 }
 
 export interface ControlEvent {
@@ -194,6 +207,8 @@ export interface RunSnapshot {
   /** Empty while the room has no runs. `nodes` then lists the seats that would take part. */
   runId: string
   running: boolean
+  /** Set while the run waits for quota. `running` is then false and the phase stays. */
+  waiting?: RunWaiting
   charter: Charter
   nodes: PeerNode[]
   proposals: Proposal[]

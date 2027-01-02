@@ -159,6 +159,9 @@ pub struct DeliveryStatus {
     pub unified_markdown: String,
     pub lineage: Vec<SectionLineage>,
     pub duration_ms: u64,
+    /// Seats that missed at least one step because their quota ran out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub absent_seats: Vec<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
@@ -171,6 +174,17 @@ pub struct ControlEvent {
     pub object: String,
     pub message: String,
 }
+/// A run that stands still until a quota returns. It keeps its phase and is not `running`. The time of
+/// the next attempt can change, so it is only in the wait record with the same id.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct RunWaiting {
+    pub wait_id: String,
+    pub who: String,
+    pub stage: String,
+    pub since: String,
+    pub reset_at_ms: Option<i64>,
+}
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct RunSummary {
@@ -179,6 +193,8 @@ pub struct RunSummary {
     pub phase: String,
     pub started_at: String,
     pub finished_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<RunWaiting>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -191,6 +207,8 @@ pub struct RunSnapshot {
     pub revised_target: Option<String>,
     pub run_id: String,
     pub running: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<RunWaiting>,
     pub charter: Charter,
     pub nodes: Vec<PeerNode>,
     pub proposals: Vec<Proposal>,

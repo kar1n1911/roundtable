@@ -6,12 +6,14 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use std::{collections::HashSet, sync::Arc};
 
+/// Saved with a waiting run, so the change still applies after a restart.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Revision {
     pub kind: String,
     pub id: String,
     pub instruction: String,
     pub baseline: serde_json::Value,
-    index: usize,
+    pub index: usize,
 }
 
 impl Revision {
@@ -205,7 +207,9 @@ impl ControlPlane {
         ensure!(self.active_id().is_none(), "该房间已有运行中的任务");
         let mut s = self.snapshot(run_id)?;
         ensure!(
-            !s.running && matches!(s.charter.status.phase.as_str(), "Completed" | "Failed"),
+            !s.running
+                && (s.waiting.is_some()
+                    || matches!(s.charter.status.phase.as_str(), "Completed" | "Failed")),
             "请选择已结束的运行"
         );
         let (index, baseline) = if kind == "unpassed" {
@@ -235,6 +239,7 @@ impl ControlPlane {
         s.run_id = uuid::Uuid::new_v4().to_string();
         s.revised_target = Some(format!("{kind}:{id}"));
         s.running = true;
+        s.waiting = None;
         s.events.clear();
         s.explanations.clear();
         revision.reset(&mut s)?;

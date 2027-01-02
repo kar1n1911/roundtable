@@ -4,7 +4,9 @@ import { useSnapshot, useStudio } from '../../app/studio'
 import { Markdown } from '../../components/Markdown'
 import { Badge, Button, Card, Disclosure, Hint, Row, Warning } from '../../components/ui'
 import { engineText } from '../../state/errors'
+import { RunWaitCard } from '../quota/RunWaitCard'
 import { ItemLink, Peer, useRun } from './bits'
+import { replacingPlan } from '../quota/replacing'
 import { draftPlanFrom, planObstacle } from './plan-handoff'
 import { EventTimeline } from './EventTimeline'
 import { ResolutionTable } from './ResolutionTable'
@@ -43,9 +45,13 @@ function Summary() {
   const { run } = useRun()
   const { charter, delivery } = run
   const isFailed = charter.status.phase === 'Failed'
+  const absent = delivery.status.absentSeats ?? []
   return (
     <header className="flex flex-col gap-2">
       <h2 className="text-[22px] leading-snug break-words">{charter.spec.title}</h2>
+      {absent.length > 0 && (
+        <Hint>{t('{names} 因额度不足缺席，结果中没有它们后续的独立意见。', { names: absent.join(t('、')) })}</Hint>
+      )}
       {delivery.status.executiveSummary && <Markdown source={delivery.status.executiveSummary} />}
       {!delivery.status.executiveSummary && !isFailed && (
         <Hint>{t('所有任务完成复核后，统一结果会出现在这里。')}</Hint>
@@ -104,7 +110,7 @@ function UnifiedResult({ body }: { body: RefObject<HTMLDivElement | null> }) {
             icon="plan"
             disabled={obstacle !== null}
             title={obstacle ?? t('用统一结果起草代码计划，批准后才会执行')}
-            onPress={() => draftPlanFrom(studio, run, repo)}
+            onPress={() => replacingPlan(studio, () => draftPlanFrom(studio, run, repo))}
           >
             {t('转为代码实施计划')}
           </Button>
@@ -163,6 +169,7 @@ export function ResultColumn() {
   const body = useRef<HTMLDivElement>(null)
   return (
     <article id="convergence-result" className="cv-result">
+      <RunWaitCard run={run} />
       <Summary />
       <UnpassedRecovery />
       <ConvergenceDigest />

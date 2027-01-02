@@ -2,6 +2,8 @@ mod plan_retry;
 mod concurrency;
 mod lifecycle;
 mod providers;
+mod quota;
+mod quota_resume;
 mod control;
 mod recovery;
 mod transport;

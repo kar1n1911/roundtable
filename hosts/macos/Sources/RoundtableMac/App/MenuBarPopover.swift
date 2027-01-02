@@ -17,7 +17,7 @@ struct MenuBarPopover: View {
             .frame(height: 38)
             .liquidGlass(in: .capsule, tint: theme.surface.opacity(0.5))
             ProviderLink()
-            if let study = store.study, study.isActive { StudySummary(study: study) }
+            if let study = store.study, store.studyWait == nil, study.isActive { StudySummary(study: study) }
             Button {
                 AppDelegate.showMainWindow()
                 store.workspace = .convergence
@@ -115,8 +115,12 @@ private struct RoomRow: View {
             AppDelegate.showMainWindow()
             store.perform {
                 try await store.selectRoom(entry.room)
-                store.workspace = status == .studying ? .convergence : .plan
-                store.isArchiveOpen = status == .studying
+                // Studies are managed in the archive, runs and waiting plans in the studio.
+                let waits = store.snapshot?.quotaWaits ?? []
+                let isStudy = status == .studying || store.studyWait != nil
+                let isRun = status == .waiting || waits.contains { $0.kind == .converge }
+                store.workspace = isStudy || isRun ? .convergence : .plan
+                store.isArchiveOpen = isStudy
             }
         } label: {
             HStack {

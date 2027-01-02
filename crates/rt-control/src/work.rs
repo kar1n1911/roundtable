@@ -2,7 +2,7 @@ use crate::{
     Stage::*,
     controllers::{Engine, Job},
     crd::*,
-    parse, seats,
+    parse, seats, waiting,
 };
 use anyhow::{Result, ensure};
 use serde::Deserialize;
@@ -54,7 +54,7 @@ impl Engine {
                     let preferred = s
                         .nodes
                         .iter()
-                        .position(|n| Some(&n.meta.name) == target && n.status.state != "Degraded");
+                        .position(|n| Some(&n.meta.name) == target && waiting::available(n));
                     let j = preferred.or_else(|| peers.clone().find(|&j| ready(j)));
                     if let Some(j) = j.filter(|&j| ready(j)) {
                         return Ok(Some(Job(
@@ -154,7 +154,7 @@ pub fn accept(
                     || !s
                         .nodes
                         .iter()
-                        .any(|n| &n.meta.name == to && n.status.state != "Degraded")
+                        .any(|n| &n.meta.name == to && waiting::available(n))
                 {
                     return None;
                 }

@@ -64,8 +64,9 @@ const proposalState = { Pending: 'waiting', Running: 'active', Submitted: 'done'
 
 function buildSlots(run: RunSnapshot, layers: Map<string, number>) {
   const { charter, proposals, rfc, workItems, delivery } = run
-  // A run that failed or was cancelled leaves its last step in a phase that sounds active.
-  const settle = (state: StepState): StepState => (state === 'active' && !run.running ? 'failed' : state)
+  // A run that failed, was cancelled or waits leaves its last step in a phase that sounds active.
+  const halted: StepState = run.waiting ? 'waiting' : 'failed'
+  const settle = (state: StepState): StepState => (state === 'active' && !run.running ? halted : state)
   const last = Math.max(0, ...layers.values())
   const slot = (kind: SelectionKind, name: string, column: number, state: StepState): Slot => ({ id: `${kind}/${name}`, kind, name, column, state: settle(state), height: NODE_HEIGHT, order: 0 })
   const rfcState: StepState = rfc.status.phase === 'Ratified' ? 'done' : rfc.status.phase === 'WaitingProposals' ? 'waiting' : 'active'

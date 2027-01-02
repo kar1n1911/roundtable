@@ -9,6 +9,7 @@ English: [backend-and-providers.md](backend-and-providers.md)
 - [并发与锁](#并发与锁)
 - [计划的执行过程](#计划的执行过程)
 - [自动模式](#自动模式)
+- [等待额度](#等待额度)
 - [新增模型入口](#新增模型入口)
 - [环境变量](#环境变量)
 
@@ -34,6 +35,9 @@ English: [backend-and-providers.md](backend-and-providers.md)
 | `storage/rooms_repo.rs` | `rooms.db` 的消息和任务，任务状态转换规则 |
 | `storage/reports.rs` | 研究报告的发布与读取 |
 | `storage/state_repo.rs` | `scheduler.db` 的键值存储、租约、成员、权限、研究和计划状态 |
+| `storage/quota_repo.rs` | `scheduler.db` 中的账号冷却和自动续跑设置 |
+| `storage/wait_repo.rs` | 等待中的工作及其认领，以及同时保存计划和等待记录的事务 |
+| `storage/checkpoint.rs` | `checkpoints/` 下供中断工作继续的私有文件 |
 | `git.rs` | `GitRepo`：worktree、diff、快进合入 |
 | `process.rs` | 启动子进程，处理超时与取消，不经过 shell |
 | `platform.rs` | 在 `PATH` 中查找程序，清理子进程的环境变量 |
@@ -49,7 +53,8 @@ English: [backend-and-providers.md](backend-and-providers.md)
 | `registry.rs` | `ProviderRegistry`，登记全部入口 |
 | `adapters/` | 六个入口各一个文件，`mod.rs` 中的 `Builtin` 按标识分派 |
 | `reply_parser.rs` | 从回复中取出 JSON 对象，或 `<roundtable-final>` 标记内的终稿 |
-| `quota.rs` | 从错误文字判断是否额度不足 |
+| `adapters/limits.rs` | 从命令行输出和 HTTP 响应读取限额 |
+| `quota/` | `detect.rs` 区分限额类型，`reset.rs` 和 `clock.rs` 解析重置时间，`guard.rs` 拦住对冷却账号的调用 |
 
 ### rt-team
 
@@ -80,7 +85,8 @@ English: [backend-and-providers.md](backend-and-providers.md)
 | `gates.rs` | 运行验收检查、项目测试和基线测试 |
 | `baseline.rs` | 对比当前失败的测试与计划开始前已失败的测试 |
 | `failure.rs` | 失败分类、复核结论、日志截断和密钥脱敏 |
-| `runner.rs` | 任务的一稿，从实现、检查、复核到提交 |
+| `runner.rs`、`steps.rs` | 任务的一稿：实现、检查、固定、复核、提交 |
+| `checkpoint.rs` | 固定稿和部分修改的保存与校验 |
 | `delivery.rs` | 交付的 diff 和本地合入 |
 | `collaboration.rs` | 执行者之间的协作请求。有测试，还没有接入执行流程 |
 
@@ -90,9 +96,10 @@ English: [backend-and-providers.md](backend-and-providers.md)
 
 - `room.rs` 和 `seats.rs` 优先解析显式节点，包括 `claude-skeptic` 等角色别名。否则服务使用房间中未暂停、未排除且有适配器的成员。不足两席时默认使用 Claude（`claude-opus-5-6`）和 Codex（`gpt-6.3-astra`）。模型字段为空时也使用这些默认值。同一入口的不同角色保留真实公司归属。每次调用使用独立会话、房间权限及项目目录，没有项目时使用当前目录。
 - `controllers.rs` 给就绪节点分配租约，执行独立提案和匿名互评。综合席位裁决分歧并生成契约。`parse.rs` 检查两到三个任务的依赖，拒绝缺失引用和环路。
-- `work.rs` 并行调度独立任务。下游执行者可咨询上游作者。有健康的其他公司节点时等待其复核，否则改用同公司其他席位，仅剩一席时另开会话自审。第二次仍有异议时记录 `ReviewLimit`，成果继续进入汇总，但不计为通过复核。调用失败会释放租约并降级节点。最终文档按章节保留来源。
+- `work.rs` 并行调度独立任务。下游执行者可咨询上游作者。有健康的其他公司节点时等待其复核。其他公司都永久失效时，改用同公司其他席位，仅剩一席时另开会话自审。第二次仍有异议时记录 `ReviewLimit`，成果继续进入汇总，但不计为通过复核。普通调用失败会释放租约，并把节点标为 `Degraded`。额度不足时标为 `CoolingDown`，该席位仍算作一家公司，不会因此退为同公司互评，见[等待额度](#等待额度)。最终文档按章节保留来源。
 - `store.rs` 在每次通知前原子替换数据目录中的 `control-runs/<room>/<runId>.json`。文件锁保证跨进程每个房间只运行一轮，不同房间可并行。`main` 还读取旧版 `control-runs/<runId>.json`。进程中断且没有持锁者时，运行显示为失败。
 
+- `launch.rs` 在后台运行引擎。`waiting.rs` 判断是否需要等待，`resume.rs` 继续、结束等待中的运行，或更换其席位。
 - `project.rs` 用最多 20 毫秒扫描项目，生成 `ProjectBrief`，也负责把完成的运行复制到新项目。项目分析始终只读。
 - `stages.rs` 用全新的只读会话回答针对某个阶段的问题。`revision.rs` 重置该阶段和依赖它的部分，再启动一次带有 `parentRunId` 和 `revisedTarget` 的新运行。
 
@@ -115,11 +122,12 @@ English: [backend-and-providers.md](backend-and-providers.md)
 | `rpc.rs` | RPC 方法表 |
 | `http_rpc.rs` | HTTP、SSE、静态文件、后台租约和退出信号 |
 | `discussion.rs` | 发言、调用被选中的成员、应用成员的动作 |
-| `studies.rs` | 发起研究并保存进度 |
+| `studies.rs` | 发起研究、保存进度和停止调用 |
 | `drafting.rs`、`draft.rs`、`plans.rs` | 起草、修改、审批和合入计划 |
+| `quota/` | `policy.rs` 决定何时继续，`pause.rs` 保存等待中的工作，`waker.rs` 和 `resume.rs` 负责续跑，`rpc.rs` 处理命令 |
 | `plan_recovery.rs` | 重试或放弃受阻任务，重写失败的计划 |
-| `execution.rs` | 启动和继续已批准的计划 |
-| `repairs.rs`、`attempt.rs` | 任务循环、返工上限，以及每一稿的席位 |
+| `execution.rs`、`worktree.rs` | 启动和继续已批准的计划，重建丢失的 worktree |
+| `repairs.rs`、`task_loop.rs`、`attempt.rs` | 任务顺序、单个任务的返工循环，以及每一稿的席位 |
 | `automation.rs`、`draft_review.rs` | 自动模式状态、带重试的模型调用、草案的独立审稿 |
 | `mcp_stdio.rs`、`tools.rs` | MCP 的收发与 11 个工具 |
 | `config.rs` | 检测并写入外部客户端的 MCP 配置 |
@@ -153,9 +161,11 @@ English: [backend-and-providers.md](backend-and-providers.md)
 ~/.orca-roundtable/
   rooms.db              消息、任务和公开报告
   scheduler.db          键值存储
+  checkpoints/          中断工作的私有断点
   oauth/session.json    ChatGPT 授权，由 1.x 的登录脚本写入
   scratch/              没有项目的房间用它作为工作目录
   plan-<房间>.lock      由正在起草或执行计划的进程持有
+  study-<房间>.lock     由正在研究的进程持有
 ```
 
 两个数据库都使用 WAL 模式，等待锁的上限为 5 秒。
@@ -186,6 +196,9 @@ English: [backend-and-providers.md](backend-and-providers.md)
 | `rust/plan-lease/<房间>` | 计划租约的代次 |
 | `rust/automation/<房间>` | 该房间是否开启自动模式 |
 | `rust/automation/allow_auto_approve` | 是否允许自动批准草案，对所有房间生效 |
+| `rust/quota/<供应商>/<额度池>` | 账号的冷却状态和进行中的试探 |
+| `rust/quota/auto_resume` | 等待中的工作能否自动继续，对所有房间生效，默认 true |
+| `rust/wait/<房间>/<类型>` | 等待额度的工作。类型为 `draft`、`plan`、`study` 或 `converge` |
 | `rust/workflows/<房间>` | 自定义工作流 |
 | `project/<房间>` | 项目路径 |
 | `recent-projects` | 最近打开的 8 个目录 |
@@ -202,7 +215,7 @@ English: [backend-and-providers.md](backend-and-providers.md)
 |---|---|
 | `room_lock(room)` | 同一房间的常规写入和工作流修改串行执行。`mutations` 只保存各房间锁的弱引用 |
 | `installs` | `mcp.install` 单独串行执行 |
-| `studies`、`plans` | 每个房间正在进行的研究和计划，保存控制通道或取消令牌。房间忙时，成员命令和新的研究、计划会被拒绝 |
+| `studies`、`plans` | 每个房间正在进行的研究和计划，保存控制通道和取消令牌。房间忙时，成员命令和新的研究、计划会被拒绝 |
 | `events`（容量 256 的广播） | 通知 SSE 和桌面版房间有变化 |
 
 几条规则：
@@ -223,9 +236,11 @@ HTTP 后台每 2 秒续约一次，有效期 6 秒，用来保证同一数据目
 
 ### 重启之后
 
-研究和计划只在发起它的进程中运行，重启后不会自行继续。残留的研究用 `research.cancel` 清理，状态改为 `cancelled`。
+研究、收敛和计划只在发起它的进程中运行，重启后不会自行继续，[等待额度](#等待额度)的除外。
 
-计划标为 `running` 或 `planning` 却没有进程持有租约时，下次读取快照会改为 `stopped`，中断的修订则恢复原草案。停止的计划只要分支仍是 `building` 就能继续：用相同的版本和哈希发送 `approve`，有受阻任务时发送 `decide_blocked_task`。已集成的提交会保留，没做完的一稿重新开始，不占用返工次数。
+研究每收到一份答卷就保存断点。进程意外退出后，用户重试或跳过任一席位，研究就从断点继续，只调用缺少答卷的席位。不再需要时用 `research.cancel` 清理，状态改为 `cancelled`。意外中断的收敛仍显示为失败。
+
+计划标为 `running` 或 `planning` 却没有进程持有租约时，下次读取快照会改为 `stopped`，中断的修订则恢复原草案。停止的计划只要分支仍是 `building` 就能继续：用相同的版本和哈希发送 `approve`，有受阻任务时发送 `decide_blocked_task`。已集成的提交会保留，没做完的一稿重新开始，不占用返工次数。如果这一稿已经通过检查，只重做复核。
 
 ## 计划的执行过程
 
@@ -233,11 +248,11 @@ HTTP 后台每 2 秒续约一次，有效期 6 秒，用来保证同一数据目
 
 1. 在系统临时目录创建 worktree 和分支 `roundtable/<uuid>`。
 2. 在未改动的代码上运行项目测试。失败时不调用模型，计划直接停下，除非 `spec.repairBaseline` 为 true 或目标中含 `[修复已有测试]`。此时任务之间只允许保留首次运行中已有的失败，交付前须全部通过。
-3. 按拓扑顺序逐个执行任务，`repairs.rs` 为每一稿调用 `rt_plan::runner::run_attempt`：
+3. 按拓扑顺序逐个执行任务，`task_loop.rs` 为每一稿调用 `rt_plan::runner::run_attempt`：
    1. 在改动前的副本中运行 `checks`，`new` 应失败，`keep` 应通过。
    2. 导出只含 `inputs` 和 `files` 的副本，让执行者修改。返工从上一稿开始，并附上未通过的原因。
    3. 核对改动，超出 `files` 即失败。随后固定这些文件的内容。
-   4. 在含全部已跟踪文件的副本中放入改动，运行 `checks` 和项目测试。
+   4. 在含全部已跟踪文件的副本中放入改动，运行 `checks` 和项目测试，通过后把固定的内容存为断点。
    5. 复核者检查固定的内容。`[OK]` 为通过，`[OK_WITH_NOTES]` 为通过并把建议记入 `notes`，`[DISPUTE]` 为本稿未通过。
    6. 把固定的内容写回 worktree 并提交。
 4. 全部完成后删除 worktree，保留分支，状态改为 `done`。
@@ -249,7 +264,8 @@ HTTP 后台每 2 秒续约一次，有效期 6 秒，用来保证同一数据目
 | `implementation`、`check`、`test`、`review` | 带着日志在原任务内返工，直到上限 |
 | `temporary` | 最多再调用两次，仍失败则计划停下。不计入返工 |
 | `format`（复核没有给出结论） | 最多再问复核者两次，仍没有则计划停下 |
-| `defect`、`environment`、`quota`、`login`、`safety` | 计划停下，等待用户 |
+| 能识别出限额的 `quota` | [等待额度](#等待额度)，不计入返工 |
+| `defect`、`environment`、`login`、`safety`，以及其他 `quota` 错误 | 计划停下，等待用户 |
 
 - 每项任务在手动模式下返工 1 次，自动模式下 3 次，整个计划最多 8 次。用户在界面中重试后，两个计数都重新开始。
 - 连续三稿的错误相同或内容相同，视为没有进展，提前结束返工。
@@ -260,7 +276,7 @@ HTTP 后台每 2 秒续约一次，有效期 6 秒，用来保证同一数据目
 
 草案的限制：1 到 24 个任务，每个任务最多 8 个检查，单个脚本不超过 4000 字符。起草提示词要求每项任务最多写 4 个检查。路径不能指向 `.git`、`.env*` 或 `.roundtable-checks`，也不能经过符号链接。起草时，读写冲突的任务会自动补上依赖；批准时再次校验，有冲突即拒绝。
 
-执行者只能是 `codex`、`claude` 或 `agy`（见 `scheduler.rs` 的 `assign`）。复核者不能是执行者本人，不同公司的成员优先。
+执行者只能是 `codex`、`claude` 或 `agy`（见 `scheduler.rs` 的 `assign`）。复核者不能是执行者本人，不同公司的成员优先。如果其他公司的成员只是在冷却，计划会等它恢复，不改用与执行者同公司的成员。房间里没有第二名合适的成员时直接报错，不会进入等待。
 
 ## 自动模式
 
@@ -283,6 +299,87 @@ HTTP 后台每 2 秒续约一次，有效期 6 秒，用来保证同一数据目
 - 项目仍在起草时的分支和提交上，工作区没有未提交的修改。
 
 关闭自动模式后，当前这一稿会做完，然后计划变为 `stopped`。用户在手动模式下批准的计划不受影响。合入始终由用户操作。
+
+## 等待额度
+
+额度不足不算失败。引擎保存工作、释放租约，之后再继续，等待期间不持有任何租约或锁。起草、计划、收敛和研究都支持。普通讨论和 `control.explain` 不等待，只报告大约何时恢复，由用户重新提问。
+
+| 中断的步骤 | 保留的内容 | 之后 |
+|---|---|---|
+| 起草 | 提示词（含历次草案和意见）和各项计数 | 由原作者继续，期间仍显示旧计划 |
+| 审稿（自动模式） | 已通过校验的草案 | 只重做审稿。用户也可以不等，直接批准草案 |
+| 实现 | `files` 以内的修改。只要有越界修改，就全部丢弃 | 由原成员在新会话中继续，并提示先核对文件 |
+| 任务复核 | 固定的内容，已通过 `checks` 和测试 | 校验摘要，并确认 `files` 和 `inputs` 自断点以来没有变化，再重跑检查，用新会话复核。不再调用执行者 |
+| 收敛 | 已完成的提案、互评、契约、任务稿和交付 | 同一 `runId` 从原阶段继续，只重做没有完成的步骤 |
+| 研究 | 当前阶段已交的答卷和已公开的阶段 | 只为缺少答卷的席位新开会话 |
+
+计划的规则：
+
+- 固定稿对不上时丢弃并重新实现，原因写入计划的记录。
+- 稿次退回一稿，任务标为 `interrupted`，不占用返工次数。`error` 保留上次真实的未通过原因。
+- 先执行不依赖等待项的任务。未开始且没有 `owner` 的任务可以交给其他可用成员，已开始或指定了 `owner` 的任务等待原成员。
+- 计划保存为 `stopped`。如果另有任务需要用户决定则为 `blocked`，等待同时有效。
+
+收敛的规则：
+
+- 剩余可用席位仍来自至少两家公司时继续，缺席的席位记入 `SeatAbsent` 事件和 `delivery.status.absentSeats`。它未完成的提案由他人代写会混淆身份，因此直接略过。
+- 不足两家时，先收完正在运行的调用，再进入等待。不跳过互评，也不由同公司的席位互评。等待的是能带来第二家公司的最早恢复的席位。修订某份提案时，等待该提案的作者。
+- 运行在 `RunSnapshot.waiting` 中说明等待原因，`running` 为 false，阶段不变，事件记录 `QuotaWaiting` 和 `Resumed`。
+- 取消运行、发起新运行或修订都会结束等待并删除断点。
+
+研究的规则：
+
+- 一个席位额度不足时，其他席位照常作答，全部保存后才开始等待。研究不会自行减少席位。
+- 未公开的答卷只存在断点中。快照只有席位状态和份数，答卷也不会进入其他席位的提示词。
+- 用户可以跳过等待中的席位。该阶段因此凑齐时，研究立即推进。跳过只对当前阶段有效，报告标为不完整。
+- 公开报告按 `(round, phase)` 去重，在公开后、推进前崩溃也不会重复。
+- 取消研究会立即停止正在运行的调用，并删除断点和等待记录。
+
+### 断点文件
+
+断点位于 `checkpoints/<类型>/<房间>/<目标>/`，目录权限 0700，文件权限 0600，单个断点不超过 64 MiB。
+
+| 类型 | 目标 | 文件 |
+|---|---|---|
+| `plan` | 计划版本 | `plan.json` 和各任务的目录 |
+| `draft` | 计划版本 | `draft.json` |
+| `converge` | `runId` | `run.json`：自动模式、权限、项目、成员席位和修订要求。其余内容在运行文件中 |
+| `study` | `round` | `study.json`：问题、材料、席位、已公开阶段的名称、当前答卷、失败和等待的席位 |
+
+### 更换成员
+
+`quota.replace` 由引擎检查独立性：
+
+- 计划和草案的作者不能复核自己的工作。
+- 收敛的新席位不能已在本次运行中，换人后至少仍有两家公司。原席位已交付的内容仍归原席位。没有成员的房间可以填写供应商，例如 `agy` 或 `claude-skeptic`。
+- 研究的新席位不能参与过本轮，不能与其他席位使用相同的模型，也不能使两家公司减为一家。新席位使用自己的名称和新的代号，不沿用原席位的。汇总阶段不是盲审，可以交给已参与的成员。
+
+### 何时继续
+
+| 情况 | 处理 |
+|---|---|
+| 6 小时内重置 | 重置后 60 到 90 秒自动继续 |
+| 重置时间更晚，或关闭了自动继续 | 由用户点击 |
+| 重置时间未知 | 15、30、60 分钟后各试一次 |
+| 连续三次等待后都没有得到任何模型的回答 | 变为 `needs_user` |
+| 余额不足 | 立即变为 `needs_user` |
+
+持有后台租约的进程运行唤醒器，每 15 秒按墙上时间检查一次，电脑睡眠期间到期的也能发现。认领写在数据库中，唤醒器和用户点击同时发生时也只启动一次。
+
+继续之前，引擎确认以下各项都没有变化。否则等待变为 `needs_user` 并写明原因，断点保留。
+
+- 等待记录和它指向的工作。计划还包括版本和 `specHash`
+- 项目路径。计划和草案还包括所在分支和提交，以及交付分支的提交
+- 相关成员及其模型
+- 自动模式仍然开启（仅限以自动模式批准的计划）
+
+续跑不扩大任何权限。计划仍在它的隔离副本中工作。收敛取断点与房间当前权限中较低的一个，研究始终只读。等待期间关闭自动模式的收敛，按手动模式的复核次数继续。
+
+### 写入顺序
+
+先写断点并同步到磁盘，再用一个事务保存计划和等待记录，最后释放租约。收敛的运行文件不在数据库中，因此在等待记录之后写入，仍在释放文件锁之前。中途崩溃最多留下一个无用的断点，七天后清理，不会出现没有断点的等待记录。
+
+临时 worktree 丢失时，先清掉失效的登记，再从分支重建。其中未提交的文件只有与固定稿完全一致才会还原，否则计划停下，等待用户处理。
 
 ## 新增模型入口
 
@@ -374,9 +471,8 @@ impl ProviderAdapter for ExampleCli {
             let output =
                 rt_infra::process::run(&call.program, &call.args, &request.cwd, &call.stdin, limit, &cancel)
                     .await?;
-            let diagnostics = String::from_utf8_lossy(&output.stderr);
-            if !output.status.success() && quota::quota_error(&diagnostics) {
-                bail!("额度不足")
+            if let Some(limit) = limits::cli("example", &output, &request.prompt) {
+                return Err(limit.into());
             }
             ensure!(output.status.success(), "example 调用失败 {}", output.status);
             let text = String::from_utf8(output.stdout)?;
@@ -395,7 +491,17 @@ impl ProviderAdapter for ExampleCli {
 
 新入口使用其他名称的密钥时，在这里补充。
 
-额度不足时要返回含「额度不足」的错误。研究的自动重试通过 `quota::quota_error` 识别它，不再重复调用。该命令行的提示文字不在现有规则中时，补充 `quota.rs` 的正则和测试。
+读取答案前先检查限额：命令行用 `limits::cli`，HTTP 用 `limits::checked` 代替 `error_for_status`。现有规则认不出该供应商的提示时，补充 `quota/detect.rs` 及其测试。
+
+| 结果 | 处理 |
+|---|---|
+| 120 秒以内的短时限流 | 在调用内等待，最多三次。持久会话不重复发送 |
+| `QuotaExhausted` | 账号冷却到重置时间。时间未知时依次冷却 15、30、60 分钟 |
+| `billing` 为真的 `QuotaExhausted` | 需要付费，没有重置时间 |
+
+`ProviderRegistry::get` 为每个入口加上这层拦截。账号冷却期间，调用立即失败，不启动进程。到期后每次只放行一个调用试探，成功即结束冷却。设置中的连接测试不受冷却限制，保存新的 API Key 会清除冷却。快照根据这些记录得出成员的 `health` 和 `sleepUntil`，不改动保存的成员。
+
+中断的工作如何处理，见[等待额度](#等待额度)。
 
 ### 2. 登记
 

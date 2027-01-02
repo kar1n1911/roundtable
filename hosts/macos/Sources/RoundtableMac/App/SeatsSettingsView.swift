@@ -26,6 +26,7 @@ private struct SeatsPage: View {
                     "These settings only apply to \(store.roomTitle(snapshot.room)). Without seats, the connected models do the work. Two or more active seats take their place."
                 ))
             AutoApproveCard()
+            AutoResumeCard()
             if snapshot.project != nil { PermissionPicker(snapshot: snapshot) }
             if store.isRoomLocked {
                 Hint(tr("研究或计划进行中，成员配置暂不可改。", "Member settings are locked during research and plans."))
@@ -82,10 +83,10 @@ private struct MemberCard: View {
                 Badge(Labels.role(member.role))
                 if !company.isEmpty { Badge(company, \.info) }
                 Spacer()
-                Badge(member.statusLabel, member.paused ? \.neutral : member.isHealthy ? \.good : \.warn)
+                Badge(member.statusLabel, member.paused || member.health == "cooldown" ? \.neutral : member.isHealthy ? \.good : \.warn)
             }
             Text(details).font(theme.small.monospacedDigit()).foregroundStyle(theme.muted).lineLimit(1)
-            if let reason = member.reason { Warning(reason) }
+            if let reason = member.reason { Warning(Labels.diagnostic(reason)) }
             FlowLayout {
                 if member.session == nil {
                     Picker(tr("思考", "Effort"), selection: store.effortBinding(for: member)) {

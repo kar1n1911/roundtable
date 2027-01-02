@@ -1,5 +1,6 @@
 /** The single observable source of UI state. Components read it; the controller writes server data. */
 import type {
+  AccountCooldown,
   ProjectBrief,
   ProviderInfo,
   ProviderStatus,
@@ -97,6 +98,8 @@ export interface StudioState extends Preferences {
   providers: ProviderInfo[]
   providerStatuses: ProviderStatus[]
   providerCheck: ProviderCheck
+  /** Accounts without quota, as the settings last read them. */
+  restingAccounts: AccountCooldown[]
   notice: Notice | null
   /** The open page of the settings dialog. Null while it is closed. */
   settingsTab: SettingsTab | null
@@ -142,6 +145,7 @@ const INITIAL_STATE: StudioState = {
   providers: [],
   providerStatuses: [],
   providerCheck: { checking: false, checked: false, failure: '' },
+  restingAccounts: [],
   notice: null,
   settingsTab: null,
   confirmation: null,

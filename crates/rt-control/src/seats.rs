@@ -104,7 +104,8 @@ pub(crate) fn nodes(
 }
 
 /// A ready peer that may judge the author's work. While another company is healthy only that
-/// company qualifies, even if it is busy now. Otherwise any seat except the author's does.
+/// company qualifies, even if it is busy now or its quota has to return first. Otherwise any seat
+/// except the author's does.
 pub(crate) fn reviewer(
     nodes: &[PeerNode],
     author: &str,

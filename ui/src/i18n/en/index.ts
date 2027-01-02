@@ -5,6 +5,7 @@ import { CONVERGENCE } from './convergence'
 import { CUSTOM_PROVIDER } from './custom-provider'
 import { MEMBERS } from './members'
 import { PLAN } from './plan'
+import { QUOTA } from './quota'
 import { RESEARCH } from './research'
 import { SETTINGS } from './settings'
 import { STUDIO } from './studio'
@@ -16,6 +17,7 @@ export const EN = {
   ...RESEARCH,
   ...PLAN,
   ...AUTOMATION,
+  ...QUOTA,
   ...MEMBERS,
   ...SETTINGS,
   ...CUSTOM_PROVIDER,

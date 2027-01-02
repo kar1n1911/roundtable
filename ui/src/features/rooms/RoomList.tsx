@@ -11,6 +11,9 @@ import { t } from '../../i18n'
 
 const WAITING_FOR_USER = new Set<RoomStatus>(['draft', 'blocked', 'mergeable'])
 
+const toneOf = (status: RoomStatus) =>
+  WAITING_FOR_USER.has(status) ? 'warn' : status === 'waiting' ? 'neutral' : 'good'
+
 interface RoomRowProps {
   room: string
   icon: IconName
@@ -40,7 +43,7 @@ function RoomRow({ room, icon, label, title, hint, onOpen }: RoomRowProps) {
     >
       <Icon name={icon} />
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {status ? <Badge tone={WAITING_FOR_USER.has(status) ? 'warn' : 'good'}>{ROOM_STATUS_LABELS[status]}</Badge> : hint}
+      {status ? <Badge tone={toneOf(status)}>{ROOM_STATUS_LABELS[status]}</Badge> : hint}
     </button>
   )
 }

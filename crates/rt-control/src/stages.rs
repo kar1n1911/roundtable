@@ -1,5 +1,6 @@
 use crate::{Call, ControlPlane, RoomSettings, Stage, crd::*, run_state::now};
 use anyhow::{Context, Result, bail, ensure};
+use rt_providers::quota::QuotaExhausted;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
@@ -116,7 +117,12 @@ impl ControlPlane {
         let _guard = token.clone().drop_guard();
         let answer =
             tokio::time::timeout(Duration::from_secs(300), self.executor.invoke(call, token))
-                .await??;
+                .await?
+                // The user asks again later. Nothing waits for an explanation.
+                .map_err(|error| match error.downcast_ref::<QuotaExhausted>() {
+                    Some(limit) => anyhow::anyhow!("{}，请届时再问", limit.notice()),
+                    None => error,
+                })?;
         ensure!(!answer.trim().is_empty(), "解释为空");
         let explanation = StageExplanation {
             id: uuid::Uuid::new_v4().to_string(),

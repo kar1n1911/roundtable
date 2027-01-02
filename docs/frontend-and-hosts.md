@@ -40,6 +40,28 @@ Both clients follow `room.updated` and load saved runs through the control RPCs.
 
 React draws SVG edges in [FlowGraph.tsx](../ui/src/features/convergence/FlowGraph.tsx). SwiftUI draws the graph in [ConvergenceFlowCanvas.swift](../hosts/macos/Sources/RoundtableMac/Components/ConvergenceFlowCanvas.swift). Solid lines show dependencies and dashed lines show consultations. The evidence includes each revision and review. The disagreement table pairs competing positions with decisions. Section lineage links the unified Markdown back to tasks and verifiers. Turn into Code Plan forms a team if the room has none, then drafts a plan from the goal and result. Execution requires the user's approval unless [automatic approval](backend-and-providers.md#auto-mode) applies. Merging always requires the user.
 
+## Waiting work in the UI
+
+Drafts, plans, convergence runs and studies that ran out of quota share one card, `QuotaWaitCard` in both clients. The engine decides who may take over and when work goes on, see [Waiting for quota](backend-and-providers.md#waiting-for-quota). The clients only show its answers.
+
+| Part | Content |
+|---|---|
+| Title | Who ran out of quota or credit, or that the work is resuming |
+| Line | When it resumes, when the next attempt is, or why the user has to decide. A time on another day includes the date |
+| Kept | The names in `kept`. Names a client does not know are left out |
+| Resume Now | `quota.resume` |
+| Replace Member | `quota.replace` after a confirmation, which warns when a task has to start over. Participants of the run or study are not offered |
+| Stop Waiting | `quota.stop`. Shown only while `resumeAtMs` is set |
+| Further buttons | Cancel Run for convergence, Redraft for a plan or draft in the state `needs_user` |
+
+- The card is neutral while the work waits and uses the warning color for `needs_user`. The room shows Waiting for quota or Action needed in the same way.
+- Plans show the card in the banner and on the plan page, where it takes the place of the recovery card. A `blocked` plan shows both, because its task still needs a decision.
+- A waiting run keeps its phase, so check `waiting` before treating it as active or failed. Its stages can be read, but not asked about or changed. If the record in `quotaWaits` is missing, the card still offers to cancel the run.
+- A waiting study does not lock the room. Its card is in the archive, where a resting seat can be skipped.
+- Starting a run or drafting a plan ends the one that waits. Both clients ask first (`replacing.ts`, `askToReplace`).
+- Results list `absentSeats`. Provider cards show resting accounts from `quota.status`. Advanced Seats has the checkbox for automatic resuming, which applies to all projects.
+- Keep the texts of `quota-text.ts` and `QuotaText.swift` the same. English for the reasons of the engine is in `engine-quota.ts` and `QuotaDiagnostics.swift`.
+
 ## Provider settings
 
 Click the top-bar connection pill to open **Settings → Providers**. Both clients group connected and unavailable providers, show login and version details, and let users test a model or edit its configuration. The status check runs automatically. A model request runs only when the user clicks Test.
@@ -49,7 +71,7 @@ Click the top-bar connection pill to open **Settings → Providers**. Both clien
 
 [AddCustomProvider](../ui/src/features/settings/AddCustomProvider.tsx) and [AddCustomProviderView](../hosts/macos/Sources/RoundtableMac/App/AddCustomProviderView.swift) offer HTTP presets for OpenRouter, DeepSeek, SiliconFlow, Ollama and vLLM / LiteLLM, plus OpenCode, Aider and generic stdin templates. Switching presets clears the key. Both editors preserve quoted arguments, including spaces, and pass `{model}` and `{prompt}` through to the engine. CLI fields select `stdin` or `arg` and name the key variable (`apiKeyEnv`). Manual Models edits `customModels`. Vendor Group controls cross-company review. After a save or confirmed removal (`providers.remove`), the member picker reflects the updated provider list.
 
-Advanced Seats is another settings tab for adding, pausing and editing seats, applying presets and setting project permissions. React implements it in [SeatsSettings.tsx](../ui/src/features/members/SeatsSettings.tsx) and SwiftUI in [SeatsSettingsView.swift](../hosts/macos/Sources/RoundtableMac/App/SeatsSettingsView.swift). The top bar shows a badge only when access goes beyond read-only. Clicking it opens this tab. The automatic approval checkbox comes first and is available without a project. Checking it asks for confirmation. Clearing it takes effect at once.
+Advanced Seats is another settings tab for adding, pausing and editing seats, applying presets and setting project permissions. React implements it in [SeatsSettings.tsx](../ui/src/features/members/SeatsSettings.tsx) and SwiftUI in [SeatsSettingsView.swift](../hosts/macos/Sources/RoundtableMac/App/SeatsSettingsView.swift). The top bar shows a badge only when access goes beyond read-only. Clicking it opens this tab. The automatic approval checkbox comes first and is available without a project. Checking it asks for confirmation. Clearing it takes effect at once. The checkbox for automatic resuming follows and needs no confirmation.
 
 ## macOS app
 
@@ -69,7 +91,7 @@ Paths are relative to `hosts/macos/Sources/RoundtableMac/`.
 
 | Directory | Responsibility |
 |---|---|
-| `Models/` | Protocol types, `StudioCommand`, the snapshot projections `StudyView` and `PlanView`, and pure rules for seats, stages and attachments. No UI dependencies |
+| `Models/` | Protocol types, `StudioCommand`, the snapshot projections `StudyView`, `PlanView`, `AutomationView` and `QuotaWait`, and pure rules for seats, stages and attachments. No UI dependencies |
 | `Engine/` | Engine discovery, startup and shutdown, RPC, event streaming and opening projects in external apps |
 | `State/` | One `StudioStore` shared by all views, plus system notifications |
 | `Theme/` | Palettes for four styles, cards and Liquid Glass |
@@ -94,7 +116,7 @@ Load data before waiting for the event stream. The daemon may send nothing until
 
 ### StudioStore
 
-Route all writes through `execute`. The three command classes run independently.
+Route all writes through `execute`. The `quota.*` methods have no `StudioCommand` and use `submit(_:_:)`, which has the same rules. The three command classes run independently.
 
 | Class | Commands | Scheduling |
 |---|---|---|
@@ -209,7 +231,7 @@ Orca’s `panel.tsx` starts with `system`. The panel and worker use `sidebarLoca
 |---|---|
 | `protocol/` | Types matching Rust |
 | `bridge/` | A `HostBridge` for each host |
-| `state/` | `StudioStore` holds state, `StudioController` exchanges data and `room-views.ts` parses metadata |
+| `state/` | `StudioStore` holds state, `StudioController` exchanges data `room-views.ts`, `automation.ts` and `quota.ts` parse metadata |
 | `app/` | Service setup, React hooks and window layout |
 | `components/` | Shared controls |
 | `features/` | Components grouped by feature. `convergence` holds the studio, `records` the archive and `settings` the providers |

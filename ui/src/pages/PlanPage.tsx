@@ -5,7 +5,7 @@ import { StepText } from '../components/StepText'
 import { hasSteps, splitSteps } from '../components/step-text'
 import { FailureText } from '../components/FailureText'
 import { Badge, Button, Disclosure, Hint, Prose, Row } from '../components/ui'
-import { PLAN_STATE_LABELS } from '../features/labels'
+import { PLAN_STATE_LABELS, ROOM_STATUS_LABELS } from '../features/labels'
 import { AutoModeSwitch } from '../features/automation/AutoModeSwitch'
 import { AutomationLine } from '../features/automation/AutomationLine'
 import { ApprovalGate } from '../features/plan/ApprovalGate'
@@ -15,7 +15,10 @@ import { PlanDelivery } from '../features/plan/PlanDelivery'
 import { isReplaceable } from '../features/plan/plan-drafting'
 import { needsRecovery } from '../features/plan/plan-recovery'
 import { PlanTasks } from '../features/plan/PlanTasks'
-import { type PlanView, readPlan, readStudy } from '../state/room-views'
+import { PlanWait } from '../features/quota/PlanWait'
+import type { QuotaWait } from '../protocol/types'
+import { isWaiting, planWait } from '../state/quota'
+import { type PlanView, isStudying, readPlan } from '../state/room-views'
 import { t } from '../i18n'
 
 const ATTENTION_STATUSES = new Set(['draft', 'blocked', 'failed'])
@@ -44,7 +47,7 @@ function PlanConstraints({ constraints }: { constraints: string }) {
   )
 }
 
-function PlanHeader({ plan, isDrafting }: { plan: PlanView; isDrafting: boolean }) {
+function PlanHeader({ plan, wait, isDrafting }: { plan: PlanView; wait: QuotaWait | null; isDrafting: boolean }) {
   const { controller, confirm } = useStudio()
   const { room, online } = useSnapshot()
   const askToStop = () =>
@@ -56,13 +59,20 @@ function PlanHeader({ plan, isDrafting }: { plan: PlanView; isDrafting: boolean 
     })
   const { spec, originalIdea } = plan
   const goal = spec?.goal.trim() || originalIdea.trim()
+  const isHalted = wait !== null && plan.status !== 'blocked'
   return (
     <header className="flex flex-col gap-2">
       <Row>
         <span className="font-mono text-muted">{t('计划 v{version}', { version: plan.version })}</span>
-        <Badge tone={ATTENTION_STATUSES.has(plan.status) ? 'warn' : 'good'}>
-          {PLAN_STATE_LABELS[plan.status] ?? plan.status}
-        </Badge>
+        {isHalted ? (
+          <Badge tone={isWaiting(wait) ? 'neutral' : 'warn'}>
+            {ROOM_STATUS_LABELS[isWaiting(wait) ? 'waiting' : 'blocked']}
+          </Badge>
+        ) : (
+          <Badge tone={ATTENTION_STATUSES.has(plan.status) ? 'warn' : 'good'}>
+            {PLAN_STATE_LABELS[plan.status] ?? plan.status}
+          </Badge>
+        )}
         <span className="flex-1" />
         <AutoModeSwitch />
         {plan.status === 'running' && (
@@ -75,7 +85,8 @@ function PlanHeader({ plan, isDrafting }: { plan: PlanView; isDrafting: boolean 
       {!isDrafting && <AutomationLine />}
       {goal && <PlanGoal goal={goal} />}
       {spec?.constraints.trim() && <PlanConstraints constraints={spec.constraints} />}
-      {plan.error && <FailureText text={plan.error} />}
+      {/* The card below explains a wait better than the error does. */}
+      {plan.error && !(wait && plan.status === 'stopped') && <FailureText text={plan.error} />}
       {plan.notice && <Hint>{plan.notice}</Hint>}
       {spec && originalIdea && originalIdea !== spec.goal && (
         <Disclosure summary={t('最初的想法')}>
@@ -97,13 +108,23 @@ function BackLink() {
   )
 }
 
-function PlanContent({ plan, repo, isDrafting }: { plan: PlanView; repo: string; isDrafting: boolean }) {
+interface PlanContentProps {
+  plan: PlanView
+  repo: string
+  wait: QuotaWait | null
+  isDrafting: boolean
+}
+
+function PlanContent({ plan, repo, wait, isDrafting }: PlanContentProps) {
   const awaitsApproval = plan.status === 'draft' && !isDrafting
+  // Running out of quota is no failure. Only a blocked task still needs its own decision.
+  const canRecover = needsRecovery(plan) && !isDrafting && (!wait || plan.status === 'blocked')
   return (
     <>
-      <PlanHeader plan={plan} isDrafting={isDrafting} />
+      <PlanHeader plan={plan} wait={wait} isDrafting={isDrafting} />
+      {wait && <PlanWait wait={wait} />}
       {awaitsApproval && <ApprovalGate plan={plan} repo={repo} />}
-      {needsRecovery(plan) && !isDrafting && <BlockedGate plan={plan} repo={repo} />}
+      {canRecover && <BlockedGate plan={plan} repo={repo} />}
       {plan.status === 'done' && <PlanDelivery plan={plan} />}
       {plan.spec && <PlanTasks key={JSON.stringify([repo, plan.version, plan.specHash])} plan={plan} />}
       {awaitsApproval && <RevisionForm plan={plan} repo={repo} />}
@@ -125,7 +146,7 @@ export function PlanPage() {
       </PageFrame>
     )
   }
-  if (readStudy(snapshot)?.active && plan?.status !== 'running') {
+  if (isStudying(snapshot) && plan?.status !== 'running') {
     return (
       <PageFrame>
         <BackLink />
@@ -133,12 +154,14 @@ export function PlanPage() {
       </PageFrame>
     )
   }
+  const wait = isDrafting ? null : planWait(snapshot, plan)
   return (
     <PageFrame wide>
       <BackLink />
       {isDrafting && <DraftingBanner />}
-      {plan && <PlanContent plan={plan} repo={repo} isDrafting={isDrafting} />}
-      {!plan && !isDrafting && <Hint>{t('新的代码计划从工作台的统一结果发起。')}</Hint>}
+      {plan && <PlanContent plan={plan} repo={repo} wait={wait} isDrafting={isDrafting} />}
+      {!plan && wait && <PlanWait wait={wait} />}
+      {!plan && !wait && !isDrafting && <Hint>{t('新的代码计划从工作台的统一结果发起。')}</Hint>}
     </PageFrame>
   )
 }

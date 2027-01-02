@@ -48,7 +48,7 @@ React routes all external access through `HostBridge` (`ui/src/bridge/types.ts`)
 
 Maintain the Rust, TypeScript and Swift protocol types manually using the [protocol sync checklist](docs/protocol-and-mcp.md#protocol-sync-checklist). Entity fields use camelCase. Command fields retain snake_case, including `task_id` and `spec_hash`. A fixed effort level looks like `{"fixed": "high"}`.
 
-`RoomSnapshot.metadata` has no static schema. Parse `study` and `plan` only in `ui/src/state/room-views.ts` on the web and in `StudyView.swift` and `PlanView.swift` on macOS. Parse `automation` only in `ui/src/state/automation.ts` and `AutomationView.swift`.
+`RoomSnapshot.metadata` has no static schema. Parse `study` and `plan` only in `ui/src/state/room-views.ts` on the web and in `StudyView.swift` and `PlanView.swift` on macOS. Parse `automation` only in `ui/src/state/automation.ts` and `AutomationView.swift`, and `quotaWaits` and `autoResumeQuota` only in `ui/src/state/quota.ts` and `QuotaModels.swift`.
 
 ## Adding a provider
 
@@ -91,6 +91,8 @@ ui/src/
 Data flows in one direction. Components call `controller.execute`. Results update `StudioStore`, which refreshes components subscribed to the affected state.
 
 Ordinary commands run serially within each room. Rooms proceed independently. Drafting (`generate_draft` and `revise_draft`) can take minutes. The UI tracks it separately in `store.state.drafting` so ordinary commands can proceed. Users can stop plans or cancel research at any time. A snapshot with plan status `planning` also indicates drafting in progress.
+
+Work that ran out of quota counts neither as running nor as failed. The UI shows it as waiting and leaves the room free for other work. See [Waiting for quota](docs/backend-and-providers.md#waiting-for-quota) for the rules and [Waiting work in the UI](docs/frontend-and-hosts.md#waiting-work-in-the-ui) for the interface.
 
 ### Editing the UI
 

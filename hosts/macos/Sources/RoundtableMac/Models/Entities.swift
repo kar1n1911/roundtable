@@ -74,6 +74,8 @@ struct MemberRecord: Codable, Hashable, Identifiable, Sendable {
     var health: String
     var state: String
     var reason: String?
+    /// Epoch milliseconds, set while the account of the member rests.
+    var sleepUntil: Int?
     /// Discussion turns the seat may still take for the current message.
     var credit: Int
 

@@ -174,6 +174,7 @@ enum RoomStatus: String, Sendable {
     case awaitsApproval = "待批"
     case blocked = "需处理"
     case awaitsMerge = "待合入"
+    case waiting = "等待额度"
 
     var label: String {
         switch self {
@@ -183,6 +184,7 @@ enum RoomStatus: String, Sendable {
         case .awaitsApproval: tr(rawValue, "Approval")
         case .blocked: tr(rawValue, "Action needed")
         case .awaitsMerge: tr(rawValue, "Ready to merge")
+        case .waiting: tr(rawValue, "Waiting for quota")
         }
     }
 
@@ -190,17 +192,23 @@ enum RoomStatus: String, Sendable {
 
     init?(_ snapshot: RoomSnapshot) {
         let plan = PlanView(snapshot)
-        if StudyView(snapshot)?.isActive == true {
+        if snapshot.isStudying {
             self = .studying
         } else if plan?.status == "planning" || AutomationView(snapshot).state == "planning" {
             // A draft the engine is about to approve by itself does not wait for the user.
             self = .drafting
         } else if plan?.status == "running" {
             self = .running
-        } else if let attention = plan?.attention {
-            self = attention
         } else {
-            return nil
+            let isPaused = plan?.status != "blocked" && snapshot.wait(for: plan)?.isWaiting == true
+            let waits = snapshot.quotaWaits
+            if let attention = plan?.attention, !isPaused {
+                self = attention
+            } else if !waits.isEmpty {
+                self = waits.allSatisfy(\.isWaiting) ? .waiting : .blocked
+            } else {
+                return nil
+            }
         }
     }
 }

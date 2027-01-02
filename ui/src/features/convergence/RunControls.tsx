@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { useStudio, useStudioState } from '../../app/studio'
 import { Badge, Button, Row } from '../../components/ui'
-import type { PeerNode, RunSnapshot } from '../../protocol/types'
+import type { PeerNode, RunSnapshot, RunSummary } from '../../protocol/types'
 import { engineText } from '../../state/errors'
 import { formatEventTime, joinParts, shorten } from '../labels'
 import { CompanyMark, PhaseBadge } from './bits'
@@ -41,6 +41,10 @@ function NodeChip({ node }: { node: PeerNode }) {
   )
 }
 
+/** A run that waits for quota keeps its phase, which alone would look like work in progress. */
+const runLabel = ({ phase, waiting }: RunSummary): string =>
+  joinParts(waiting && t('等待额度'), RUN_LABELS[phase] ?? phase)
+
 /** With a `placeholder`, no run is open and every one is offered. */
 export function RunSelect({ placeholder }: { placeholder?: string }) {
   const { convergence, run } = useStudio()
@@ -67,7 +71,7 @@ export function RunSelect({ placeholder }: { placeholder?: string }) {
           {joinParts(
             formatEventTime(item.startedAt),
             shorten(item.title, 40),
-            RUN_LABELS[item.phase] ?? item.phase,
+            runLabel(item),
           )}
         </option>
       ))}
@@ -98,13 +102,15 @@ function RevisionOrigin({ run }: { run: RunSnapshot }) {
 export function RunStatus({ run }: { run: RunSnapshot }) {
   const hasChoice = useStudioState((state) => state.convergence.runs.length > 1)
   const isDone = run.charter.status.phase === 'Completed'
-  const nodes = run.running ? run.nodes : run.nodes.filter(({ status }) => status.state === 'Degraded')
+  const isOpen = run.running || run.waiting !== undefined
+  const nodes = isOpen ? run.nodes : run.nodes.filter(({ status }) => ['Degraded', 'CoolingDown'].includes(status.state))
   if (!hasChoice && isDone && !run.revisedTarget && !nodes.length) return null
   return (
     <Row className="gap-x-4 text-[12.5px]">
       <RunSelect />
       {!isDone && (
         <span className="flex items-center gap-2" role="status">
+          {run.waiting && <Badge>{t('等待额度')}</Badge>}
           <PhaseBadge labels={RUN_LABELS} phase={run.charter.status.phase} />
           <RunTime run={run} />
         </span>

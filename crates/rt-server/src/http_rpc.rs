@@ -57,6 +57,12 @@ async fn accept_loop(listener: TcpListener, service: AppService, ui: PathBuf) ->
     renew()?;
     let _lease = ListenerLease { state: &service.state, owner: &owner };
     service.state.reset_permissions()?;
+    // Leftover files must not keep the daemon from starting.
+    if let Err(error) = service.clean_quota_records() {
+        eprintln!("清理额度断点失败: {error:#}");
+    }
+    // Declared after the lease, so it stops first.
+    let _waker = crate::quota::Waker::start(service.clone());
     loop {
         let (socket, _) = tokio::select! {
             _ = heartbeat.tick() => {

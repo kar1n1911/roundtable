@@ -60,11 +60,28 @@ pub fn parse_events(text: &str, request: &Request) -> Result<String> {
             Some("item.completed") if event["item"]["type"] == "agent_message" => {
                 last = event["item"]["text"].as_str().map(String::from)
             }
-            Some("turn.failed") => bail!("Codex 会话失败"),
+            Some("turn.failed") => {
+                if let Some(limit) = limits::failure(&event["error"].to_string()) {
+                    return Err(limit.into());
+                }
+                bail!("Codex 会话失败")
+            }
             _ => {}
         }
     }
     last.context("没有收到 Codex 终稿")
+}
+/// Why the last turn of a `--json` run failed. Other events can hold the text of the answer.
+pub fn failed_turn(stdout: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(stdout);
+    text.lines().rev().find_map(|line| {
+        let event: serde_json::Value = serde_json::from_str(line).ok()?;
+        match event["type"].as_str()? {
+            "turn.failed" => Some(event["error"].to_string()),
+            "error" => Some(event.to_string()),
+            _ => None,
+        }
+    })
 }
 #[test]
 fn captures_thread() {

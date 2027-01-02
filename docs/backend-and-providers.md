@@ -9,6 +9,7 @@ The Rust engine consists of nine crates in the Cargo workspace under `crates/`. 
 - [Concurrency and locking](#concurrency-and-locking)
 - [Plan execution](#plan-execution)
 - [Auto mode](#auto-mode)
+- [Waiting for quota](#waiting-for-quota)
 - [Adding a provider](#adding-a-provider)
 - [Environment variables](#environment-variables)
 
@@ -34,6 +35,9 @@ This crate defines entities, roles, reasoning effort and commands. It performs n
 | `storage/rooms_repo.rs` | Messages and tasks in `rooms.db`, including task transition rules |
 | `storage/reports.rs` | Publishing and reading research reports |
 | `storage/state_repo.rs` | Key-value storage in `scheduler.db` for leases, members, permissions, studies and plans |
+| `storage/quota_repo.rs` | Resting accounts and the auto-resume setting in `scheduler.db` |
+| `storage/wait_repo.rs` | Waiting work, its claims and the transaction that saves a plan with its wait |
+| `storage/checkpoint.rs` | Private files under `checkpoints/` for interrupted work |
 | `git.rs` | `GitRepo` operations on worktrees, diffs and fast-forward merges |
 | `process.rs` | Direct subprocess execution without a shell, with timeouts and cancellation |
 | `platform.rs` | Executable lookup on `PATH` and child environment filtering |
@@ -49,7 +53,8 @@ This crate defines entities, roles, reasoning effort and commands. It performs n
 | `registry.rs` | `ProviderRegistry` registration for all providers |
 | `adapters/` | One file per provider (six in total). `Builtin` in `mod.rs` dispatches by ID |
 | `reply_parser.rs` | Extraction of a JSON object or a final answer inside `<roundtable-final>` tags |
-| `quota.rs` | Detection of quota errors in diagnostic text |
+| `adapters/limits.rs` | Reading limits from CLI output and HTTP responses |
+| `quota/` | `detect.rs` classifies limits, `reset.rs` and `clock.rs` read reset times, `guard.rs` stops calls to resting accounts |
 
 ### rt-team
 
@@ -80,7 +85,8 @@ This crate defines entities, roles, reasoning effort and commands. It performs n
 | `gates.rs` | Acceptance checks, project tests and the baseline test run |
 | `baseline.rs` | Comparing failed tests with those that failed before the plan |
 | `failure.rs` | Failure kinds, review verdicts, log truncation and key redaction |
-| `runner.rs` | One attempt at a task, from implementation through checks and review to the commit |
+| `runner.rs`, `steps.rs` | One attempt at a task: implement, check, freeze, review and commit |
+| `checkpoint.rs` | Saving and verifying frozen drafts and partial changes |
 | `delivery.rs` | Delivery diff and local merge |
 | `collaboration.rs` | Requests between implementers. Tests cover these requests, but the runner does not use them yet |
 
@@ -90,9 +96,10 @@ Each resource has `meta` (kind, name, generation and resource version), `spec` a
 
 - `room.rs` and `seats.rs` resolve explicit nodes first, including role aliases such as `claude-skeptic`. Otherwise the service uses all available room members except paused or excluded seats. With fewer than two it defaults to Claude (`claude-opus-5-6`) and Codex (`gpt-6.3-astra`). Empty model fields use these defaults. Roles on one runtime retain their provider affiliation. Each call uses a fresh session, room permissions and the project directory or current directory.
 - `controllers.rs` leases ready peers for independent proposals and anonymous critiques. A synthesizer resolves disputes and produces a contract. `parse.rs` rejects missing dependencies and cycles in the two or three tasks.
-- `work.rs` schedules independent tasks concurrently. A dependent worker can consult an upstream owner. Review waits for another company if healthy, then falls back to another seat or a fresh self-review if only one survives. A second dispute records `ReviewLimit` and the output proceeds without a passing verification credit. Provider failure releases the lease and degrades the node. Final synthesis preserves section lineage.
+- `work.rs` schedules independent tasks concurrently. A dependent worker can consult an upstream owner. Review waits for another company while one is healthy. Once all others have failed for good, another seat of the same company reviews, or a fresh session if only one seat survives. A second dispute records `ReviewLimit` and the output proceeds without a passing verification credit. An ordinary failure releases the lease and marks the node `Degraded`. An exhausted quota marks it `CoolingDown`. Such a seat still counts as a company, so it never causes reviews within one company. See [Waiting for quota](#waiting-for-quota). Final synthesis preserves section lineage.
 - `store.rs` atomically replaces `control-runs/<room>/<runId>.json` under the data directory before each notification. A file lock limits each room to one active run across processes. Different rooms can run concurrently. `main` also reads legacy `control-runs/<runId>.json` files. An interrupted run without an owner appears as failed.
 
+- `launch.rs` runs the engine in the background. `waiting.rs` decides whether a run has to wait. `resume.rs` continues or ends a waiting run and replaces its seats.
 - `project.rs` scans a project for at most 20 ms to build `ProjectBrief` and copies a finished run into a new project. Analysis runs always use read-only access.
 - `stages.rs` answers questions about one stage in a fresh read-only session. `revision.rs` resets a stage and everything that depends on it, then launches a new run with `parentRunId` and `revisedTarget`.
 
@@ -115,11 +122,12 @@ If none is connected, the request fails with “没有已连接的模型” (no 
 | `rpc.rs` | RPC method table |
 | `http_rpc.rs` | HTTP, SSE, static assets, daemon lease and shutdown signals |
 | `discussion.rs` | Posting messages, calling selected members and applying their actions |
-| `studies.rs` | Starting research and saving progress |
+| `studies.rs` | Starting research, saving progress and stopping its calls |
 | `drafting.rs`, `draft.rs`, `plans.rs` | Plan drafting, revision, approval and merge |
+| `quota/` | `policy.rs` sets the time to go on, `pause.rs` saves waiting work, `waker.rs` and `resume.rs` continue it, `rpc.rs` has the commands |
 | `plan_recovery.rs` | Retrying or dropping blocked tasks and rewriting failed plans |
-| `execution.rs` | Starting and resuming approved plans |
-| `repairs.rs`, `attempt.rs` | The task loop, repair limits and seats for one attempt |
+| `execution.rs`, `worktree.rs` | Starting and resuming approved plans, rebuilding a lost worktree |
+| `repairs.rs`, `task_loop.rs`, `attempt.rs` | Task order, the repair loop of one task and the seats for one attempt |
 | `automation.rs`, `draft_review.rs` | Auto mode state, model calls with retries and the independent draft review |
 | `mcp_stdio.rs`, `tools.rs` | MCP transport and 11 tools |
 | `config.rs` | Detecting and writing MCP configuration for external clients |
@@ -153,9 +161,11 @@ The data directory defaults to `~/.orca-roundtable`. Override it with `--data-di
 ~/.orca-roundtable/
   rooms.db              Messages, tasks and published reports
   scheduler.db          Key-value store
+  checkpoints/          Private state of interrupted work
   oauth/session.json    ChatGPT credentials written by the 1.x login script
   scratch/              Working directory for rooms without a project
   plan-<room>.lock      Held by the process that drafts or runs the plan
+  study-<room>.lock     Held by the process that runs the study
 ```
 
 Both SQLite databases use WAL mode and wait up to five seconds for a lock.
@@ -186,6 +196,9 @@ The only table, `kv(k, v)`, stores JSON values.
 | `rust/plan-lease/<room>` | Generation number of the plan lease |
 | `rust/automation/<room>` | Whether auto mode is on for the room |
 | `rust/automation/allow_auto_approve` | Whether drafts may be approved automatically, for all rooms |
+| `rust/quota/<provider>/<pool>` | Cooldown of an account and the probe in flight |
+| `rust/quota/auto_resume` | Whether waiting work may go on by itself, for all rooms. Defaults to true |
+| `rust/wait/<room>/<kind>` | Work that waits for quota. `kind` is `draft`, `plan`, `study` or `converge` |
 | `rust/workflows/<room>` | Custom workflows |
 | `project/<room>` | Project path |
 | `recent-projects` | Eight most recently opened directories |
@@ -202,7 +215,7 @@ A project room ID consists of `proj_` followed by the first 24 hexadecimal digit
 |---|---|
 | `room_lock(room)` | Serializes ordinary writes and workflow edits within one room. The `mutations` map holds weak references to these locks |
 | `installs` | Serializes `mcp.install` independently |
-| `studies` and `plans` | Hold control channels or cancellation tokens for active work by room. Busy rooms reject member commands and new studies or plans |
+| `studies` and `plans` | Hold control channels and cancellation tokens for active work by room. Busy rooms reject member commands and new studies or plans |
 | `events` (broadcast capacity 256) | Notifies SSE subscribers and the desktop app of room changes |
 
 - Snapshot reads, workflow and MCP target lists, room switches, plan stops and research controls (cancel, skip, retry) bypass the room lock. Directory opening and parallel provider discovery finish before the service locks the room.
@@ -221,9 +234,11 @@ Before drafting, running or merging, a process locks `plan-<room>.lock` and incr
 
 ### Recovery after restart
 
-Studies and plans run only in the process that started them. They do not resume by themselves after a restart. Clear a stale study with `research.cancel`, which marks it `cancelled`.
+Studies, convergence runs and plans run only in the process that started them. They do not resume by themselves after a restart, except when they [wait for quota](#waiting-for-quota).
 
-A plan marked `running` or `planning` without a lease holder becomes `stopped` at the next snapshot. An interrupted revision restores the previous draft. A stopped plan with a `building` branch can continue. Send `approve` with the same version and hash, or `decide_blocked_task` if a task is blocked. Integrated commits are kept. The unfinished attempt starts again without using up a repair.
+A study saves a checkpoint after every answer. If its process dies, it goes on from there once the user retries or skips a seat, and only seats without an answer are called. Clear a study that is no longer needed with `research.cancel`, which marks it `cancelled`. A convergence run that was cut off still appears as failed.
+
+A plan marked `running` or `planning` without a lease holder becomes `stopped` at the next snapshot. An interrupted revision restores the previous draft. A stopped plan with a `building` branch can continue. Send `approve` with the same version and hash, or `decide_blocked_task` if a task is blocked. Integrated commits are kept. The unfinished attempt starts again without using up a repair. If it had already passed its checks, only the review is repeated.
 
 ## Plan execution
 
@@ -231,11 +246,11 @@ A plan marked `running` or `planning` without a lease holder becomes `stopped` a
 
 1. Create a worktree in the system temporary directory and a branch named `roundtable/<uuid>`.
 2. Run the project tests on the unchanged code. If they fail, the plan stops before any model call, unless `spec.repairBaseline` is true or the goal contains `[修复已有测试]`. Then only failures named in that first run may remain between tasks, and all tests must pass before delivery.
-3. Run tasks one at a time in topological order. `repairs.rs` calls `rt_plan::runner::run_attempt` for each attempt.
+3. Run tasks one at a time in topological order. `task_loop.rs` calls `rt_plan::runner::run_attempt` for each attempt.
    1. Run `checks` on an unchanged copy. Each `new` check must fail and each `keep` check must pass.
    2. Export only `inputs` and `files` for the implementer to work on. A repair starts from the previous attempt and includes the reason it failed.
    3. Reject changes outside `files`. Freeze the resulting file contents.
-   4. Apply the changes to a copy containing all tracked files. Run `checks` and the project tests.
+   4. Apply the changes to a copy containing all tracked files. Run `checks` and the project tests. Save the frozen contents as a checkpoint.
    5. Have the reviewer inspect the frozen contents. `[OK]` passes. `[OK_WITH_NOTES]` passes and stores the suggestions in `notes`. `[DISPUTE]` fails the attempt.
    6. Write those exact contents to the worktree and commit.
 4. After all tasks finish, remove the worktree, keep the branch and set the status to `done`.
@@ -247,7 +262,8 @@ A plan marked `running` or `planning` without a lease holder becomes `stopped` a
 | `implementation`, `check`, `test`, `review` | Repair the same task with the log, up to the limit |
 | `temporary` | Repeat the call up to two more times, then stop the plan. Does not count as a repair |
 | `format` (no review verdict) | Ask the reviewer again up to two more times, then stop the plan |
-| `defect`, `environment`, `quota`, `login`, `safety` | Stop the plan and wait for the user |
+| `quota` with a recognized limit | [Wait for quota](#waiting-for-quota). Does not count as a repair |
+| `defect`, `environment`, `login`, `safety`, other `quota` errors | Stop the plan and wait for the user |
 
 - Each task gets one repair in manual mode and three in auto mode. The whole plan gets eight. Retrying from the UI resets both counts.
 - Three attempts in a row with the same error or the same content count as no progress and end the repairs early.
@@ -258,7 +274,7 @@ The worktree remains available while the plan is `blocked` or `stopped`.
 
 Each draft has 1 to 24 tasks, up to eight checks per task and at most 4,000 characters per script. The drafting prompt asks for at most four checks per task. Paths must avoid `.git`, `.env*` and `.roundtable-checks` and cannot traverse symlinks. Drafting adds dependencies to resolve read/write conflicts. Approval checks again and rejects unresolved conflicts.
 
-Only `codex`, `claude` and `agy` can implement tasks (see `assign` in `scheduler.rs`). The reviewer must be a different member, preferably from another company.
+Only `codex`, `claude` and `agy` can implement tasks (see `assign` in `scheduler.rs`). The reviewer must be a different member, preferably from another company. If the only member of another company is resting, the plan waits for it instead of using a colleague of the author. A room without a second suitable member gets an error and never waits.
 
 ## Auto mode
 
@@ -281,6 +297,87 @@ The engine approves a draft itself only if all of these hold.
 - The project is on the branch and commit the draft was written for, with a clean working tree.
 
 Turning auto mode off lets the current attempt finish, then the plan becomes `stopped`. A plan the user approved in manual mode keeps running. Merging always waits for the user.
+
+## Waiting for quota
+
+Running out of quota does not count as a failure. The engine saves the work, releases the lease and goes on later. No lease or lock is held in between. This covers drafts, plans, convergence and research. Discussions and `control.explain` do not wait. They report roughly when the quota returns, and the user asks again.
+
+| Interrupted step | What is kept | What happens afterwards |
+|---|---|---|
+| Drafting | The prompt with earlier drafts and objections, and the counters | The same author continues. The older plan stays visible meanwhile |
+| Draft review (auto mode) | The valid draft | Only the review is repeated. The user can approve the draft without waiting |
+| Implementation | Changes inside `files`. Any other change discards all of them | The same member continues in a new session and is told to check the files first |
+| Task review | The frozen contents, which already passed `checks` and the tests | After verifying the digest, and that `files` and `inputs` are unchanged since the checkpoint, the engine repeats the checks and a new review session. The author is not called |
+| Convergence | Finished proposals, critiques, contract, task attempts and delivery | The same `runId` goes on in the same phase and repeats only unfinished steps |
+| Research | Submitted answers of the current phase, and published phases | Only seats without an answer are called, each in a new session |
+
+Rules for plans:
+
+- A frozen draft that no longer matches is discarded and written again. The log of the plan names the reason.
+- The attempt goes back by one and becomes `interrupted`, so no repair is used up. `error` keeps the last real rejection.
+- Tasks that do not depend on a waiting one run first. Tasks that have not started and have no `owner` can go to another available member. Started tasks and tasks with an `owner` wait for their member.
+- The plan is stored as `stopped`. If another task needs a decision it is `blocked`, and the wait continues beside it.
+
+Rules for convergence:
+
+- The run goes on while the available seats still come from at least two companies. Absent seats appear in `SeatAbsent` events and in `delivery.status.absentSeats`. An unfinished proposal of such a seat is left out, because nobody else may write under its name.
+- With fewer than two companies, the run first collects the calls in flight and then waits. It never skips critiques and never lets one company review itself. It waits for the earliest seat that brings a second company. When one proposal is being revised, it waits for the author of that proposal.
+- `RunSnapshot.waiting` tells why the run stands still. `running` is false and the phase stays. `QuotaWaiting` and `Resumed` events record it.
+- Cancelling the run, starting another one or revising a stage ends the wait and deletes the checkpoint.
+
+Rules for research:
+
+- When one seat runs out, the others still answer. The wait starts after all of their answers are saved. A study never drops a seat by itself.
+- Unpublished answers exist only in the checkpoint. Snapshots show the state of each seat and the number of answers, and no prompt of another seat contains them.
+- The user can skip a waiting seat. If that completes the phase, the study moves on at once. A skip applies to the current phase only, and the report is marked as incomplete.
+- Published reports are unique by `(round, phase)`, so a crash between publishing and moving on repeats nothing.
+- Cancelling stops the calls in flight at once and deletes the checkpoint and the wait.
+
+### Checkpoint files
+
+Checkpoints are in `checkpoints/<kind>/<room>/<target>/`. Folders have mode 0700 and files 0600. One checkpoint holds at most 64 MiB.
+
+| Kind | Target | Files |
+|---|---|---|
+| `plan` | Plan version | `plan.json` and one folder per task |
+| `draft` | Plan version | `draft.json` |
+| `converge` | `runId` | `run.json` with auto mode, permission, project, member seats and the revision. Everything else is in the run file |
+| `study` | `round` | `study.json` with the question, materials, seats, names of published phases, current answers, and failed and waiting seats |
+
+### Replacing a member
+
+The engine checks independence for `quota.replace`.
+
+- The author of a plan task or draft cannot review that work.
+- A new convergence seat must not be part of the run yet, and two companies have to remain. Work that the former seat delivered stays in its name. Rooms without members can name a provider, such as `agy` or `claude-skeptic`.
+- A new research seat must not have taken part in the round, must not use the same model as another seat, and must not reduce two companies to one. It uses its own name and a new label. The summary is not a blind phase, so an existing participant can take it over.
+
+### When work goes on
+
+| Case | Next step |
+|---|---|
+| Reset within six hours | Automatic, 60 to 90 seconds after the reset |
+| Later reset, or automatic resuming turned off | The user clicks |
+| Unknown reset | Attempts after 15, 30 and 60 minutes |
+| Three waits in a row without an answer from any model | `needs_user` |
+| Balance used up | `needs_user` at once |
+
+The waker runs while a process holds the daemon lease. It compares wall-clock times every 15 seconds, so it also notices resets that passed during sleep. A claim in the database makes sure that the waker and a click start the work only once.
+
+Before going on, the engine checks that all of this is unchanged. Otherwise the wait becomes `needs_user` with the reason, and the checkpoint stays.
+
+- The wait and the work it points to. For plans this includes the version and `specHash`
+- The project path. For plans and drafts also its branch and commit, and the commit of the delivery branch
+- The members involved, including their models
+- Auto mode, if the plan was approved with it
+
+Resuming extends no permission. Plans work in their isolated copy as before. Convergence uses the lower of the saved and the present room permission, and research is always read-only. If auto mode was turned off in the meantime, a convergence run goes on with the review limit of manual mode.
+
+### Order of writes
+
+The checkpoint is written and synced first. Then one transaction saves the plan and its wait. The lease is released last. The run file of a convergence run is outside the database, so it is written after the wait, but still before the file lock is released. A crash can leave an unused checkpoint, which is deleted after seven days, but never a wait without one.
+
+If the temporary worktree disappeared, its stale registration is removed and the worktree is rebuilt from the branch. Uncommitted files in it are undone only if they match a frozen draft exactly. Otherwise the plan stops for the user.
 
 ## Adding a provider
 
@@ -370,9 +467,8 @@ impl ProviderAdapter for ExampleCli {
             let output =
                 rt_infra::process::run(&call.program, &call.args, &request.cwd, &call.stdin, limit, &cancel)
                     .await?;
-            let diagnostics = String::from_utf8_lossy(&output.stderr);
-            if !output.status.success() && quota::quota_error(&diagnostics) {
-                bail!("额度不足")
+            if let Some(limit) = limits::cli("example", &output, &request.prompt) {
+                return Err(limit.into());
             }
             ensure!(output.status.success(), "example 调用失败 {}", output.status);
             let text = String::from_utf8(output.stdout)?;
@@ -391,7 +487,17 @@ Pass prompts through stdin to avoid argument length limits and exposure in proce
 
 Extend the filter if your provider uses other credential names.
 
-For exhausted quota, return an error containing `额度不足`. The research retry loop recognizes it through `quota::quota_error` and stops retrying. Add a regex and tests in `quota.rs` if the existing patterns miss your CLI's diagnostics.
+Check for limits before reading the answer. Use `limits::cli` for a CLI and `limits::checked` instead of `error_for_status` for HTTP. If the existing patterns miss your provider's message, extend `quota/detect.rs` and its tests.
+
+| Result | Handling |
+|---|---|
+| Short rate limit, up to 120 seconds | The guard waits inside the call, up to three times. Persistent sessions are not repeated |
+| `QuotaExhausted` | The account rests until the reset time, or 15, 30 and 60 minutes when the time is unknown |
+| `QuotaExhausted` with `billing` | Needs a payment. There is no reset time |
+
+`ProviderRegistry::get` wraps every adapter in this guard. While an account rests, calls fail immediately without starting a process. Afterwards one call at a time tests the account. A success ends the cooldown. The connection test in the settings ignores it, and saving a new API key clears it. Snapshots derive `health` and `sleepUntil` of members from these records without changing the saved members.
+
+See [Waiting for quota](#waiting-for-quota) for what happens to the interrupted work.
 
 ### 2. Register the adapter
 

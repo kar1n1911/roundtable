@@ -152,6 +152,29 @@ extension RpcClient {
     }
 }
 
+/// Resting accounts and the work that waits for them. Only the user decides here, so MCP has none of it.
+extension RpcClient {
+    func quotaStatus() async throws -> QuotaStatus {
+        try await call("quota.status", Params())
+    }
+
+    func setAutoResumeQuota(_ isEnabled: Bool) async throws -> QuotaStatus {
+        try await call("quota.set_auto_resume", ["enabled": isEnabled])
+    }
+
+    func resumeQuota(room: String, waitID: String) async throws -> RoomSnapshot {
+        try await call("quota.resume", ["room": room, "waitId": waitID])
+    }
+
+    func stopQuota(room: String, waitID: String) async throws -> RoomSnapshot {
+        try await call("quota.stop", ["room": room, "waitId": waitID])
+    }
+
+    func replaceQuota(room: String, waitID: String, member: String) async throws -> RoomSnapshot {
+        try await call("quota.replace", ["room": room, "waitId": waitID, "member": member])
+    }
+}
+
 extension RpcClient {
     func projectBrief(room: String) async throws -> ProjectBrief {
         try await call("control.project_brief", ["room": room])

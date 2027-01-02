@@ -1,6 +1,7 @@
 use crate::{AppService, rpc::field};
 use anyhow::{Context, Result, bail, ensure};
 use rt_protocol::*;
+use rt_research::runner::Control;
 use serde_json::{Value, json};
 use tokio::time::{Duration, Instant, sleep};
 impl AppService {
@@ -133,9 +134,13 @@ impl AppService {
             // Only this closed pair of draft commands is available to MCP.
             let lock = self.room_lock(room);
             self.plan(room, command, lock.lock().await, None).await?;
+            if let Some(wait) = self.draft_wait(room)? {
+                return Ok(json!({"room":room,"round":format!("plan-{}",wait.target),"status":"waiting_quota"}));
+            }
             let version = self.load_plan(room)?.version;
             return Ok(json!({"room":room,"round":format!("plan-{version}"),"status":"needs_approval"}));
         }
+        self.refuse_replacing(room, WaitKind::Study)?;
         let start = json!({
             "action":"start","room":room,"question":text,
             "participants":args.get("participants").cloned().unwrap_or(json!([])),
@@ -144,16 +149,32 @@ impl AppService {
         let snapshot = self.command(StudioCommand::Research(serde_json::from_value(start)?)).await?;
         Ok(json!({"room":room,"round":snapshot.metadata["study"]["round"],"status":"pending"}))
     }
+    /// Tools cannot push aside work that waits for the user or for quota.
+    pub(crate) fn refuse_replacing(&self, room: &str, kind: WaitKind) -> Result<()> {
+        let waits = self.state.quota_waits(Some(room))?;
+        ensure!(waits.iter().all(|wait| wait.kind != kind), "该房间有工作正在等待额度，请由用户继续或先取消");
+        Ok(())
+    }
     async fn control(&self, room: &str, args: &Value) -> Result<Value> {
-        let action = match field(args, "operation")? {
-            "retry" => "retry_seat",
-            "skip" => "skip_seat",
-            "cancel" => "cancel",
+        let round = field(args, "round")?;
+        let member = || Ok::<_, anyhow::Error>(field(args, "member")?.to_string());
+        match field(args, "operation")? {
+            "retry" => self.steer_running(room, round, Control::Retry(member()?)).await?,
+            "skip" => self.steer_running(room, round, Control::Skip(member()?)).await?,
+            "cancel" => {
+                let action = ResearchCommand::Cancel { room: room.into(), round: round.into() };
+                self.command(StudioCommand::Research(action)).await?;
+            }
             _ => bail!("操作无效"),
-        };
-        let command = json!({"action":action,"room":room,"round":args["round"],"member":args["member"]});
-        self.command(StudioCommand::Research(serde_json::from_value(command)?)).await?;
+        }
         Ok(json!({"room":room,"status":"sent"}))
+    }
+    /// A draft that has nothing to show yet.
+    fn draft_wait(&self, room: &str) -> Result<Option<QuotaWait>> {
+        let waits = self.state.quota_waits(Some(room))?;
+        Ok(waits.into_iter().find(|wait| {
+            wait.kind == WaitKind::Draft && wait.stage == crate::quota::pause::PLANNING
+        }))
     }
     fn brief(&self, room: &str) -> Result<Value> {
         let Some(mut plan) = self.state.load_plan_state::<Value>(room)? else { return Ok(Value::Null) };
@@ -183,6 +204,16 @@ impl AppService {
             return Ok(json!({"status":if events.is_empty(){"pending"}else{"done"},"events":events}));
         }
         let plan = self.brief(room)?;
+        // Read only. Tools can see the wait but never end it.
+        let waits = self.state.quota_waits(Some(room))?;
+        let held = |kind, wait: &&QuotaWait| wait.kind == kind && wait.state != WaitState::NeedsUser;
+        if let Some(wait) = waits.iter().find(|wait| held(WaitKind::Draft, wait))
+            && round.is_some_and(|id| id == format!("plan-{}", wait.target))
+            && !self.plans.lock().contains_key(room)
+            && (plan["status"] != "draft" || plan["version"] != json!(wait.target.parse::<u32>().ok()))
+        {
+            return Ok(json!({"room":room,"status":"waiting_quota","resumeAtMs":wait.resume_at_ms}));
+        }
         if round.is_some_and(|id| id.starts_with("plan-")) || round.is_none() && !plan.is_null() {
             ensure!(
                 !plan.is_null() && round.is_none_or(|id| id == format!("plan-{}", plan["version"])),
@@ -192,6 +223,7 @@ impl AppService {
                 Some("draft") if self.plans.lock().contains_key(room) => "pending",
                 Some("draft") => "needs_approval",
                 Some("running" | "planning") => "pending",
+                Some("stopped") if waits.iter().any(|wait| held(WaitKind::Plan, &wait)) => "waiting_quota",
                 _ => plan["status"].as_str().unwrap_or("unknown"),
             };
             return Ok(json!({"room":room,"plan":plan,"status":status}));
@@ -202,6 +234,12 @@ impl AppService {
             return Ok(json!({"status":"done","documents":report.documents}));
         }
         ensure!(study["round"] == id, "未找到轮次");
+        let waiting = waits.iter().find(|wait| wait.kind == WaitKind::Study && wait.target == id);
+        if let Some(wait) = waiting.filter(|wait| wait.state != WaitState::Resuming) {
+            return Ok(json!({
+                "status":"waiting_quota","resumeAtMs":wait.resume_at_ms,"reason":wait.reason,"study":study
+            }));
+        }
         let status = if study["phase"] == "cancelled" {
             "cancelled"
         } else if study["failed"].as_array().is_some_and(|items| !items.is_empty()) {

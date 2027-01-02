@@ -13,6 +13,7 @@ import type {
   WorkflowMode,
 } from '../protocol/types'
 import { readAutomation } from './automation'
+import { isWaiting, planWait, studyWait, waitsOf } from './quota'
 import {
   asNumber,
   asRecord,
@@ -28,6 +29,10 @@ export interface StudySeatView {
   reason: string
   attempts: number
   needsRetry: boolean
+  /** The answer of this stage is in. */
+  submitted: boolean
+  /** When the account of a resting seat returns, if known. */
+  resetAtMs: number | null
 }
 
 export interface StudyView {
@@ -113,6 +118,8 @@ function readStudySeat(record: JsonRecord): StudySeatView {
     reason: asText(record.reason),
     attempts: asNumber(record.attempts) ?? 0,
     needsRetry: state === '需重试' || state === 'failed',
+    submitted: record.submitted === true,
+    resetAtMs: asNumber(record.resetAtMs),
   }
 }
 
@@ -228,9 +235,15 @@ export function readPlan(snapshot: RoomSnapshot): PlanView | null {
   }
 }
 
+/** False while the study waits for quota, because the room is free until it goes on. */
+export function isStudying(snapshot: RoomSnapshot): boolean {
+  const study = readStudy(snapshot)
+  return study?.active === true && !studyWait(snapshot, study.round)
+}
+
 /** A running study or plan locks the discussion and the task board. */
 export function isRoomBusy(snapshot: RoomSnapshot): boolean {
-  return readStudy(snapshot)?.active === true || readPlan(snapshot)?.status === 'running'
+  return isStudying(snapshot) || readPlan(snapshot)?.status === 'running'
 }
 
 /**
@@ -248,17 +261,22 @@ export const IDEA_ROOM = 'main'
 
 /** Only one run works at a time, but an older one may be on screen meanwhile. */
 export const hasActiveRun = (runs: RunSummary[]): boolean =>
-  runs.some(({ finishedAt, phase }) => !finishedAt && !['Idle', 'Completed', 'Failed'].includes(phase))
+  runs.some(({ finishedAt, phase, waiting }) => !finishedAt && !waiting && !['Idle', 'Completed', 'Failed'].includes(phase))
 
-export type RoomStatus = PlanAttention | 'studying' | 'planning' | 'running'
+export type RoomStatus = PlanAttention | 'studying' | 'planning' | 'running' | 'waiting'
 
 /** What is going on in the room, or null. `ROOM_STATUS_LABELS` has the texts. */
 export function roomStatus(snapshot: RoomSnapshot): RoomStatus | null {
-  if (readStudy(snapshot)?.active) return 'studying'
+  if (isStudying(snapshot)) return 'studying'
   const plan = readPlan(snapshot)
   if (isPlanning(snapshot)) return 'planning'
   if (plan?.status === 'running') return 'running'
-  return planAttention(plan)
+  const wait = planWait(snapshot, plan)
+  const attention = plan?.status !== 'blocked' && isWaiting(wait) ? null : planAttention(plan)
+  if (attention) return attention
+  const waits = waitsOf(snapshot)
+  if (waits.some(({ state }) => state === 'needs_user')) return 'blocked'
+  return waits.length ? 'waiting' : null
 }
 
 export function planAttention(plan: PlanView | null): PlanAttention | null {

@@ -3,6 +3,7 @@ use rt_protocol::RoleId::*;
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 #[derive(Default, Clone)]
 pub struct ProviderRegistry {
+    ledger: Option<Arc<dyn quota::QuotaLedger>>,
     registered: BTreeMap<String, Arc<dyn ProviderAdapter>>,
     dir: Option<PathBuf>,
 }
@@ -30,6 +31,11 @@ impl ProviderRegistry {
         registry.dir = Some(dir);
         registry
     }
+    /// Shares cooldowns with everyone who uses the same ledger.
+    pub fn with_ledger(mut self, ledger: Arc<dyn quota::QuotaLedger>) -> Self {
+        self.ledger = Some(ledger);
+        self
+    }
     pub fn register(&mut self, adapter: Arc<dyn ProviderAdapter>) {
         self.registered.insert(adapter.metadata().id, adapter);
     }
@@ -40,16 +46,17 @@ impl ProviderRegistry {
             other => other,
         };
         if let Some(adapter) = self.registered.get(id) {
-            return Some(adapter.clone());
+            return Some(quota::guarded(id, adapter.clone(), self.ledger.clone()));
         }
         let dir = self.dir.as_ref()?;
         let cfg = config::get(dir, id).ok()?;
         cfg.custom.then(|| {
-            Arc::new(adapters::custom::Custom {
+            let adapter = Arc::new(adapters::custom::Custom {
                 id: id.into(),
                 cfg,
                 dir: dir.clone(),
-            }) as Arc<dyn ProviderAdapter>
+            });
+            quota::guarded(id, adapter, self.ledger.clone())
         })
     }
     pub async fn discover(&self) -> Vec<ProviderMetadata> {

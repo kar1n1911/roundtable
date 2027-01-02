@@ -1,3 +1,4 @@
+pub mod checkpoint;
 pub mod continuation;
 pub mod engine;
 pub mod prompt_budget;

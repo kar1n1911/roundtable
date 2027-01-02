@@ -1,11 +1,12 @@
 /** One provider: its state in a row, the next step to connect it, and its settings below. */
 import { useEffect, useState } from 'react'
-import { useStudio } from '../../app/studio'
+import { useStudio, useStudioState } from '../../app/studio'
 import { Icon } from '../../components/icons'
 import { Badge, Button } from '../../components/ui'
 import { t } from '../../i18n'
 import type { ProviderStatus, ProviderTestResult } from '../../protocol/types'
 import { engineText, errorMessage } from '../../state/errors'
+import { accountsOf, cooldownText } from '../quota/quota-text'
 import { joinParts } from '../labels'
 import { ProviderDetail } from './ProviderDetail'
 import { ProviderNextStep } from './ProviderNextStep'
@@ -57,6 +58,7 @@ interface ProviderCardProps {
 
 export function ProviderCard({ provider, expanded, onToggle }: ProviderCardProps) {
   const { testing, result, test } = useProviderTest(provider)
+  const resting = accountsOf(useStudioState((state) => state.restingAccounts), provider.id)
   const connected = isConnected(provider)
   const detailId = `provider-detail-${provider.id}`
   const company = provider.company === 'OpenAi' ? 'OpenAI' : engineText(provider.company)
@@ -87,6 +89,11 @@ export function ProviderCard({ provider, expanded, onToggle }: ProviderCardProps
                 <span className="size-1.5 rounded-full bg-current" />
                 {stateLabel(provider)}
               </Badge>
+              {resting.map((account) => (
+                <Badge key={account.key} tone={account.billing ? 'warn' : 'neutral'}>
+                  {cooldownText(account)}
+                </Badge>
+              ))}
             </span>
             <Summary provider={provider} />
           </span>

@@ -1,6 +1,7 @@
 /** The services behind the UI, bundled into one object. */
 import type { HostBridge } from '../bridge/types'
 import { ConvergenceController } from '../features/convergence/convergence-controller'
+import { QuotaController } from '../features/quota/quota-controller'
 import { ProviderController } from '../features/settings/provider-controller'
 import type { StudioController } from '../state/controller'
 import { errorMessage } from '../state/errors'
@@ -15,6 +16,7 @@ export interface Studio {
   controller: StudioController
   convergence: ConvergenceController
   providers: ProviderController
+  quota: QuotaController
   /** Runs an event handler and shows its error, if any, in the notice bar. */
   run(action: () => unknown): Promise<void>
   confirm(request: ConfirmRequest): void
@@ -58,6 +60,7 @@ export function createStudio(
     controller,
     convergence,
     providers: new ProviderController(bridge, store, () => controller.loadProviders()),
+    quota: new QuotaController(bridge, store, controller, convergence),
     run,
     notify,
     confirm: (confirmation) => store.update({ confirmation }),

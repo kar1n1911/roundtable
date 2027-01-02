@@ -48,7 +48,7 @@ React 界面只通过 `HostBridge`（`ui/src/bridge/types.ts`）访问外部，m
 
 协议类型在 Rust、TypeScript 和 Swift 中各有一份，需要手动同步，位置见[同步清单](docs/protocol-and-mcp.zh.md#修改协议时的同步清单)。实体字段用 camelCase，命令字段保持 snake_case（如 `task_id`、`spec_hash`）。固定思考等级的格式是 `{"fixed": "high"}`。
 
-`RoomSnapshot.metadata` 没有静态类型。其中的 `study` 和 `plan` 在网页中只由 `ui/src/state/room-views.ts` 解析，在 macOS 应用中只由 `StudyView.swift` 和 `PlanView.swift` 解析。`automation` 只由 `ui/src/state/automation.ts` 和 `AutomationView.swift` 解析。
+`RoomSnapshot.metadata` 没有静态类型。其中的 `study` 和 `plan` 在网页中只由 `ui/src/state/room-views.ts` 解析，在 macOS 应用中只由 `StudyView.swift` 和 `PlanView.swift` 解析。`automation` 只由 `ui/src/state/automation.ts` 和 `AutomationView.swift` 解析，`quotaWaits` 和 `autoResumeQuota` 只由 `ui/src/state/quota.ts` 和 `QuotaModels.swift` 解析。
 
 ## 新增模型入口
 
@@ -88,6 +88,8 @@ ui/src/
 数据单向流动：组件调用 `controller.execute`，结果写入 `StudioStore`，用到这部分状态的组件随之更新。
 
 同一房间的普通命令逐条提交，不同房间互不等待。起草计划（`generate_draft`、`revise_draft`）要几分钟，记录在 `store.state.drafting`，不占用普通命令的位置；停止计划和取消研究随时可以提交。快照中计划状态为 `planning` 时，界面同样按起草中处理。
+
+因额度中断的工作不算进行中，也不算失败。界面显示「等待额度」，房间可以做其他事。规则见[等待额度](docs/backend-and-providers.zh.md#等待额度)，界面见[等待额度的界面](docs/frontend-and-hosts.zh.md#等待额度的界面)。
 
 ### 修改界面
 

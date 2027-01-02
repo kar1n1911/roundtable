@@ -12,7 +12,7 @@ export const RUN_LABELS: Labels = localizedLabels({
   Completed: '已完成',
   Failed: '未完成',
 })
-export const NODE_LABELS: Labels = localizedLabels({ Ready: '就绪', Busy: '工作中', Degraded: '不可用' })
+export const NODE_LABELS: Labels = localizedLabels({ Ready: '就绪', Busy: '工作中', CoolingDown: '冷却中', Degraded: '不可用' })
 export const PROPOSAL_LABELS: Labels = localizedLabels({
   Pending: '等待',
   Running: '作答中',
@@ -59,6 +59,7 @@ const TONES: Record<string, PhaseTone> = {
   Degraded: 'danger',
   RevisionNeeded: 'warn',
   Idle: 'neutral',
+  CoolingDown: 'neutral',
   Pending: 'neutral',
   Open: 'neutral',
   WaitingProposals: 'neutral',

@@ -13,13 +13,16 @@ function SectionTitle({ children }: { children: ReactNode }) {
 }
 
 export function ProvidersSettings() {
-  const { providers: controller } = useStudio()
+  const { providers: controller, quota } = useStudio()
+  const revision = useStudioState((state) => state.roomRevision)
   const providers = useStudioState((state) => state.providerStatuses)
   const { checking, checked, failure } = useStudioState((state) => state.providerCheck)
   const [expandedId, setExpandedId] = useState('')
   const [adding, setAdding] = useState(false)
   const [addedId, setAddedId] = useState('')
   const list = useRef<HTMLDivElement>(null)
+  // An account that runs out or returns changes the room that uses it.
+  useEffect(() => void quota.loadStatus(), [quota, revision])
   useEffect(() => {
     if (addedId) list.current?.querySelector(`[data-provider="${addedId}"]`)?.scrollIntoView()
   }, [addedId])

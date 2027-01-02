@@ -272,7 +272,7 @@ The engine includes these workflows for RPC clients. The MCP tools do not select
 
 **Input budget.** Set 32, 64 or 96 KiB per call, or automatic sizing. The question stays intact. If materials exceed the budget, Roundtable takes excerpts from both ends. The budget counts UTF-8 bytes, independent of token count. It excludes project files members read with their own tools.
 
-**Failures.** Failed calls retry automatically after 2 seconds and then 8 seconds, except for quota errors. You can retry manually afterward. With more than two seats, you can skip a seat outside the synthesis phase. The report then indicates incomplete coverage (覆盖不完整). Research stops on daemon restart. Choose Cancel Research (取消研究) to clear the round and start another. Published phases remain available.
+**Failures.** Failed calls retry automatically after 2 seconds and then 8 seconds, except for quota errors. When a model runs out of quota, the finished parts are kept and the work resumes by itself once the quota returns within six hours. Otherwise click Resume Now (立即继续). You can turn this off in **Settings → Advanced Seats**. You can retry other failures manually afterward. With more than two seats, you can skip a seat outside the synthesis phase. The report then indicates incomplete coverage (覆盖不完整). Research that waits for quota survives a daemon restart. Other running research stops. Choose Cancel Research (取消研究) to clear the round and start another. Published phases remain available.
 
 **Follow-up research.** The engine can ask a follow-up question, design an additional experiment, request another review or revise the work from any published phase. The new round inherits the original question and the published drafts of that phase. It excludes old attachments and unpublished drafts. A follow-up experiment produces a design only.
 
@@ -303,7 +303,7 @@ Let Roundtable detect the test runner or choose one explicitly.
 
 Tests have a ten-minute timeout and run in a temporary copy containing only tracked files. Untracked dependencies such as `node_modules` are absent. The project must support testing directly from a clean checkout.
 
-Project tests must pass before the first task starts, unless the plan is meant to fix them. When a task runs out of repairs, independent tasks still finish and the plan then waits for you. Retry the task, or drop it if no other task depends on it. Problems with quota, sign-in or the environment stop the plan at once. A stopped plan keeps its finished tasks and can continue.
+Project tests must pass before the first task starts, unless the plan is meant to fix them. When a task runs out of repairs, independent tasks still finish and the plan then waits for you. Retry the task, or drop it if no other task depends on it. If a member runs out of quota, independent tasks still finish and the plan then waits for the quota. You can also hand the step to another member. Problems with sign-in or the environment stop the plan at once. A stopped plan keeps its finished tasks and can continue.
 
 **Auto mode** (自动模式). The switch is in the input toolbar and beside the plan title, and applies to one project. A second model reviews each draft, and tasks get more repairs. The plan still stops once for your approval. To skip that stop, check Let auto mode approve code plans without me (自动模式下免人工批准代码计划) in **Settings → Advanced Seats**. Drafts that touch CI, release or deployment files, or that lack an independent review, still wait for you. Model-written checks then run with your local privileges before you have read them.
 
@@ -331,9 +331,9 @@ Research, drafting and review always run read-only. Plan approval, whether yours
 
 Version 2.0 is a preview. The following capabilities from 1.x are still missing.
 
-- The engine cannot read account quotas. Staffing and scheduling assume each member has 50% remaining. Work does not resume automatically after a quota reset.
-- Tasks run sequentially. A failed review does not trigger automatic rework.
-- Research and plans do not resume after a daemon restart.
+- The engine cannot read how much quota is left. Staffing and scheduling assume each member has 50% remaining, and the engine learns of a limit only when a call fails.
+- Tasks run sequentially.
+- Research and plans do not resume after a daemon restart, unless they were waiting for quota.
 - Materials cannot include PDFs or legacy `.doc` files.
 - The UI cannot sign in to ChatGPT or bind Orca sessions.
 

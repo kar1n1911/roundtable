@@ -1,4 +1,4 @@
-use crate::{AppService, rpc::field};
+use crate::{AppService, quota::Shelf, rpc::field};
 use anyhow::{Context, Result, bail, ensure};
 use rt_control::{ControlPlane, RoomSettings, RunRequest};
 use serde_json::{Value, json};
@@ -22,6 +22,7 @@ impl AppService {
         )?;
         let owner = Arc::downgrade(&self.0);
         let id = room.to_string();
+        plane.parking = Some(Arc::new(Shelf { app: Arc::downgrade(&self.0), room: room.into() }));
         plane.auto_enabled = Some(Arc::new(move || {
             owner
                 .upgrade()
@@ -30,7 +31,7 @@ impl AppService {
         Ok(rooms.entry(room.into()).or_insert(Arc::new(plane)).clone())
     }
 
-    fn control_settings(&self, room: &str) -> Result<RoomSettings> {
+    pub(crate) fn control_settings(&self, room: &str) -> Result<RoomSettings> {
         let mut members = self.state.load_members(room)?;
         members.retain(|m| self.providers.get(&m.runtime).is_some());
         Ok(RoomSettings {
@@ -141,12 +142,17 @@ impl AppService {
                 };
                 let mut settings = self.control_settings(room)?;
                 if !ui {
+                    self.refuse_replacing(room, rt_protocol::WaitKind::Converge)?;
                     settings.auto_mode = false;
                     settings.permission = rt_protocol::WorkspacePermission::Read;
                 }
                 Ok(json!(plane.start_with(req, &settings)?))
             }
-            "control.cancel" => Ok(json!(plane.cancel().await?)),
+            "control.cancel" => match plane.cancel().await {
+                // A run ended by a process without a wait store leaves its record behind.
+                Err(_) if self.remove_waits(room, rt_protocol::WaitKind::Converge)? => Ok(json!(plane.snapshot(None)?)),
+                other => Ok(json!(other?)),
+            },
             _ => bail!("未知收敛操作"),
         }
     }

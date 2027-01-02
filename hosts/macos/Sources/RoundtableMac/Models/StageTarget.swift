@@ -50,7 +50,7 @@ extension RunSnapshot {
 
     var needsRecovery: Bool {
         let phase = charter.status.phase
-        return !running && (phase == "Failed" || (phase == "Completed" && !unpassed.isEmpty))
+        return !running && waiting == nil && (phase == "Failed" || (phase == "Completed" && !unpassed.isEmpty))
     }
 
     func recoveryTarget(_ scope: RecoveryScope) -> StageTarget {

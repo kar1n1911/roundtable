@@ -121,7 +121,9 @@ extension MemberRecord {
     var statusLabel: String {
         if paused { return excluded ? tr("已排除", "Excluded") : tr("已暂停", "Paused") }
         switch health {
-        case "cooldown": return tr("冷却中", "Cooling down")
+        case "cooldown":
+            let label = tr("冷却中", "Cooling down")
+            return sleepUntil.map { "\(label) · \(Labels.returns(at: $0))" } ?? label
         case "failed": return tr("调用失败", "Call failed")
         case "confirm": return tr("待确认", "Pending")
         default:

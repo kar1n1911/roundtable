@@ -4,6 +4,7 @@ import { Icon } from '../../components/icons'
 import { Button, Card, Hint, Row } from '../../components/ui'
 import type { RunSnapshot } from '../../protocol/types'
 import { AutoModeSwitch } from '../automation/AutoModeSwitch'
+import { replacingRun } from '../quota/replacing'
 import { shorten } from '../labels'
 import { shortName } from '../settings/provider-view'
 import { type Attachment, withAttachments } from './attachments'
@@ -141,7 +142,8 @@ interface StageComposerProps {
 }
 
 function StageComposer({ run, target, onAsk, onClear }: StageComposerProps) {
-  const { convergence, run: runTask, store } = useStudio()
+  const studio = useStudio()
+  const { convergence, run: runTask, store } = studio
   const { room, online } = useSnapshot()
   const asking = useStudioState((state) => state.convergence.asking)
   const form = `omni-stage:${target.kind}/${target.name}`
@@ -173,9 +175,11 @@ function StageComposer({ run, target, onAsk, onClear }: StageComposerProps) {
   }
   const revise = async () => {
     if (!sent) throw new Error(t('请写下想怎么改'))
-    await convergence.revise(run, target, withAttachments(sent, files))
-    store.clearSentText(room, form, sent)
-    store.setForm(room, 'omni-files', undefined)
+    await replacingRun(studio, async () => {
+      await convergence.revise(run, target, withAttachments(sent, files))
+      store.clearSentText(room, form, sent)
+      store.setForm(room, 'omni-files', undefined)
+    })
   }
   return (
     <ComposerBox
@@ -243,5 +247,6 @@ export function OmniComposer(props: Omit<StageComposerProps, 'target'> & { targe
   const { target } = props
   const isActive = useStudioState((state) => isRunActive(state.convergence))
   if (isActive) return <RunningBar />
-  return target ? <StageComposer {...props} target={target} /> : <ProjectComposer />
+  // The engine explains and changes only runs that have ended.
+  return target && !props.run.waiting ? <StageComposer {...props} target={target} /> : <ProjectComposer />
 }

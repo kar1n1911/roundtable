@@ -104,7 +104,7 @@ extension StudioStore {
         snapshotVersion += 1
         update(\.snapshot, loaded)
         setStatus(RoomStatus(loaded), of: loaded.room)
-        if let study = StudyView(loaded), study.isActive, firstSeen[study.round] == nil {
+        if let study = StudyView(loaded), loaded.isStudying, firstSeen[study.round] == nil {
             firstSeen[study.round] = .now
         }
     }
@@ -175,12 +175,15 @@ extension StudioStore {
     private func setStatus(_ status: RoomStatus?, of room: String) {
         let previous = statuses[room]
         update(\.statuses[room], status)
-        guard let previous, previous.isWorking, status != previous else { return }
+        guard let previous, previous.isWorking || previous == .waiting, status != previous else { return }
         let title = roomTitle(room)
         switch (previous, status) {
         case (_, .awaitsApproval): notifier.notify(title: title, body: tr("计划已起草，等你批准", "Plan ready for approval"))
         case (_, .awaitsMerge):
             notifier.notify(title: title, body: tr("计划已交付，可以合入", "Plan delivered and ready to merge"))
+        case (_, .waiting), (.waiting, nil): break
+        case (.studying, .blocked), (.waiting, .blocked):
+            notifier.notify(title: title, body: tr("额度不足，需要你决定如何继续", "Out of quota. Your decision is needed."))
         case (_, .blocked):
             notifier.notify(title: title, body: tr("计划受阻，需要你决定", "Plan blocked. Your decision is needed."))
         case (.studying, _):

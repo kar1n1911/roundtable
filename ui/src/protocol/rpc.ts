@@ -2,6 +2,7 @@
 import type { StudioCommand } from './commands'
 import type { ProjectBrief, RunKind, RunSnapshot, RunSummary, StageTargetKind } from './control'
 import type { ConfigureProviderInput, ProviderStatus, ProviderTestResult } from './providers'
+import type { QuotaStatus } from './quota'
 import type {
   McpTargetInfo,
   ModelCatalog,
@@ -20,6 +21,11 @@ interface StageParams {
   runId?: string | null
   targetKind: StageTargetKind
   targetId: string
+}
+
+interface WaitParams {
+  room: string
+  waitId: string
 }
 
 export interface RpcMethodMap {
@@ -81,6 +87,15 @@ export interface RpcMethodMap {
     params: { sourceRoom: string; runId?: string | null; path: string }
     result: { room: string; project: ProjectRef; runId: string }
   }
+  'quota.status': { params: Record<string, never>; result: QuotaStatus }
+  /** Goes on now, which also lets the account be tried before its reset time. */
+  'quota.resume': { params: WaitParams; result: RoomSnapshot }
+  /** Ends the automatic continuation and keeps the work. */
+  'quota.stop': { params: WaitParams; result: RoomSnapshot }
+  /** Hands the waiting step to another member and goes on. Convergence also accepts a provider. */
+  'quota.replace': { params: WaitParams & { member: string }; result: RoomSnapshot }
+  /** Applies to every room and to work that waits already. */
+  'quota.set_auto_resume': { params: { enabled: boolean }; result: QuotaStatus }
   'plan.diff': { params: { room: string }; result: PlanDiffView }
   'mcp.targets': { params: Record<string, never>; result: { targets: McpTargetInfo[] } }
   'mcp.install': { params: { target: string }; result: { targets: McpTargetInfo[] } }

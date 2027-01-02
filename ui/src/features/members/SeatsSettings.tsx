@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { useIsRoomLocked, useSnapshot, useStudio } from '../../app/studio'
 import { Button, Hint, Row } from '../../components/ui'
 import { AutoApproveCard } from '../automation/AutoApproveCard'
+import { AutoResumeCard } from '../quota/AutoResumeCard'
 import { AddMemberForm } from './AddMemberForm'
 import { MemberCard } from './MemberCard'
 import { TeamPresets } from './TeamPresets'
@@ -24,6 +25,7 @@ export function SeatsSettings() {
     <div className="flex flex-col gap-4">
       <Hint>{t('已连接的模型会自动参与，通常不用设置。只有想固定角色、型号或思考等级时，才在这里为当前项目指定席位。')}</Hint>
       <AutoApproveCard />
+      <AutoResumeCard />
       {project && <PermissionSwitch snapshot={snapshot} />}
       {busy && <Hint>{t('研究或计划进行中，成员配置暂不可改。')}</Hint>}
       <Row className="justify-between">

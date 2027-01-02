@@ -21,7 +21,7 @@ async fn controls_and_other_rooms_bypass_a_busy_room() -> Result<()> {
         }))
         .await?;
         let (sender, mut receiver) = tokio::sync::mpsc::channel(2);
-        app.studies.lock().insert(room.clone(), ("r".into(), sender));
+        app.studies.lock().insert(room.clone(), ("r".into(), sender, CancellationToken::new()));
         for action in [
             ResearchCommand::SkipSeat { room: room.clone(), round: "r".into(), member: "a".into() },
             ResearchCommand::RetrySeat { room: room.clone(), round: "r".into(), member: "a".into() },

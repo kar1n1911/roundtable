@@ -151,6 +151,8 @@ struct DeliveryStatus: Codable, Equatable, Sendable {
     let unifiedMarkdown: String
     let lineage: [SectionLineage]
     let durationMs: UInt64
+    /// Seats that were left out for lack of quota.
+    var absentSeats: [String]?
 }
 
 struct ControlEvent: Codable, Equatable, Sendable {
@@ -169,6 +171,7 @@ struct RunSummary: Codable, Equatable, Sendable {
     let phase: String
     let startedAt: String
     let finishedAt: String?
+    var waiting: RunWaiting?
 }
 
 struct RunSnapshot: Codable, Equatable, Sendable {
@@ -184,6 +187,8 @@ struct RunSnapshot: Codable, Equatable, Sendable {
     let explanations: [StageExplanation]?
     let parentRunId: String?
     let revisedTarget: String?
+    /// Set while the run waits for quota. It is not running then.
+    var waiting: RunWaiting?
 }
 
 struct ProjectBrief: Decodable, Equatable, Sendable {

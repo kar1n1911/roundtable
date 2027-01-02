@@ -84,13 +84,17 @@ export class StudioController {
    * Runs one short command per room at a time. Drafts take minutes and stops must get through,
    * so neither waits for the others. Rejects on failure, so callers clear forms only on success.
    */
-  async execute(command: StudioCommand): Promise<void> {
+  execute(command: StudioCommand): Promise<void> {
+    return this.submit(commandKind(command), () => this.bridge.request('studio.command', command))
+  }
+
+  /** Also for the other methods that change a room and answer with its snapshot. */
+  async submit(kind: CommandKind, request: () => Promise<RoomSnapshot>): Promise<void> {
     const { room } = this.store.state
-    const kind = commandKind(command)
     this.reserve(room, kind)
     const version = ++this.snapshotVersion
     try {
-      const snapshot = await this.bridge.request('studio.command', command)
+      const snapshot = await request()
       if (room !== this.store.state.room) return
       if (kind !== 'draft') this.store.update({ notice: null })
       // Something else was read or changed meanwhile, so this answer may already be old.

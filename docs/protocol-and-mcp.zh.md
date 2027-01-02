@@ -64,7 +64,7 @@ curl -s http://127.0.0.1:4317/api/rpc \
 {"ok":false,"error":"未知方法 nope"}
 ```
 
-共 27 个方法。省略 `room` 时使用 `main`。
+共 32 个方法。省略 `room` 时使用 `main`。
 
 | 方法 | 参数 | 结果 |
 |---|---|---|
@@ -72,7 +72,7 @@ curl -s http://127.0.0.1:4317/api/rpc \
 | `control.runs` | 可选 `room` | `{runs: RunSummary[]}`，最新在前 |
 | `control.snapshot` | 可选 `room`、`runId` | 按指定编号、当前运行、最近记录、空闲状态的顺序返回 `RunSnapshot` |
 | `control.start` | `goal`，可选 `room`、`title`、`kind`、`nodes: string[]` | 初始 `RunSnapshot`，同一房间已有运行时拒绝重复启动 |
-| `control.cancel` | 可选 `room` | 停止后的 `RunSnapshot`，阶段为 `Failed`，事件注明取消 |
+| `control.cancel` | 可选 `room` | 停止后的 `RunSnapshot`，阶段为 `Failed`，事件注明取消。也可取消等待额度的运行 |
 | `control.project_brief` | 可选 `room` | `ProjectBrief`，只读取本机文件，不调用模型 |
 | `control.analyze_project` | 可选 `room`、`focus`、`nodes: string[]` | 只读项目分析的初始 `RunSnapshot`，房间必须有项目目录 |
 | `control.explain` | `targetKind`、`targetId`、`question`，可选 `room`、`runId` | 增加一条 `explanations` 的 `RunSnapshot`，等模型回答后返回 |
@@ -82,6 +82,11 @@ curl -s http://127.0.0.1:4317/api/rpc \
 | `studio.history` | `room` | `items[]`（`round`、`question`、`phases`、`source`），新的在前 |
 | `studio.report` | `room`、`round`、`phase` | `documents[]`（`label`、`who`、`body`） |
 | `providers.list` | 无 | `providers[]` |
+| `quota.status` | 无 | `{accounts: AccountCooldown[], autoResumeQuota}`，只列出正在冷却的账号 |
+| `quota.resume` | `room`、`waitId` | 房间快照。立即继续，账号可以在重置时间之前试一次 |
+| `quota.stop` | `room`、`waitId` | 房间快照。停止自动继续，保留已有工作 |
+| `quota.replace` | `room`、`waitId`、`member` | 房间快照。把等待的步骤交给另一名成员并继续。对方正在冷却或不够独立时拒绝，见[更换成员](backend-and-providers.zh.md#更换成员) |
+| `quota.set_auto_resume` | `enabled` | 同 `quota.status`。对所有房间和已有的等待生效 |
 | `providers.status` | 可选 `force: bool`，默认 `false` | `{providers: ProviderStatus[]}` |
 | `providers.configure` | `id` 和要修改的字段 | `{provider: ProviderStatus}` |
 | `providers.remove` | `id`（仅自定义入口） | `{ok: true, providers: ProviderStatus[]}` |
@@ -121,6 +126,8 @@ curl -s http://127.0.0.1:4317/api/rpc \
 ### 收敛快照
 
 控制面方法的默认房间均为 `main`。启动、分析和修改请求立即返回。订阅 `/api/events` 的 `room.updated` 事件后，按房间重新读取快照。独立 CLI 或 MCP 进程发起的运行需轮询更新，发起进程需保持运行直至交付。
+
+运行等待额度时，`RunSnapshot` 和 `RunSummary` 带有可选的 `waiting`：`waitId`、`who`、`stage`、`since` 和 `resetAtMs`。此时 `running` 为 false，`finishedAt` 为空，不应显示为运行中或失败。下次尝试的时间和当前状态会变化，要从 `metadata.quotaWaits` 中 `id` 相同的记录读取。节点状态为 `Ready`、`Busy`、`CoolingDown` 或 `Degraded`。`delivery.status.absentSeats` 列出曾因额度不足缺席的席位，没有时省略。
 
 摘要包含 `runId`、`title`、`phase`、`startedAt` 和可为空的 `finishedAt`。快照包含 `runId`、`running`、`charter`、`nodes`、`proposals`、`rfc`、`workItems`、`delivery`、`events`、`explanations`、`parentRunId` 和 `revisedTarget`。空闲快照的编号为空字符串。完成后读取 `delivery.status.unifiedMarkdown`，用 `lineage[].sourceWorkItems` 对照各任务的 `meta.name`。只有末次复核为 OK 的复核者才计入 `verifiedBy`。
 
@@ -286,7 +293,7 @@ curl -s http://127.0.0.1:4317/api/rpc \
 | `open_directory` | `path`、`create_mode` | `create_mode` 为 `existing`、`create_empty_folder` 或 `init_git_repo`，返回该项目的房间 |
 | `switch_room` | `room` | 当前房间只保存在后台内存中，重启后回到 `main` |
 | `set_permission` | `permission`：`read`、`workspace` 或 `full` | |
-| `set_auto_mode` | 可选 `enabled`、`allow_auto_approve` | `enabled` 属于该房间，`allow_auto_approve` 对所有房间生效。省略的字段保持不变。两项默认为 false，重启后保留 |
+| `set_auto_mode` | 可选 `enabled`、`allow_auto_approve`、`auto_resume_quota` | `enabled` 属于该房间，另外两项对所有房间生效。省略的字段保持不变，重启后保留。`auto_resume_quota` 默认为 true，其余默认为 false |
 
 ## RoomSnapshot
 
@@ -304,9 +311,11 @@ curl -s http://127.0.0.1:4317/api/rpc \
 
 | 字段 | 内容 |
 |---|---|
-| `study` | `round`、`question`、`phase`、`mode`、`participants`、`editor`、`budget`、`source`、`failed`、`incomplete`、`staffing`（选人理由）、`published`（已公开的阶段）、`seats[]`（`who`、`state`） |
+| `study` | `round`、`question`、`phase`、`mode`、`participants`、`editor`、`budget`、`source`、`failed`、`incomplete`、`staffing`（选人理由）、`published`（已公开的阶段）、`submitted` 和 `total`（当前阶段的份数，结束后省略）、`seats[]`（`who`、`state`、`submitted`、`resetAtMs`）。席位 `state` 为当前阶段、`failed` 或 `cooldown`。答卷公开前不提供正文 |
 | `plan` | `version`、`status`、`goal`（用户原话）、`spec`、`specHash`、`repo`、`runner`、`base`、`target`、`branch`、`tasks[]`、`error`、`forecast`、`automation`（保存的推进状态，含 `sourceRunId`） |
 | `automation` | `enabled`、`allowAutoApprove`、`state`、`phase`、`taskId`、`attempt`、`attemptLimit`、`repairsUsed`、`repairLimit`、`callsUsed`、`elapsedMs`、`draftReview`、`log[]`、`needsUser`、`approval` |
+| `quotaWaits` | `QuotaWait[]`，定义在 `crates/rt-protocol/src/quota.rs`。始终存在，通常为空。`kind` 为 `draft`、`plan`、`study` 或 `converge`，`target` 分别为计划版本、研究轮次或 `runId` |
+| `autoResumeQuota` | 布尔值，始终存在 |
 
 - 研究阶段：`answer`、`review`、`verify`、`summary`、`done`、`cancelled`。
 - 计划状态：`planning`、`draft`、`running`、`blocked`、`done`、`stopped`、`failed`、`cancelled`。
@@ -324,6 +333,9 @@ curl -s http://127.0.0.1:4317/api/rpc \
 ### 自动推进字段
 
 - `state` 取自计划状态。没有计划时为 `idle`，计划为 `draft`、`blocked`、`failed` 或 `stopped` 时为 `awaiting_user`。
+- 草案或已停止的计划等待额度时，`state` 为 `waiting_quota`，`needsUser` 为 false，`phase` 为等待记录的 `stage`：`planning`、`draft_review`、`implementing` 或 `reviewing`。等待记录为 `needs_user` 时，`state` 仍是 `awaiting_user`。
+- `quotaWaits[].stage` 在研究中为当前阶段，在收敛中为中断的步骤：`proposal`、`critique`、`rfc`、`work`、`consult`、`finalize`、`review` 或 `delivery`。研究和收敛的等待不影响 `automation`。
+- `quotaWaits[].kept` 说明保留了什么：`draft`、`task_frozen`、`task_partial`，研究的 `answers`，以及收敛的 `proposals`、`critiques`、`contract`、`work_items`。不能自动继续时，`reason` 写明原因。
 - 计划推进期间，`phase` 为 `planning`、`draft_review`、`baseline`、`implementing`、`repairing` 或 `reviewing`。自动批准前核对条件时，计划状态仍是 `draft`，但 `state` 为 `planning`，`phase` 为 `preflight`。
 - `draftReview` 有 `author`、`authorModel`、`authorProvider`、`reviewer`、`model`、`reviewerProvider`、`verdict`（`OK`、`OK_WITH_NOTES` 或 `DISPUTE`）、`notes`、`sensitive` 和 `specHash`。没有经过独立审稿时为空。
 - `approval` 有 `by`（`user` 或 `auto`）、`specHash` 和 `base`，自动批准时另有 `reviewer`。
@@ -341,6 +353,8 @@ curl -s http://127.0.0.1:4317/api/rpc \
 | RPC 方法 | `crates/rt-server/src/rpc.rs` | `ui/src/protocol/rpc.ts` | `Engine/RpcMethods.swift` |
 | `metadata.study`、`metadata.plan` | `crates/rt-server/src/studies.rs`、`plans.rs`、`drafting.rs`、`repairs.rs` | `ui/src/state/room-views.ts` | `Models/StudyView.swift`、`PlanView.swift` |
 | `metadata.automation` | `crates/rt-server/src/automation.rs`、`draft_review.rs` | `ui/src/state/automation.ts` | `Models/AutomationView.swift` |
+| 收敛的 `waiting`、`absentSeats` 和节点状态 `CoolingDown` | `crates/rt-control/src/crd.rs`、`waiting.rs` | `ui/src/protocol/control.ts` | `Models/ControlModels.swift`、`QuotaModels.swift` |
+| `quota.*`、`metadata.quotaWaits`、`metadata.autoResumeQuota` | `crates/rt-protocol/src/quota.rs`、`crates/rt-server/src/quota/` | `ui/src/protocol/quota.ts`、`rpc.ts`、`ui/src/state/quota.ts` | `Models/QuotaModels.swift`、`Engine/RpcMethods.swift` |
 
 macOS 一列的路径相对于 `hosts/macos/Sources/RoundtableMac/`。
 
@@ -383,7 +397,7 @@ macOS 一列的路径相对于 `hosts/macos/Sources/RoundtableMac/`。
 
 ### 轮次标识与结果
 
-计划为 `plan-<版本>`，讨论为 `discussion-<序号>`，研究为 UUID。`goal` 起草计划时要等草案完成才返回，状态为 `needs_approval`。
+计划为 `plan-<版本>`，讨论为 `discussion-<序号>`，研究为 UUID。`goal` 起草计划时要等草案完成才返回，状态为 `needs_approval`。起草者额度不足时返回 `waiting_quota`，`wait_result` 也会报告这个状态，研究等待额度时同样如此。`resumeAtMs` 为空表示需要用户继续，`reason` 写明原因。
 
 **`wait_result` 的状态**　`pending` 表示仍在进行，应继续等待同一轮，不要重新发起。有些客户端的工具调用时限为 60 秒，`seconds` 应低于客户端的时限。返回的计划不含检查脚本。
 
@@ -391,7 +405,7 @@ macOS 一列的路径相对于 `hosts/macos/Sources/RoundtableMac/`。
 
 ### 权限边界
 
-- **MCP 不能批准计划、决定受阻的任务、合并分支或开启自动模式。** 经 MCP 发起的草案总是等待用户，房间开着自动模式也一样。传入 `auto` 会报错。没有对应的工具，`crates/rt-server/src/tests/transport.rs` 的 `mcp_boundary` 会检查这一点。新增工具时要保持这条边界。
+- **MCP 不能批准计划、决定受阻的任务、合并分支、开启自动模式或使用任何 `quota.*` 方法。** 经 MCP 发起的草案总是等待用户，房间开着自动模式也一样。传入 `auto` 会报错。研究或收敛等待额度时，MCP 只能查看或取消，不能重试、跳过席位，也不能发起新的一轮来替换它。没有对应的工具，`crates/rt-server/src/tests/transport.rs` 的 `mcp_boundary` 会检查这一点。新增工具时要保持这条边界。
 - `permission` 参数只核对房间当前的权限，不一致就报错，不会改变权限。
 
 MCP 进程直接打开数据库，不需要后台在线。由它发起的研究只在该进程中运行：界面能看到进度，但重试和跳过要用 `research_control`。客户端关闭并结束这个进程后，研究也随之中断。

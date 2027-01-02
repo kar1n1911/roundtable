@@ -11,11 +11,14 @@ pub mod http_rpc;
 pub mod mcp_stdio;
 mod plan_recovery;
 mod plans;
+mod quota;
 mod repairs;
 mod rpc;
 pub mod service;
 mod studies;
+mod task_loop;
 mod tools;
+mod worktree;
 pub use rt_team::templates::presets;
 pub use service::{AppService, ServerEvent};
 #[cfg(test)]

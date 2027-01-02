@@ -1,5 +1,4 @@
-use crate::drafting::DraftReservation;
-use crate::{AppService, automation::Automation};
+use crate::{AppService, automation::Automation, draft::DraftJob, drafting::DraftReservation};
 
 use anyhow::{Context, Result, ensure};
 use rt_infra::git::GitRepo;
@@ -95,6 +94,7 @@ impl AppService {
                 let mut plan = self.approved_draft(room, &repo, version, &spec_hash)?;
                 plan.automation.authorized = auto;
                 plan.automation.approval = json!({"by":"user","specHash":spec_hash,"base":plan.base});
+                plan.automation.waits = 0;
                 return self.start_plan(plan, guard, lease).await;
             }
             DecideBlockedTask {
@@ -107,6 +107,7 @@ impl AppService {
                 ensure!(plan.repo == project, "项目不符");
                 plan.automation.authorized = auto;
                 plan.automation.lease_revision = lease.revision;
+                plan.automation.waits = 0;
                 plan.decide(&task_id, choice, &note)?;
                 if plan.tasks.iter().any(|t| t["state"] == "blocked") {
                     return self.save_plan(&plan);
@@ -142,47 +143,21 @@ impl AppService {
         } else {
             None
         };
-        let mut reservation = DraftReservation::begin(self, room, &goal, &repo, &runner, auto)?;
-        drop(guard);
-        let draft = tokio::select! {
-            biased;
-            _ = reservation.cancel.cancelled() => Err(anyhow::anyhow!("起草已停止")),
-            result = self.draft(room, &repo, goal, runner, revision, (&reservation,auto)) => result,
+        let job = DraftJob {
+            room: room.into(),
+            repo,
+            goal,
+            runner,
+            auto,
+            source_run_id: parent,
+            revision,
+            ..Default::default()
         };
-        let _guard = self.room_lock(room).lock_owned().await;
-        let version = reservation.version;
-        reservation.finish(draft.map(|mut plan| {
-            plan.automation.source_run_id = parent.clone();
-            plan.automation.lease_revision = lease.revision;
-            plan
-        }))?;
-        drop(_guard);
-        if let Some(path) = cleanup {
-            let _ = GitRepo::new(repo).remove_worktree(&path).await;
-        }
-        if auto {
-            let lock = self.room_lock(room);
-            let guard = lock.lock().await;
-            let mut plan = self.load_plan(room)?;
-            let review = &plan.automation.draft_review;
-            if self.state.automation(room)? == (true, true)
-                && plan.version == version
-                && plan.status == "draft"
-                && !self.studies.lock().contains_key(room)
-                && matches!(review["verdict"].as_str(), Some("OK" | "OK_WITH_NOTES"))
-                && review["specHash"] == plan.spec_hash
-                && crate::draft_review::still_independent(review, &self.enabled_members(room)?)
-                && !crate::draft_review::sensitive(&plan.spec)
-                && self.clear_for_code(room, parent.as_deref())?
-            {
-                plan.automation.approval = json!({"by":"auto","specHash":plan.spec_hash,"base":plan.base,"reviewer":review["reviewer"]});
-                reservation.transfer();
-                self.start_plan(plan, guard, lease).await?;
-            }
-        }
-        Ok(())
+        let reservation = DraftReservation::begin(self, &job)?;
+        drop(guard);
+        self.run_draft(job, lease, reservation, cleanup).await
     }
-    fn clear_for_code(&self, room: &str, id: Option<&str>) -> Result<bool> {
+    pub(crate) fn clear_for_code(&self, room: &str, id: Option<&str>) -> Result<bool> {
         let run = self.control_plane(room)?.snapshot(id)?;
         Ok(run.run_id.is_empty()
             || (!run.running
@@ -197,11 +172,15 @@ impl AppService {
                 })))
     }
     pub(crate) fn stop_plan(&self, room: &str) -> Result<()> {
-        let Some(token) = self.plans.lock().get(room).cloned() else {
+        let token = self.plans.lock().get(room).cloned();
+        if let Some(token) = &token {
+            token.cancel();
+        }
+        let waited = self.drop_plan_waits(room)?;
+        if token.is_none() && !waited {
             let _lease = self.state.plan_lease(room)?;
             return self.state.stop_active_plan(room);
-        };
-        token.cancel();
+        }
         Ok(())
     }
     fn approved_draft(&self, room: &str, repo: &str, version: u32, spec_hash: &str) -> Result<Plan> {

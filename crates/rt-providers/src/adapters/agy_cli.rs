@@ -1,4 +1,6 @@
 use super::*;
+use crate::quota::{QuotaExhausted, detect::Limit, is_gemini};
+use rt_protocol::{QuotaLimit, QuotaSource, QuotaWindow};
 pub fn company(model: &str) -> CompanyId {
     let name = model.to_lowercase();
     if name.starts_with("claude-") {
@@ -55,4 +57,72 @@ pub async fn models(cfg: &config::ProviderConfig) -> Result<Vec<String>> {
         .filter_map(|line| line.split_whitespace().find(|word| pattern.is_match(word)))
         .map(String::from)
         .collect())
+}
+
+/// agy reports the limit without a time, but lists its reset times on request.
+pub(crate) async fn add_reset(
+    cfg: &config::ProviderConfig,
+    model: &str,
+    limit: &mut Limit,
+    cancel: &CancellationToken,
+) {
+    let diagnostic = match limit {
+        Limit::Exhausted(error) if error.reset_at_ms.is_none() && !error.billing => &error.diagnostic,
+        Limit::Throttled(error) if error.after_ms.is_none() => &error.diagnostic,
+        _ => return,
+    };
+    let Some(program) = cfg.binary("agy") else { return };
+    let output = rt_infra::process::run_with_key(
+        &program.to_string_lossy(),
+        &["usage".into()],
+        &std::env::temp_dir(),
+        "",
+        Duration::from_secs(20),
+        cancel,
+        cfg.key("agy"),
+    )
+    .await;
+    // Without a report the limit itself still stands.
+    let Ok(output) = output else { return };
+    if !output.status.success() {
+        return;
+    }
+    let now = chrono::Utc::now().timestamp_millis();
+    if let Some(found) = exhausted_window(&String::from_utf8_lossy(&output.stdout), model, now) {
+        *limit = Limit::Exhausted(QuotaExhausted::new(found, diagnostic));
+    }
+}
+
+/// Rows are `group, window, remaining, reset time`, separated by tabs. The latest reset of the
+/// empty windows decides, because all of them have to refill.
+pub(crate) fn exhausted_window(report: &str, model: &str, now: i64) -> Option<QuotaLimit> {
+    static COLOR: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new("\x1b\\[[0-9;]*m").unwrap());
+    let report = COLOR.replace_all(report, "");
+    let group = if is_gemini(model) { "gemini models" } else { "claude and gpt models" };
+    let rows = report.lines().filter_map(|line| {
+        let cells: Vec<_> = line.split('\t').map(str::trim).collect();
+        let [name, label, left, reset, ..] = cells[..] else { return None };
+        let left: f64 = left.trim_end_matches('%').trim().parse().ok()?;
+        let at = chrono::DateTime::parse_from_rfc3339(reset).ok()?.timestamp_millis();
+        if !name.eq_ignore_ascii_case(group) || left != 0. || at <= now {
+            return None;
+        }
+        let label = label.to_ascii_lowercase().replace('-', " ");
+        let window = if label.contains("five hour") || label.contains("5 hour") {
+            QuotaWindow::FiveHour
+        } else if label.contains("week") {
+            QuotaWindow::Weekly
+        } else {
+            QuotaWindow::Unknown
+        };
+        Some((at, window))
+    });
+    let (at, window) = rows.max_by_key(|(at, window)| (*at, *window == QuotaWindow::Weekly))?;
+    Some(QuotaLimit {
+        window,
+        reset_at_ms: Some(at),
+        source: QuotaSource::Usage,
+        billing: false,
+    })
 }

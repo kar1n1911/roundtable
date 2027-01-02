@@ -4,15 +4,15 @@ use rt_protocol::*;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Serialize, de::DeserializeOwned};
 use std::path::Path;
-pub struct StateRepo(Mutex<Connection>);
-fn load<T: DeserializeOwned>(db: &Connection, key: &str) -> Result<Option<T>> {
+pub struct StateRepo(pub(super) Mutex<Connection>);
+pub(super) fn load<T: DeserializeOwned>(db: &Connection, key: &str) -> Result<Option<T>> {
     let raw: Option<String> = db
         .prepare_cached("SELECT v FROM kv WHERE k=?")?
         .query_row([key], |row| row.get(0))
         .optional()?;
     Ok(raw.map(|value| serde_json::from_str(&value)).transpose()?)
 }
-fn save<T: Serialize>(db: &Connection, key: &str, value: T) -> Result<()> {
+pub(super) fn save<T: Serialize>(db: &Connection, key: &str, value: T) -> Result<()> {
     db.prepare_cached("INSERT OR REPLACE INTO kv VALUES(?,?)")?
         .execute(params![key, serde_json::to_string(&value)?])?;
     Ok(())

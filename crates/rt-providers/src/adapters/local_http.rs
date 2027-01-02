@@ -70,16 +70,20 @@ pub async fn invoke(cfg: &ProviderConfig, request: &Request) -> Result<String> {
     };
     let body =
         json!({"model":model,"messages":[{"role":"user","content":request.prompt}],"stream":false});
-    let data = authorize(
+    let response = authorize(
         client()?.post(endpoint(cfg, request.port, "chat/completions")?),
         cfg,
     )
     .json(&body)
     .send()
-    .await?
-    .error_for_status()?
-    .json::<Value>()
     .await?;
+    let data = limits::checked(response).await?.json::<Value>().await?;
+    // Some gateways report a limit with status 200.
+    if data["error"].is_object()
+        && let Some(limit) = limits::failure(&data["error"].to_string())
+    {
+        return Err(limit.into());
+    }
     data["choices"][0]["message"]["content"]
         .as_str()
         .filter(|text| !text.is_empty())

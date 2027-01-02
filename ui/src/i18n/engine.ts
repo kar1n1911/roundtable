@@ -3,9 +3,12 @@
  * `{0}` stands for a part that varies. Texts missing here are shown in Chinese, so a new engine
  * message never disappears. They come from `crates/`, mainly from `ensure!` and `bail!`.
  */
+import { QUOTA_TEXTS } from './engine-quota'
 import { getActiveLocale } from './index'
 
 const ENGINE_TEXTS: Record<string, string> = {
+  ...QUOTA_TEXTS,
+
   // Projects and stages
   请先打开有效的项目目录: 'Open a valid project folder first',
   蓝图尚未完成: 'The blueprint is not finished',
@@ -235,13 +238,16 @@ const PATTERNS = Object.entries(ENGINE_TEXTS)
     return { pattern: new RegExp(`^${literal.replace(/\{\d\}/g, '([^]+?)')}$`), english }
   })
 
+/** Lists and dates inside a varying part. */
+const englishPart = (text: string): string => text.replaceAll('、', ', ').replace(/(\d+) 月 (\d+) 日/g, '$1/$2')
+
 export function translateEngineText(text: string): string {
   if (getActiveLocale() === 'zh') return text
   const exact = Object.hasOwn(ENGINE_TEXTS, text) ? ENGINE_TEXTS[text] : undefined
   if (exact) return exact
   for (const { pattern, english } of PATTERNS) {
     const match = pattern.exec(text)
-    if (match) return english.replace(/\{(\d)\}/g, (_, index: string) => match[Number(index) + 1].replaceAll('、', ', '))
+    if (match) return english.replace(/\{(\d)\}/g, (_, index: string) => englishPart(match[Number(index) + 1]))
   }
   return text
 }

@@ -30,16 +30,18 @@ English: [testing-and-release.md](testing-and-release.md)
 |---|---|
 | `cargo test --workspace` | 引擎。使用模拟成员和临时目录，不调用真实模型 |
 | `cargo clippy --workspace -- -D warnings` | Rust 静态检查 |
-| `swift test --package-path hosts/macos` | macOS 应用的协议、命令、状态、Markdown、diff、配色 |
+| `swift test --package-path hosts/macos` | macOS 应用的协议、命令、状态、等待额度、Markdown、diff、配色 |
 | `npm run typecheck:ui` | 网页类型检查 |
 | `npx tsc -p tsconfig.json` | 网页的 `.ts` 文件和 Orca 插件的类型检查 |
 | `npm run build:ui` | 网页构建 |
 | `cargo test --manifest-path hosts/desktop/Cargo.toml` | Windows 桌面版，需要先构建网页 |
 | `node hosts/orca/build.mjs` | Orca 插件构建，需要先构建网页 |
-| `node --test ui/tests/*.test.mjs` | 网页界面的状态测试，需要先运行 `npm ci` |
+| `node --test ui/tests/*.test.mjs` | 网页界面的状态和文字测试，包括等待额度，需要先运行 `npm ci` |
 | `node --test` | 1.x 插件的全部离线测试 |
 
 这些命令都不检查界面的实际显示。改动界面后要运行起来看：四种风格都要切换，并留意长文、空状态和进行中的状态。
+
+检查等待额度的界面不必真的用完额度：在没有引擎使用的临时数据目录中写入记录即可。`scheduler.db` 的 `rust/wait/<room>/<kind>` 是等待记录，`rust/quota/<key>` 是冷却中的账号，等待中的运行在 `control-runs/<room>/`。`resumeAtMs` 设得晚一些，并把 `HOME` 指向空目录，避免调用真实模型。每种等待都要看 `waiting` 和 `needs_user` 两种状态。
 
 测试真实引擎时使用临时数据目录和其他端口，不要影响自己的数据：
 

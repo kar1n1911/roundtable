@@ -36,10 +36,9 @@ pub async fn run(options: DemoOptions, dir: PathBuf) -> Result<()> {
         temporary = tempfile::tempdir()?;
         ControlPlane::new(temporary.path().into(), Arc::new(MockExecutor))
     } else {
-        ControlPlane::new(
-            dir.clone(),
-            Arc::new(ProviderExecutor(ProviderRegistry::at(dir.clone()))),
-        )
+        let ledger = Arc::new(rt_infra::StateRepo::open(&dir)?);
+        let providers = ProviderRegistry::at(dir.clone()).with_ledger(ledger);
+        ControlPlane::new(dir.clone(), Arc::new(ProviderExecutor(providers)))
     };
     plane = plane.for_room(&options.room, Arc::new(|_| {}))?;
     if !dry {

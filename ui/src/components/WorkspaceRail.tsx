@@ -3,18 +3,22 @@ import { useSnapshot, useStudio, useStudioState } from '../app/studio'
 import { ROOM_STATUS_LABELS } from '../features/labels'
 import { OpenRoomPanel } from '../features/rooms/OpenRoomPanel'
 import { NewIdeaRow, ProjectList } from '../features/rooms/RoomList'
+import { isWaiting, studyWait } from '../state/quota'
 import { readStudy } from '../state/room-views'
 import { Icon } from './icons'
 import { SHORTCUT_KEY } from './TitleBar'
 import { Badge } from './ui'
 import { t } from '../i18n'
 
-/** Shown only where there is something to read. A running study locks the room, so it is marked. */
+/** Shown only where there is something to read. A study that runs or waits is marked. */
 function RecordsButton({ onNavigate }: { onNavigate(): void }) {
   const { store } = useStudio()
   const snapshot = useSnapshot()
   const study = readStudy(snapshot)
   if (!study && !snapshot.events.length) return null
+  const wait = study && studyWait(snapshot, study.round)
+  const status = !wait ? 'studying' : isWaiting(wait) ? 'waiting' : 'blocked'
+  const tone = { studying: 'good', waiting: 'neutral', blocked: 'warn' } as const
   const open = () => {
     store.update({ recordsOpen: true })
     onNavigate()
@@ -23,7 +27,7 @@ function RecordsButton({ onNavigate }: { onNavigate(): void }) {
     <button type="button" id="open-records" className="nav-row" onClick={open}>
       <Icon name="history" />
       <span className="flex-1 truncate">{t('过往记录')}</span>
-      {study?.active && <Badge tone="good">{ROOM_STATUS_LABELS.studying}</Badge>}
+      {study?.active && <Badge tone={tone[status]}>{ROOM_STATUS_LABELS[status]}</Badge>}
     </button>
   )
 }

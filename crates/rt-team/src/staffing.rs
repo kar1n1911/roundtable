@@ -45,6 +45,10 @@ pub fn fit_input_budget_kib(payload_bytes: usize, seat_count: usize, needs_works
         .find(|size| (!needs_workspace_reads || *size >= 64) && need <= size * 1024 * 4 / 5)
         .unwrap_or(96)
 }
+/// On the team, even while its account rests.
+pub fn enabled(member: &MemberRecord) -> bool {
+    !member.paused && !member.excluded && matches!(member.health, MemberHealth::Ok | MemberHealth::Cooldown)
+}
 pub fn ready(member: &MemberRecord) -> bool {
     !member.paused && !member.excluded && member.health == MemberHealth::Ok
 }

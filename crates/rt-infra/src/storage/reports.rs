@@ -12,15 +12,17 @@ pub struct Report {
     pub source: Option<ContinuationSource>,
 }
 impl RoomsRepo {
-    pub fn publish_research_batch(&self, report: &Report, seats: &[String]) -> Result<()> {
+    /// `roster` names everyone who held a seat in this round, which fixes the labels. `seats` is how
+    /// many of them answer in one stage. Publishing a stage again changes nothing.
+    pub fn publish_research_batch(&self, report: &Report, roster: &[String], seats: usize) -> Result<()> {
         let Report { room, round, question, phase, documents, source } = report;
         ensure!(matches!(phase.as_str(), "answer" | "review" | "verify" | "summary"), "阶段无效");
-        let count = if phase == "summary" { 1 } else { seats.len() };
-        ensure!((2..=26).contains(&seats.len()) && documents.len() == count, "阶段尚未完成");
+        let count = if phase == "summary" { 1 } else { seats };
+        ensure!(seats >= 2 && (seats..=26).contains(&roster.len()) && documents.len() == count, "阶段尚未完成");
         let mut docs = documents.clone();
         let mut seen = std::collections::HashSet::new();
         for doc in &mut docs {
-            let index = seats.iter().position(|name| name == &doc.who).context("未知成员")?;
+            let index = roster.iter().position(|name| name == &doc.who).context("未知成员")?;
             ensure!(seen.insert(index) && !doc.body.trim().is_empty(), "阶段尚未完成");
             doc.label = char::from(b'A' + index as u8).to_string();
         }

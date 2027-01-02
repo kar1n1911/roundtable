@@ -172,6 +172,7 @@ pub fn delivery(s: &mut RunSnapshot, j: usize, raw: &str, ms: u64) -> Accepted {
         unified_markdown: doc.unified_markdown,
         lineage: doc.lineage,
         duration_ms: ms,
+        absent_seats: crate::waiting::absent(&s.events),
     };
     Ok(("Unified", "Delivery"))
 }

@@ -37,30 +37,66 @@ pub fn assign_with_config<'a>(
 ) -> Option<&'a MemberRecord> {
     members
         .iter()
-        .filter(|member| {
-            if member.paused
-                || member.excluded
-                || member.health != MemberHealth::Ok
-                || author.is_some_and(|owner| owner.who == member.who)
-            {
-                return false;
-            }
-            if author.is_none() && !matches!(member.runtime.as_str(), "codex" | "claude" | "agy") {
-                return false;
-            }
-            if member.runtime == "orca-session" {
-                return false;
-            }
-            let remaining = quotas.get(&member.who).map_or(50., |quota| quota.remaining_percent);
-            allowed(remaining, profile(&member.runtime).cost[&kind], started)
-        })
+        .filter(|member| member.health == MemberHealth::Ok && eligible(member, quotas, kind, author, started))
         .max_by_key(|member| {
-            let distinct = author.is_some_and(|owner| {
-                company(configs, &owner.runtime, &owner.model)
-                    != company(configs, &member.runtime, &member.model)
-            });
+            let distinct = author.is_some_and(|owner| other_company(configs, owner, member));
             (profile(&member.runtime).skill[&kind] * 100.) as i32 + 30 * i32::from(distinct)
         })
+}
+fn other_company(configs: &Configs, one: &MemberRecord, two: &MemberRecord) -> bool {
+    company(configs, &one.runtime, &one.model) != company(configs, &two.runtime, &two.model)
+}
+/// Everything except the health, which a cooldown changes only for a while.
+fn eligible(
+    member: &MemberRecord,
+    quotas: &Quotas,
+    kind: TaskKind,
+    author: Option<&MemberRecord>,
+    started: bool,
+) -> bool {
+    if member.paused
+        || member.excluded
+        || author.is_some_and(|owner| owner.who == member.who)
+        || author.is_none() && !matches!(member.runtime.as_str(), "codex" | "claude" | "agy")
+        || member.runtime == "orca-session"
+    {
+        return false;
+    }
+    let remaining = quotas.get(&member.who).map_or(50., |quota| quota.remaining_percent);
+    allowed(remaining, profile(&member.runtime).cost[&kind], started)
+}
+/// Waiting helps only when somebody suitable exists.
+#[derive(Debug)]
+pub enum Choice<'a> {
+    Ready(&'a MemberRecord),
+    /// Suitable, but the account rests. The first one to return.
+    Resting(&'a MemberRecord),
+    Missing,
+}
+pub fn choose<'a>(
+    members: &'a [MemberRecord],
+    quotas: &Quotas,
+    kind: TaskKind,
+    author: Option<&MemberRecord>,
+    started: bool,
+    configs: &Configs,
+) -> Choice<'a> {
+    let ready = assign_with_config(members, quotas, kind, author, started, configs);
+    let resting: Vec<_> = members
+        .iter()
+        .filter(|m| m.health == MemberHealth::Cooldown && eligible(m, quotas, kind, author, started))
+        .collect();
+    let distinct = |member: &MemberRecord| author.is_none_or(|owner| other_company(configs, owner, member));
+    // A missing quota is no reason to accept a reviewer from the company of the author.
+    let waits_for_other = !ready.is_some_and(distinct) && resting.iter().any(|m| distinct(m));
+    match ready {
+        Some(member) if !waits_for_other => Choice::Ready(member),
+        _ => resting
+            .into_iter()
+            .filter(|m| !waits_for_other || distinct(m))
+            .min_by_key(|m| m.sleep_until.unwrap_or(i64::MAX))
+            .map_or(Choice::Missing, Choice::Resting),
+    }
 }
 pub fn worker_for<'a>(
     members: &'a [MemberRecord],

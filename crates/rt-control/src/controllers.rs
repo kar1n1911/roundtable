@@ -3,9 +3,12 @@ use crate::{
     Stage::{self, *},
     crd::RunSnapshot,
     parse, prompts, seats,
+    waiting::{Limit, Terms, rests},
 };
 use anyhow::{Result, bail, ensure};
+use rt_providers::quota::QuotaExhausted;
 use std::{
+    collections::HashMap,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -15,13 +18,18 @@ use tokio_util::sync::CancellationToken;
 const CALL_LIMIT: Duration = Duration::from_secs(300);
 
 pub(crate) struct Engine {
-    pub auto_mode: bool,
-    pub revision: Option<crate::revision::Revision>,
-    pub permission: rt_protocol::WorkspacePermission,
-    pub ports: std::collections::HashMap<String, Option<u16>>,
+    pub terms: Terms,
+    pub ports: HashMap<String, Option<u16>>,
+    /// Seats that ran out of quota since this process started or resumed the run.
+    pub limits: HashMap<String, Limit>,
+    pub progressed: bool,
     pub run: RunSnapshot,
     pub plane: Arc<ControlPlane>,
     pub cancel: CancellationToken,
+}
+pub(crate) enum Ended {
+    Completed,
+    Waiting,
 }
 #[derive(Clone, Copy)]
 pub(crate) struct Job(pub Stage, pub usize, pub usize);
@@ -31,18 +39,23 @@ impl Engine {
     pub fn event(&mut self, reason: &str, kind: &str, id: &str, message: &str) -> Result<()> {
         self.plane.record(&mut self.run, reason, kind, id, message)
     }
-    pub async fn drive(&mut self) -> Result<()> {
+    pub async fn drive(&mut self) -> Result<Ended> {
         let mut jobs = JoinSet::new();
         loop {
             ensure!(!self.cancel.is_cancelled(), "用户取消");
+            if self.run.delivery.status.phase == "Completed" {
+                return Ok(Ended::Completed);
+            }
+            // Running calls may still succeed, so their results are collected first.
+            let waiting = self.must_wait();
+            if waiting && jobs.is_empty() {
+                return Ok(Ended::Waiting);
+            }
             ensure!(
                 self.run.nodes.iter().any(|n| n.status.state != "Degraded"),
                 "所有节点均不可用"
             );
-            if self.run.delivery.status.phase == "Completed" {
-                return Ok(());
-            }
-            if let Some(job) = self.next(jobs.is_empty())? {
+            if !waiting && let Some(job) = self.next(jobs.is_empty())? {
                 self.launch(job, &mut jobs)?;
                 continue;
             }
@@ -63,7 +76,10 @@ impl Engine {
         };
         match s.charter.status.phase.as_str() {
             "Proposing" => {
-                if let Some(i) = s.proposals.iter().position(|p| p.status.phase == "Pending") {
+                // Nobody else may write under the name of a resting seat.
+                if let Some(i) = s.proposals.iter().position(|p| {
+                    p.status.phase == "Pending" && !rests(&s.nodes, &p.spec.peer)
+                }) {
                     let author = s
                         .nodes
                         .iter()
@@ -82,16 +98,16 @@ impl Engine {
                 if !idle {
                     return Ok(None);
                 }
-                if let Some(change) = &self.revision
+                if let Some(change) = &self.terms.revision
                     && change.kind == "proposal"
                 {
                     ensure!(
-                        s.proposals
-                            .iter()
-                            .any(|p| (p.meta.name == change.id || p.spec.peer == change.id)
-                                && p.status.phase == "Submitted"),
+                        s.proposals[change.index].status.phase == "Submitted",
                         "提案修订失败"
                     );
+                }
+                for p in s.proposals.iter_mut().filter(|p| p.status.phase == "Pending") {
+                    p.update().phase = "Failed".into();
                 }
                 s.charter.update().phase = "ConvergingRfc".into();
                 s.rfc.update().phase = "Critiquing".into();
@@ -145,6 +161,9 @@ impl Engine {
 
     fn launch(&mut self, job: Job, jobs: &mut Jobs) -> Result<()> {
         let Job(stage, peer, i) = job;
+        if stage != Proposal {
+            self.note_absences()?;
+        }
         let s = &mut self.run;
         let object = match stage {
             Proposal | Critique => s.proposals[i].meta.name.clone(),
@@ -164,12 +183,12 @@ impl Engine {
             _ => {}
         }
         let call = Call {
-            permission: self.permission,
+            permission: self.terms.permission,
             port: self.ports.get(&name).copied().flatten(),
             stage,
             peer: s.nodes[peer].spec.clone(),
             cwd: s.charter.spec.cwd.clone().into(),
-            prompt: prompts::build(s, job, self.revision.as_ref())?,
+            prompt: prompts::build(s, job, self.terms.revision.as_ref())?,
             object: object.clone(),
             attempt: s.work_items.get(i).map_or(0, |w| w.status.attempts.len()),
         };
@@ -196,10 +215,14 @@ impl Engine {
         let node = s.nodes[peer].update();
         let object = node.active_lease.take().unwrap();
         node.state = "Ready".into();
+        let limit = result.as_ref().err().and_then(|e| e.downcast_ref::<QuotaExhausted>());
+        if let Some(limit) = limit.cloned() {
+            return self.cool(peer, (stage, i, &object), limit);
+        }
         // A failed call takes the node out at once. An unusable answer is asked for once more.
         let degrade = result.is_err() || node.last_error.is_some();
-        if self.auto_mode && self.plane.auto_enabled.as_ref().is_some_and(|active| !active()) {
-            self.auto_mode = false;
+        if self.terms.auto_mode && self.plane.auto_enabled.as_ref().is_some_and(|active| !active()) {
+            self.terms.auto_mode = false;
         }
         let parsed = result.and_then(|raw| {
             ensure!(!raw.trim().is_empty(), "空响应");
@@ -208,11 +231,12 @@ impl Engine {
                 Critique => parse::critique(s, peer, i, raw, ms),
                 Rfc => parse::rfc(s, peer, &raw, ms),
                 Delivery => parse::delivery(s, peer, &raw, ms),
-                _ => crate::work::accept(s, job, raw, ms, self.auto_mode),
+                _ => crate::work::accept(s, job, raw, ms, self.terms.auto_mode),
             }
         });
         match parsed {
             Ok((reason, kind)) => {
+                self.progressed = true;
                 let node = s.nodes[peer].update();
                 node.completed_calls += 1;
                 node.last_error = None;
@@ -224,25 +248,10 @@ impl Engine {
                     node.state = "Degraded".into();
                 }
                 node.last_error = Some(err.to_string());
-                match stage {
-                    Proposal => {
-                        let p = s.proposals[i].update();
-                        p.phase = if degrade { "Failed" } else { "Pending" }.into();
-                        p.duration_ms = ms;
-                    }
-                    Review => s.work_items[i].update().reviewer = None,
-                    Work => {
-                        let w = s.work_items[i].update();
-                        w.phase = if w.attempts.is_empty() {
-                            "Open"
-                        } else {
-                            "RevisionNeeded"
-                        }
-                        .into();
-                        w.claimed_by = None;
-                    }
-                    _ => {}
+                if stage == Proposal {
+                    s.proposals[i].update().duration_ms = ms;
                 }
+                self.release(stage, i, if degrade { "Failed" } else { "Pending" });
                 self.event(
                     if degrade {
                         "NodeFailover"
@@ -254,6 +263,22 @@ impl Engine {
                     &format!("{stage:?} {object}: {err}"),
                 )
             }
+        }
+    }
+
+    /// Gives an unfinished step back. Finished attempts and critiques stay.
+    pub fn release(&mut self, stage: Stage, i: usize, proposal: &str) {
+        match stage {
+            Proposal => self.run.proposals[i].update().phase = proposal.into(),
+            Review => self.run.work_items[i].update().reviewer = None,
+            Work => {
+                let w = self.run.work_items[i].update();
+                let fresh = w.attempts.is_empty();
+                w.phase = if fresh { "Open" } else { "RevisionNeeded" }.into();
+                w.claimed_by = None;
+            }
+            Finalize => self.run.work_items[i].update().phase = "Consulting".into(),
+            _ => {}
         }
     }
 }

@@ -71,6 +71,8 @@ pub struct Request {
     pub prompt: String,
     pub port: Option<u16>,
     pub blind: bool,
+    /// The user asked for this very call, so a resting account is tried anyway.
+    pub by_hand: bool,
     /// Codex allocates its own thread id on the first persistent invocation.
     pub thread_id: Option<std::sync::Arc<std::sync::OnceLock<String>>>,
 }

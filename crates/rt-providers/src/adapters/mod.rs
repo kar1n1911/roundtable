@@ -3,6 +3,7 @@ pub(crate) mod custom;
 pub mod chatgpt_oauth;
 mod claude_cli;
 pub(crate) mod codex_cli;
+pub(crate) mod limits;
 pub(crate) mod local_http;
 mod orca_session;
 use crate::*;
@@ -166,9 +167,11 @@ impl Builtin {
             cfg.key(self.id),
         )
         .await?;
-        let diagnostics = String::from_utf8_lossy(&output.stderr);
-        if !output.status.success() && quota::quota_error(&diagnostics) {
-            bail!("额度不足")
+        if let Some(mut limit) = limits::cli(self.id, &output, &request.prompt) {
+            if self.id == "agy" {
+                agy_cli::add_reset(cfg, &request.model, &mut limit, cancel).await;
+            }
+            return Err(limit.into());
         }
         ensure!(
             output.status.success(),

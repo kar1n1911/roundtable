@@ -30,16 +30,18 @@ Verify all nine crates with the locked workspace tests. Check that the 11 MCP to
 |---|---|
 | `cargo test --workspace` | Engine tests with mock members and temporary directories. No live model calls |
 | `cargo clippy --workspace -- -D warnings` | Rust static analysis |
-| `swift test --package-path hosts/macos` | macOS protocol, commands, state, Markdown, diffs and colors |
+| `swift test --package-path hosts/macos` | macOS protocol, commands, state, waiting for quota, Markdown, diffs and colors |
 | `npm run typecheck:ui` | Web type checks |
 | `npx tsc -p tsconfig.json` | Type checks for web `.ts` files and the Orca plugin |
 | `npm run build:ui` | Web build |
 | `cargo test --manifest-path hosts/desktop/Cargo.toml` | Windows desktop tests. Build the web UI first |
 | `node hosts/orca/build.mjs` | Orca plugin build. Build the web UI first |
-| `node --test ui/tests/*.test.mjs` | Web UI state tests. Requires `npm ci` |
+| `node --test ui/tests/*.test.mjs` | Web UI state and text tests, including waiting for quota. Requires `npm ci` |
 | `node --test` | All offline tests for the 1.x plugin |
 
 These commands cannot verify the rendered UI. After a UI change, run the app and inspect all four styles with long documents, empty views and work in progress.
+
+To inspect waiting work without using up an account, write records into a temporary data directory while no engine uses it. In `scheduler.db`, `rust/wait/<room>/<kind>` holds the waits and `rust/quota/<key>` the resting accounts. Waiting runs are in `control-runs/<room>/`. Set `resumeAtMs` well ahead, and point `HOME` at an empty directory so that nothing can call a live model. Check each kind of wait in the states `waiting` and `needs_user`.
 
 When testing the real engine, use a temporary data directory and a different port to protect your data.
 

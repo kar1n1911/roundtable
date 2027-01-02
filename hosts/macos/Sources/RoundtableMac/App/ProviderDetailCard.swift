@@ -11,6 +11,7 @@ struct ProviderDetailCard: View {
     @State private var copied = false
 
     var body: some View {
+        let resting = store.restingAccounts.filter { $0.belongs(to: status.id) }
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Button { expanded.toggle() } label: {
@@ -23,6 +24,11 @@ struct ProviderDetailCard: View {
                                 Badge(status.company)
                                 if status.isCustom { Badge(tr("自定义", "Custom"), \.info) }
                                 if !status.connected { Badge(status.stateLabel, status.enabled ? \.warn : \.neutral) }
+                            }
+                            if !resting.isEmpty {
+                                FlowLayout(spacing: 5) {
+                                    ForEach(resting) { Badge($0.label, $0.billing ? \.warn : \.neutral) }
+                                }
                             }
                             if status.connected {
                                 FlowLayout(spacing: 5) {

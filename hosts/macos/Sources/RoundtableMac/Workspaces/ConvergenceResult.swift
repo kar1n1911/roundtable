@@ -12,7 +12,9 @@ struct ConvergenceResult: View {
         let digest = RunDigest(run)
         VStack(alignment: .leading, spacing: 14) {
             Heading(run.charter.spec.title, size: 20).textSelection(.enabled)
-            if run.charter.status.phase == "Failed", let last = run.events.last { Warning(last.message) }
+            if let waiting = run.waiting { RunWaitCard(run: run, waiting: waiting) }
+            if run.charter.status.phase == "Failed", let last = run.events.last { Warning(Labels.diagnostic(last.message)) }
+            if let absent = result.absentSeats, !absent.isEmpty { absence(absent) }
             if !result.executiveSummary.isEmpty { NativeMarkdownView(source: result.executiveSummary) }
             // An open objection must not hide inside the folded part.
             if run.needsRecovery {
@@ -32,6 +34,14 @@ struct ConvergenceResult: View {
             if !run.events.isEmpty { EventTimeline(events: run.events) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func absence(_ seats: [String]) -> some View {
+        let names = seats.joined(separator: tr("、", ", "))
+        return Hint(
+            tr(
+                "\(names) 因额度不足缺席，结果中没有它们后续的独立意见。",
+                "Absent for lack of quota: \(names). The result lacks their later independent opinions."))
     }
 
     private func contested(_ items: [String]) -> some View {
@@ -92,7 +102,7 @@ struct ConvergenceResult: View {
     private var progress: some View {
         HStack(spacing: 8) {
             ProgressView().controlSize(.small)
-            Text(run.events.last?.message ?? "").foregroundStyle(theme.muted)
+            Text(Labels.diagnostic(run.events.last?.message ?? "")).foregroundStyle(theme.muted)
         }
     }
 
@@ -128,7 +138,7 @@ private struct EventTimeline: View {
             LazyVStack(alignment: .leading, spacing: 8) {
                 ForEach(events, id: \.seq) { event in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(event.message)
+                        Text(Labels.diagnostic(event.message))
                         Hint("#\(event.seq) · \(event.reason) · \(event.kind)/\(event.object) · \(event.at)")
                     }
                     .foregroundStyle(event.level == "Warning" ? theme.warn.ink : theme.ink)

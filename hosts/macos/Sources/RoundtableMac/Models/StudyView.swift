@@ -7,7 +7,11 @@ struct StudyView: Hashable, Sendable {
         var state: String
         var reason: String
         var attempts: Int
+        var submitted = false
+        var resetAtMs: Int?
         var needsRetry: Bool { state == "failed" || state == "需重试" }
+        /// The account of the seat is out of quota.
+        var isResting: Bool { state == "cooldown" }
         var id: String { who }
     }
 
@@ -48,7 +52,8 @@ struct StudyView: Hashable, Sendable {
         seats = (study.first("seats", "status")?.items ?? []).map { seat in
             Seat(
                 who: seat["who"]?.text ?? "", state: seat["state"]?.text ?? "",
-                reason: seat["reason"]?.text ?? "", attempts: seat["attempts"]?.int ?? 0)
+                reason: seat["reason"]?.text ?? "", attempts: seat["attempts"]?.int ?? 0,
+                submitted: seat["submitted"]?.isTrue ?? false, resetAtMs: seat["resetAtMs"]?.int)
         }
         source = try? study["source"]?.decoded(as: ContinuationSource.self)
     }
@@ -60,12 +65,16 @@ struct StudyView: Hashable, Sendable {
         return stage == "verify" && ["summary", "done"].contains(phase) ? .skipped : .waiting
     }
 
-    func statusLabel(of stage: String) -> String {
+    func statusLabel(of stage: String, isWaiting: Bool = false) -> String {
         switch status(of: stage) {
         case .published: tr("已公开", "Published")
         case .running:
-            total.map { tr("\(submitted ?? 0) / \($0) 已交", "\(submitted ?? 0) / \($0) submitted") }
-                ?? tr("进行中", "In progress")
+            [
+                isWaiting ? RoomStatus.waiting.label : nil,
+                total.map { tr("\(submitted ?? 0) / \($0) 已交", "\(submitted ?? 0) / \($0) submitted") }
+                    ?? (isWaiting ? nil : tr("进行中", "In progress")),
+            ]
+            .compactMap { $0 }.joined(separator: " · ")
         case .skipped: tr("无需复核", "No verification needed")
         case .waiting: tr("等待", "Waiting")
         }

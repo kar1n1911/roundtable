@@ -211,6 +211,9 @@ pub enum WorkspaceCommand {
         enabled: Option<bool>,
         #[serde(alias = "allowAutoApprove")]
         allow_auto_approve: Option<bool>,
+        /// Applies to all rooms, like `allow_auto_approve`.
+        #[serde(default, alias = "autoResumeQuota", skip_serializing_if = "Option::is_none")]
+        auto_resume_quota: Option<bool>,
     },
     SetPermission {
         room: String,

@@ -17,6 +17,8 @@ use std::{
 struct RunHeader {
     run_id: String,
     running: bool,
+    #[serde(default)]
+    waiting: Option<RunWaiting>,
     charter: CharterHeader,
 }
 #[derive(Deserialize)]
@@ -31,13 +33,14 @@ struct Title {
 
 pub(crate) type Headers = HashMap<PathBuf, (SystemTime, u64, RunSummary)>;
 
-fn summary(id: String, title: String, status: CharterStatus) -> RunSummary {
+fn summary(id: String, title: String, status: CharterStatus, waiting: Option<RunWaiting>) -> RunSummary {
     RunSummary {
         run_id: id,
         title,
         phase: status.phase,
         started_at: status.started_at,
         finished_at: status.finished_at,
+        waiting,
     }
 }
 
@@ -94,6 +97,7 @@ impl ControlPlane {
             header.run_id,
             header.charter.spec.title,
             header.charter.status,
+            header.waiting,
         );
         if !header.running {
             self.headers

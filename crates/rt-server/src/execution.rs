@@ -1,8 +1,9 @@
 use crate::{
     AppService,
     plans::{Branch, Plan},
+    repairs::Unfinished,
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use rt_infra::git::GitRepo;
 use rt_plan::{scheduler::*, schema};
 use rt_protocol::*;
@@ -46,7 +47,8 @@ impl AppService {
             schema::spec_hash(&plan.spec, &plan.base, &plan.runner)? == plan.spec_hash,
             "计划已变化"
         );
-        let members = self.enabled_members(&plan.room)?;
+        // Cooldowns change during a run, so every attempt looks them up again.
+        let members = self.configured_members(&plan.room)?;
         let git = GitRepo::new(&plan.repo);
         drop(guard);
         let head = tokio::select! {
@@ -94,11 +96,35 @@ impl AppService {
         }
         plan.status = "running".into();
         plan.error.clear();
-        self.save_plan(&plan)?;
+        // Running again ends every wait of this room, including a newer draft that never finished.
+        let ended = [WaitKind::Plan, WaitKind::Draft];
+        let revision = Some(plan.automation.lease_revision);
+        self.state.commit_plan(&plan.room, revision, &plan, None, &ended)?;
+        self.drop_checkpoints(&plan.room, WaitKind::Draft, None);
+        self.notify(&plan.room);
         tokio::spawn(async move {
             let cancel = &execution.cancel;
             let service = &execution.service;
-            let result = service.build(&mut plan, &members, cancel).await;
+            let mut result = service.build(&mut plan, &members, cancel).await;
+            if let Ok(end) = &mut result
+                && !end.pauses.is_empty()
+                && !cancel.is_cancelled()
+            {
+                let paused = service.pause_plan(&mut plan, std::mem::take(&mut end.pauses), end.blocked.take());
+                if paused.is_ok() {
+                    // A stop that arrived while this was written found no wait to remove.
+                    if cancel.is_cancelled() {
+                        let _ = service.drop_plan_waits(&plan.room);
+                    }
+                    drop(execution);
+                    return;
+                }
+                result = paused.map(|()| Unfinished::default());
+            }
+            // A finished plan stays finished, even when the stop came at the last moment.
+            if result.as_ref().is_ok_and(|end| !end.pauses.is_empty()) {
+                result = Err(anyhow::anyhow!("计划已停止"));
+            }
             if let Err(error) = result {
                 plan.error = error.to_string();
                 plan.status = if cancel.is_cancelled() || plan.error.starts_with("自动模式已关闭") {
@@ -110,7 +136,9 @@ impl AppService {
             } else {
                 plan.status = "done".into();
             }
-            let _ = service.save_plan(&plan);
+            if service.save_plan(&plan).is_ok() && plan.status == "done" {
+                service.drop_checkpoints(&plan.room, WaitKind::Plan, None);
+            }
             drop(execution);
         });
         Ok(())
@@ -120,37 +148,15 @@ impl AppService {
         plan: &mut Plan,
         members: &[MemberRecord],
         cancel: &CancellationToken,
-    ) -> Result<()> {
+    ) -> Result<Unfinished> {
         ensure!(!cancel.is_cancelled(), "计划已停止");
-        let branch = plan.branch.as_ref().context("没有分支")?;
-        let git = GitRepo::new(&plan.repo);
-        let path = std::env::temp_dir().join(branch.name.replace('/', "-"));
-        if !path.exists() {
-            let reference = format!("refs/heads/{}", branch.name);
-            if let Ok(commit) = git.command(&["rev-parse", "--verify", &reference]).await {
-                ensure!(commit == branch.commit, "交付分支已变化");
-                git.command(&[
-                    "worktree",
-                    "add",
-                    path.to_str().context("工作树路径无效")?,
-                    &branch.name,
-                ])
-                .await?;
-            } else {
-                ensure!(branch.commit == plan.base, "交付分支不存在");
-                git.create_worktree(&path, &branch.name, &plan.base).await?;
-            }
+        let (git, path) = self.open_worktree(plan).await?;
+        let unfinished = self.run_tasks(plan, members, &path, cancel).await?;
+        if !unfinished.pauses.is_empty() {
+            return Ok(unfinished);
         }
-        let checkout = GitRepo::new(&path);
-        ensure!(
-            checkout.snapshot_head().await? == branch.commit
-                && checkout.command(&["branch", "--show-current"]).await? == branch.name
-                && checkout.command(&["status", "--porcelain"]).await?.is_empty(),
-            "工作树已变化"
-        );
-        self.run_tasks(plan, members, &path, cancel).await?;
         git.remove_worktree(&path).await?;
         plan.branch.as_mut().unwrap().state = "open".into();
-        Ok(())
+        Ok(unfinished)
     }
 }

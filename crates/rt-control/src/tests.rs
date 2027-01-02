@@ -1,4 +1,5 @@
 mod concurrency;
+mod quota;
 use crate::{
     Call, ControlPlane, MockExecutor, PeerExecutor, RunRequest, Stage, crd::*, executor::Response,
     http, seats,
@@ -15,10 +16,10 @@ use std::{
 use tokio::sync::Barrier;
 use tokio_util::sync::CancellationToken;
 
-/// The mock with a fault: `Limited` runs out of quota, `Garbled` answers its first review badly,
+/// The mock with a fault: `Broken` always fails, `Garbled` answers its first review badly,
 /// `Paired` needs two proposals at the same time, `Stuck` never answers.
 enum Faulty {
-    Limited(&'static str),
+    Broken(&'static str),
     Garbled(AtomicBool),
     Paired(Barrier),
     Stuck,
@@ -27,7 +28,7 @@ impl PeerExecutor for Faulty {
     fn invoke(&self, call: Call, cancel: CancellationToken) -> Response<'_> {
         Box::pin(async move {
             match self {
-                Self::Limited(runtime) if call.peer.runtime == *runtime => bail!("额度不足"),
+                Self::Broken(runtime) if call.peer.runtime == *runtime => bail!("登录已失效"),
                 Self::Garbled(done)
                     if call.stage == Stage::Critique && !done.swap(true, SeqCst) =>
                 {
@@ -139,12 +140,12 @@ async fn peers_converge_on_one_saved_result() -> Result<()> {
 }
 
 #[tokio::test]
-async fn exhausted_node_fails_over_to_seats_of_one_company() -> Result<()> {
+async fn broken_node_fails_over_to_seats_of_one_company() -> Result<()> {
     let seats = ["claude-architect", "codex", "claude:skeptic"];
-    let run = converge(Faulty::Limited("codex"), &seats).await?;
+    let run = converge(Faulty::Broken("codex"), &seats).await?;
     let codex = &node(&run, "codex").status;
     assert_eq!(codex.state, "Degraded");
-    assert_eq!(codex.last_error.as_deref(), Some("额度不足"));
+    assert_eq!(codex.last_error.as_deref(), Some("登录已失效"));
     assert!(reasons(&run).contains(&"NodeFailover"));
     assert!(!reasons(&run).contains(&"SinglePeer"));
     assert_eq!(run.proposals[1].status.phase, "Failed");

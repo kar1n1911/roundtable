@@ -138,6 +138,9 @@ impl ProviderAdapter for Custom {
                 cfg.key(&self.id),
             )
             .await?;
+            if let Some(limit) = limits::cli(&self.id, &out, &r.prompt) {
+                return Err(limit.into());
+            }
             ensure!(out.status.success(), "CLI 调用失败 {}", out.status);
             let text = String::from_utf8(out.stdout)?;
             ensure!(!text.trim().is_empty(), "空回复");

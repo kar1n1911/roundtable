@@ -1,5 +1,5 @@
 use crate::{ControlPlane, crd::*, seats};
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use rt_protocol::{MemberRecord, WorkspacePermission};
 use std::{path::PathBuf, sync::Arc};
 
@@ -41,38 +41,21 @@ impl ControlPlane {
         if active.is_empty() {
             return Self::configured(&configs, vec!["claude".into(), "codex".into()]);
         }
-        active
-            .into_iter()
-            .map(|m| {
-                let model = if m.model.trim().is_empty() {
-                    configs
-                        .get(&m.runtime)
-                        .cloned()
-                        .unwrap_or_default()
-                        .model(&m.runtime)
-                } else {
-                    m.model.clone()
-                };
-                let company = company(&configs, &m.runtime, &model);
-                Ok(PeerNode::new(
-                    "PeerNode",
-                    &m.who,
-                    PeerNodeSpec {
-                        runtime: m.runtime.clone(),
-                        company,
-                        model,
-                        role: serde_json::to_value(m.role)?
-                            .as_str()
-                            .unwrap_or_default()
-                            .into(),
-                    },
-                    PeerNodeStatus {
-                        state: "Ready".into(),
-                        ..Default::default()
-                    },
-                ))
-            })
-            .collect()
+        active.into_iter().map(|m| member_node(&configs, m)).collect()
+    }
+    /// The seat a member or a provider takes when the user names it.
+    pub fn named_seat(
+        &self,
+        settings: &RoomSettings,
+        who: &str,
+    ) -> Result<PeerNode> {
+        let configs = rt_providers::config::load(&self.data_dir)?;
+        if let Some(member) = settings.members.iter().find(|m| m.who == who) {
+            ensure!(usable(member, &configs), "该成员已停用");
+            return member_node(&configs, member);
+        }
+        let node = Self::configured(&configs, vec![who.into()])?.pop();
+        node.context("该供应商已停用")
     }
 }
 
@@ -123,6 +106,39 @@ impl ControlPlane {
     }
 }
 
+pub(crate) fn usable(m: &MemberRecord, configs: &rt_providers::config::Configs) -> bool {
+    !m.paused
+        && !m.excluded
+        && !m.runtime.is_empty()
+        && configs.get(&m.runtime).is_none_or(|cfg| cfg.enabled)
+}
+pub(crate) fn model_of(m: &MemberRecord, configs: &rt_providers::config::Configs) -> String {
+    if m.model.trim().is_empty() {
+        return configs.get(&m.runtime).cloned().unwrap_or_default().model(&m.runtime);
+    }
+    m.model.clone()
+}
+fn member_node(configs: &rt_providers::config::Configs, m: &MemberRecord) -> Result<PeerNode> {
+    let model = model_of(m, configs);
+    Ok(PeerNode::new(
+        "PeerNode",
+        &m.who,
+        PeerNodeSpec {
+            runtime: m.runtime.clone(),
+            company: company(configs, &m.runtime, &model),
+            model,
+            role: serde_json::to_value(m.role)?
+                .as_str()
+                .unwrap_or_default()
+                .into(),
+        },
+        PeerNodeStatus {
+            state: "Ready".into(),
+            ..Default::default()
+        },
+    ))
+}
+
 /// The seats set by hand. A single one cannot converge, so it does not count.
 fn pinned<'a>(
     settings: &'a RoomSettings,
@@ -131,12 +147,7 @@ fn pinned<'a>(
     let active: Vec<_> = settings
         .members
         .iter()
-        .filter(|m| {
-            !m.paused
-                && !m.excluded
-                && !m.runtime.is_empty()
-                && configs.get(&m.runtime).is_none_or(|cfg| cfg.enabled)
-        })
+        .filter(|m| usable(m, configs))
         .collect();
     if active.len() < 2 { vec![] } else { active }
 }

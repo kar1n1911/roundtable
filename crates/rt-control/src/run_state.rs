@@ -6,8 +6,9 @@ pub(crate) fn now() -> String {
 }
 
 /// Ends a run in `phase` and releases everything that was still in progress.
-fn settle(s: &mut RunSnapshot, phase: &str, at: String) {
+pub(crate) fn settle(s: &mut RunSnapshot, phase: &str, at: String) {
     s.running = false;
+    s.waiting = None;
     for n in &mut s.nodes {
         if n.status.state == "Busy" {
             let status = n.update();
@@ -27,6 +28,9 @@ fn settle(s: &mut RunSnapshot, phase: &str, at: String) {
 
 /// Its process is gone, so nothing will ever finish this run. The file keeps the original state.
 pub(crate) fn mark_orphaned(s: &mut RunSnapshot) {
+    if s.waiting.is_some() {
+        return;
+    }
     let at = s
         .events
         .last()
@@ -51,12 +55,13 @@ impl Engine {
             "Completed"
         };
         settle(&mut self.run, phase, now());
-        self.event(
-            phase,
-            "Charter",
-            "goal",
-            error.as_deref().unwrap_or("统一交付已完成"),
-        )
+        let absent = &self.run.delivery.status.absent_seats;
+        let done = if absent.is_empty() {
+            "统一交付已完成".into()
+        } else {
+            format!("统一交付已完成，曾因额度不足缺席：{}", absent.join("、"))
+        };
+        self.event(phase, "Charter", "goal", &error.unwrap_or(done))
     }
 }
 
@@ -90,6 +95,7 @@ pub(crate) fn initial(run_id: String, mut spec: CharterSpec, nodes: Vec<PeerNode
         revised_target: None,
         run_id,
         running,
+        waiting: None,
         nodes,
         proposals,
         events: vec![],

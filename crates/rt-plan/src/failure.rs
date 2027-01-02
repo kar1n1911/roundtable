@@ -18,6 +18,12 @@ pub enum Kind {
 #[error("{1}")]
 pub struct Failure(pub Kind, pub String);
 impl Kind {
+    pub fn of(error: &rt_infra::Error) -> Self {
+        if error.is::<rt_providers::quota::QuotaExhausted>() {
+            return Self::Quota;
+        }
+        error.downcast_ref::<Failure>().map_or(Self::Safety, |failure| failure.0)
+    }
     pub fn repairable(self) -> bool {
         matches!(
             self,

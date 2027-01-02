@@ -136,6 +136,6 @@ extension SidebarRow where Trailing == EmptyView {
 /// What a room is doing or waiting for.
 struct StatusBadge: View {
     var status: RoomStatus
-    var body: some View { Badge(status.label, status.isWorking ? \.good : \.warn) }
+    var body: some View { Badge(status.label, status.isWorking ? \.good : status == .waiting ? \.neutral : \.warn) }
 }
 

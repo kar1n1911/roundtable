@@ -1,6 +1,7 @@
 /** Read-only status model behind Orca's sidebar panel and status bar item. */
 import { PHASE_LABELS, PLAN_STATE_LABELS, ROOM_STATUS_LABELS } from '../../ui/src/features/labels'
 import { DEFAULT_USER_NAME, type RoomSnapshot } from '../../ui/src/protocol/types'
+import { isWaiting, planWait, studyWait, waitsOf } from '../../ui/src/state/quota'
 import { planAttention, readPlan, readStudy } from '../../ui/src/state/room-views'
 import { type Locale, resolveLocale, t } from '../../ui/src/i18n'
 
@@ -44,7 +45,16 @@ function studyLabel(snapshot: RoomSnapshot): string {
   const study = readStudy(snapshot)
   if (!study?.active) return ''
   const progress = study.total === null ? '' : ` ${study.submitted ?? 0} / ${study.total}`
-  return PHASE_LABELS[study.phase] + progress
+  const label = PHASE_LABELS[study.phase] + progress
+  return studyWait(snapshot, study.round) ? `${ROOM_STATUS_LABELS.waiting} · ${label}` : label
+}
+
+function planLabel(snapshot: RoomSnapshot): string {
+  const plan = readPlan(snapshot)
+  if (!plan) return ''
+  const isPaused = isWaiting(planWait(snapshot, plan)) && plan.status !== 'blocked'
+  const label = isPaused ? ROOM_STATUS_LABELS.waiting : (PLAN_STATE_LABELS[plan.status] ?? plan.status)
+  return `v${plan.version} ${label}`
 }
 
 function pendingDecisions(snapshot: RoomSnapshot): string[] {
@@ -52,6 +62,9 @@ function pendingDecisions(snapshot: RoomSnapshot): string[] {
   const plan = readPlan(snapshot)
   const attention = planAttention(plan)
   if (plan && attention) pending.push(t('计划 v{version} {label}', { version: plan.version, label: ROOM_STATUS_LABELS[attention] }))
+  for (const { state, who } of waitsOf(snapshot)) {
+    if (state === 'needs_user') pending.push(t('{who} 额度已用完，需要你处理', { who }))
+  }
   const reviews = snapshot.tasks.filter(
     (task) => task.state === 'review' && task.owner !== DEFAULT_USER_NAME,
   )
@@ -63,14 +76,13 @@ function pendingDecisions(snapshot: RoomSnapshot): string[] {
 }
 
 export function summarizeRoom(snapshot: RoomSnapshot): SidebarSummary {
-  const plan = readPlan(snapshot)
   return {
     online: snapshot.online,
     projectName: snapshot.project?.name ?? t('无项目讨论'),
     enabledMembers: snapshot.peers.filter((member) => !member.paused).length,
     totalMembers: snapshot.peers.length,
     study: studyLabel(snapshot),
-    plan: plan ? `v${plan.version} ${PLAN_STATE_LABELS[plan.status] ?? plan.status}` : '',
+    plan: planLabel(snapshot),
     pending: pendingDecisions(snapshot),
   }
 }

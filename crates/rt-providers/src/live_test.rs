@@ -38,7 +38,7 @@ pub async fn test(registry: &ProviderRegistry, id: &str, selected: Option<&str>)
             model: model.clone(),
             permission: rt_protocol::WorkspacePermission::Read,
             session: SessionMode::Ephemeral,
-            blind: false,
+            by_hand: true,
             cwd: std::env::temp_dir(),
             prompt: "Reply with ONLY the word OK.".into(),
             ..Default::default()

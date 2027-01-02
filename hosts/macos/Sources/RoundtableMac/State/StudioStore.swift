@@ -63,6 +63,8 @@ final class StudioStore {
     var providers: [ProviderInfo] = []
     var providerStatuses: [ProviderStatus] = []
     var isProbingProviders = false
+    /// Accounts without quota, shown with the providers in the settings.
+    var restingAccounts: [AccountCooldown] = []
     @ObservationIgnored var providerListVersion = 0
     @ObservationIgnored var forceProbePending = false
     @ObservationIgnored var forcingProbe = false
@@ -129,7 +131,7 @@ final class StudioStore {
     var study: StudyView? { snapshot.flatMap(StudyView.init) }
     var plan: PlanView? { snapshot.flatMap(PlanView.init) }
     var projectRooms: [RoomListEntry] { RoomListEntry.projects(rooms) }
-    /// Research reports of 1.x, or a study started elsewhere that can be stopped from there.
+    /// Research reports of 1.x, or an unfinished study started elsewhere, which is managed there.
     var hasArchive: Bool { !history.isEmpty || study?.isActive == true }
     var canStart: Bool { isOnline && !controlRunning && !controlPending.contains(room) && !seatChoice.hasNobody }
     var seatChoice: SeatChoice {
@@ -141,7 +143,7 @@ final class StudioStore {
         drafting.contains(room) || plan?.status == "planning" || automation.state == "planning"
     }
     /// A running study or plan locks the discussion and the task board.
-    var isRoomBusy: Bool { study?.isActive == true || plan?.status == "running" }
+    var isRoomBusy: Bool { snapshot?.isStudying == true || plan?.status == "running" }
     /// Members and new studies also wait for a draft.
     var isRoomLocked: Bool { isRoomBusy || isDrafting }
 

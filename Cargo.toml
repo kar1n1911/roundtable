@@ -23,6 +23,7 @@ anyhow = "1.0"
 base64 = "0.22"
 bytes = "1.11"
 chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
 clap = { version = "4.6", features = ["derive"] }
 flate2 = "1.1"
 hex = "0.4"

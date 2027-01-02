@@ -6,7 +6,8 @@ struct PlanBanner: View {
     @Environment(\.rtTheme) private var theme
 
     var body: some View {
-        if let state = PlanBannerState(plan: store.plan, isDrafting: store.isDrafting) {
+        let wait = store.planWait
+        if let state = PlanBannerState(plan: store.plan, isDrafting: store.isDrafting, wait: wait) {
             let automation = store.automation
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 10) {
@@ -16,6 +17,10 @@ struct PlanBanner: View {
                     Spacer(minLength: 6)
                     Button(state.action, systemImage: "arrow.right") { store.workspace = .plan }
                         .rtButton(state.needsUser ? .primary : .secondary)
+                }
+                if let wait {
+                    Divider()
+                    PlanWaitBody(wait: wait)
                 }
                 // Right after a click, the engine may not have reported the new draft yet.
                 if !store.isDrafting || automation.isAdvancing { AutomationLine(automation: automation) }
@@ -33,15 +38,23 @@ struct PlanBannerState: Equatable {
     var needsUser: Bool
     var isWorking: Bool
 
-    init?(plan: PlanView?, isDrafting: Bool) {
+    init?(plan: PlanView?, isDrafting: Bool, wait: QuotaWait? = nil) {
         let status = isDrafting ? "planning" : plan?.status ?? ""
         let attention = isDrafting ? nil : plan?.attention
-        guard attention != nil || (!isDrafting && plan?.isHalfway == true) || ["planning", "running", "failed"].contains(status) else { return nil }
+        // A blocked task needs the user even while another one waits.
+        let isPaused = wait?.isWaiting == true && plan?.status != "blocked"
+        guard attention != nil || wait != nil || (!isDrafting && plan?.isHalfway == true) || ["planning", "running", "failed"].contains(status) else { return nil }
         let name = tr("代码执行计划", "Code plan")
         title = plan.map { $0.version > 0 ? "\(name) v\($0.version)" : name } ?? name
-        self.status = attention == .awaitsMerge ? RoomStatus.awaitsMerge.label : Labels.planState(status)
+        if attention == .awaitsMerge {
+            self.status = RoomStatus.awaitsMerge.label
+        } else if wait != nil, plan?.status != "blocked" {
+            self.status = (isPaused ? RoomStatus.waiting : .blocked).label
+        } else {
+            self.status = Labels.planState(status)
+        }
         action = attention == .awaitsApproval ? tr("查看与审批", "Review and Approve") : tr("查看计划", "View Plan")
-        needsUser = attention != nil || status == "failed"
+        needsUser = !isPaused && (attention != nil || wait != nil || status == "failed")
         isWorking = ["planning", "running"].contains(status)
     }
 }

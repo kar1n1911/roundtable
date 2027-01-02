@@ -6,12 +6,13 @@ struct StudyProgressCard: View {
     var study: StudyView
 
     var body: some View {
+        let wait = store.studyWait
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Heading(tr("研究进度", "Research progress"))
                 Spacer()
                 if study.isActive {
-                    ElapsedTime(study: study)
+                    if wait == nil { ElapsedTime(study: study) }
                     ActionButton(
                         tr("取消研究", "Cancel Research"), symbol: "stop.fill", kind: .danger, action: requestCancel
                     )
@@ -22,9 +23,10 @@ struct StudyProgressCard: View {
             }
             HStack(alignment: .top, spacing: 12) {
                 ForEach(Array(study.stages.enumerated()), id: \.element) { index, stage in
-                    StageStep(number: index + 1, stage: stage, study: study)
+                    StageStep(number: index + 1, stage: stage, study: study, isWaiting: wait != nil)
                 }
             }
+            if study.isActive, let wait { QuotaWaitCard(wait: wait) }
             if study.isActive, !study.seats.isEmpty {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 10, alignment: .top)], spacing: 10) {
                     ForEach(study.seats) { SeatStatus(seat: $0, study: study) }
@@ -68,6 +70,7 @@ private struct StageStep: View {
     var number: Int
     var stage: String
     var study: StudyView
+    var isWaiting: Bool
 
     var body: some View {
         let status = study.isActive || study.published.contains(stage) ? study.status(of: stage) : .waiting
@@ -80,9 +83,9 @@ private struct StageStep: View {
                 if status == .published {
                     Image(systemName: "checkmark").imageScale(.small).foregroundStyle(theme.good.ink)
                 }
-                if status == .running { WorkingDot() }
+                if status == .running, !isWaiting { WorkingDot() }
             }
-            Hint(study.statusLabel(of: stage))
+            Hint(study.statusLabel(of: stage, isWaiting: isWaiting))
         }
         .foregroundStyle(isReached ? theme.ink : theme.muted)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -101,18 +104,19 @@ private struct SeatStatus: View {
             HStack {
                 Text(seat.who).fontWeight(.medium).lineLimit(1)
                 Spacer()
-                if !seat.needsRetry { WorkingDot() }
-                Badge(
-                    seat.needsRetry ? tr("需重试", "Retry needed") : Labels.phase(seat.state),
-                    seat.needsRetry ? \.warn : \.info)
+                if isWorking { WorkingDot() }
+                Badge(label, seat.needsRetry ? \.warn : isWorking ? \.info : \.neutral)
             }
             if seat.attempts > 1 { Hint(tr("第 \(seat.attempts) 次", "Attempt \(seat.attempts)")) }
-            if !seat.reason.isEmpty { Warning(seat.reason) }
-            if seat.needsRetry {
+            if seat.isResting, let reset = seat.resetAtMs { Hint(Labels.returns(at: reset)) }
+            if !seat.reason.isEmpty { Warning(Labels.diagnostic(seat.reason)) }
+            if seat.needsRetry || (seat.isResting && study.canSkipSeat) {
                 HStack {
-                    ActionButton(tr("重试", "Retry"), symbol: "arrow.clockwise") {
-                        try await store.execute(
-                            .research(.retrySeat(room: store.room, round: study.round, member: seat.who)))
+                    if seat.needsRetry {
+                        ActionButton(tr("重试", "Retry"), symbol: "arrow.clockwise") {
+                            try await store.execute(
+                                .research(.retrySeat(room: store.room, round: study.round, member: seat.who)))
+                        }
                     }
                     if study.canSkipSeat { ActionButton(tr("跳过", "Skip"), kind: .danger, action: requestSkip) }
                 }
@@ -122,12 +126,22 @@ private struct SeatStatus: View {
         .background(theme.raised, in: .rect(cornerRadius: theme.controlRadius))
     }
 
+    /// Seats that handed in, or that rest, wait for the others.
+    private var isWorking: Bool { !seat.needsRetry && !seat.isResting && !seat.submitted && store.studyWait == nil }
+
+    private var label: String {
+        if seat.needsRetry { return tr("需重试", "Retry needed") }
+        if seat.isResting { return RoomStatus.waiting.label }
+        return seat.submitted ? tr("已提交", "Submitted") : Labels.phase(seat.state)
+    }
+
     private func requestSkip() {
         let command = ResearchCommand.skipSeat(room: store.room, round: study.round, member: seat.who)
         store.confirmation = ConfirmRequest(
             title: tr("跳过 \(seat.who)？", "Skip \(seat.who)?"),
             message: tr(
-                "本轮后续阶段不再包含此席位，报告会标注缺席。", "Later phases will exclude this seat. The report will note its absence."),
+                "跳过 \(seat.who) 在本阶段的作答？这会减少一份独立观点，报告会标为不完整。",
+                "Skips the answer of \(seat.who) in this stage. The study loses an independent view, and the report is marked as incomplete."),
             actionLabel: tr("跳过", "Skip"),
             isDestructive: true, place: .archive
         ) { try await store.execute(.research(command)) }

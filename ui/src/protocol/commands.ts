@@ -106,8 +106,14 @@ export type WorkspaceCommand =
   | { action: 'open_directory'; path: string; create_mode: DirectoryOpenMode }
   | { action: 'switch_room'; room: string }
   | { action: 'set_permission'; room: string; permission: WorkspacePermission }
-  /** `enabled` belongs to the room, `allow_auto_approve` to all rooms. Neither starts a plan. */
-  | { action: 'set_auto_mode'; room: string; enabled?: boolean; allow_auto_approve?: boolean }
+  /** `enabled` belongs to the room, the other two to all rooms. None of them starts a plan. */
+  | {
+      action: 'set_auto_mode'
+      room: string
+      enabled?: boolean
+      allow_auto_approve?: boolean
+      auto_resume_quota?: boolean
+    }
 
 /**
  * Serde applies `rename_all = "snake_case"` to variant names only, so multi-word

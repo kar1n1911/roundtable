@@ -101,7 +101,8 @@ private struct RunHeader: View {
     var body: some View {
         let phase = run.charter.status.phase
         FlowLayout(spacing: 6) {
-            Badge(controlLabel(phase), run.running ? \.info : phase == "Failed" ? \.danger : \.good)
+            if run.waiting != nil { Badge(RoomStatus.waiting.label) }
+            Badge(controlLabel(phase), run.running || run.waiting != nil ? \.info : phase == "Failed" ? \.danger : \.good)
             if let revised = run.revisedTitle {
                 Badge(tr("增量修订 · ", "Revised · ") + revised, \.info).help(run.parentRunId ?? "")
             }
@@ -142,6 +143,7 @@ func controlLabel(_ phase: String) -> String {
     case "Failed": tr("已中止", "Stopped")
     case "Ready": tr("就绪", "Ready")
     case "Busy": tr("工作中", "Busy")
+    case "CoolingDown": tr("冷却中", "Cooling down")
     case "Degraded": tr("降级", "Degraded")
     case "Pending", "Open": tr("等待中", "Pending")
     case "Running", "InProgress": tr("进行中", "In progress")

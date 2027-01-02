@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Icon } from '../../components/icons'
 import type { StudyPhase } from '../../protocol/types'
 import type { StudyView } from '../../state/room-views'
-import { phaseLabel } from '../labels'
+import { joinParts, phaseLabel } from '../labels'
 import { t } from '../../i18n'
 
 const ALL_STAGES: StudyPhase[] = ['answer', 'review', 'verify', 'summary']
@@ -11,10 +11,11 @@ const QUICK_STAGES: StudyPhase[] = ['answer', 'summary']
 /** When this page first saw each round, for engines that do not report the elapsed time. */
 const firstSeen = new Map<string, number>()
 
-function stageStatus(stage: StudyPhase, study: StudyView): string {
+function stageStatus(stage: StudyPhase, study: StudyView, isWaiting: boolean): string {
   if (study.published.includes(stage)) return t('已公开')
   if (stage === study.phase) {
-    return study.total === null ? t('进行中') : t('{submitted} / {total} 已交', { submitted: study.submitted ?? 0, total: study.total })
+    const progress = study.total !== null && t('{submitted} / {total} 已交', { submitted: study.submitted ?? 0, total: study.total })
+    return joinParts(isWaiting && t('等待额度'), progress) || t('进行中')
   }
   // No seat raised a dispute, so the round went straight to the summary.
   const skippedVerify = stage === 'verify' && ['summary', 'done'].includes(study.phase)
@@ -44,13 +45,13 @@ function ElapsedTimer({ study }: { study: StudyView }) {
   )
 }
 
-export function StageStepper({ study }: { study: StudyView }) {
+export function StageStepper({ study, isWaiting }: { study: StudyView; isWaiting: boolean }) {
   const stages = study.mode === 'quick' ? QUICK_STAGES : ALL_STAGES
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
         <h3 className="text-[15px]">{t('研究进度')}</h3>
-        {study.active && <ElapsedTimer study={study} />}
+        {study.active && !isWaiting && <ElapsedTimer study={study} />}
       </div>
       <ol className="grid grid-cols-2 gap-3 md:flex md:items-start">
         {stages.map((stage, index) => {
@@ -63,7 +64,7 @@ export function StageStepper({ study }: { study: StudyView }) {
               className="flex flex-1 flex-col gap-1"
               aria-current={isCurrent ? 'step' : undefined}
             >
-              <span className={`h-[3px] rounded-full ${barColor} ${isCurrent ? 'pulse' : ''}`} />
+              <span className={`h-[3px] rounded-full ${barColor} ${isCurrent && !isWaiting ? 'pulse' : ''}`} />
               <span className="flex items-center gap-1.5">
                 <span className="font-mono text-xs text-muted">0{index + 1}</span>
                 <span className={isPublished || isCurrent ? 'font-medium' : 'text-muted'}>
@@ -71,7 +72,7 @@ export function StageStepper({ study }: { study: StudyView }) {
                 </span>
                 {isPublished && <Icon name="check" size={13} />}
               </span>
-              <span className="text-xs text-muted">{stageStatus(stage, study)}</span>
+              <span className="text-xs text-muted">{stageStatus(stage, study, isWaiting)}</span>
             </li>
           )
         })}

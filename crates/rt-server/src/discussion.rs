@@ -1,7 +1,7 @@
 use crate::{AppService, service::request};
 use anyhow::{Context, Result, ensure};
 use rt_protocol::{effort::WorkloadStage, *};
-use rt_providers::{SessionMode, reply_parser::parse_reply};
+use rt_providers::{SessionMode, quota::QuotaExhausted, reply_parser::parse_reply};
 use rt_team::{discussion::TurnTracker, staffing::route_discussion_event};
 impl AppService {
     pub(crate) fn discuss(&self, room: &str, action: DiscussionCommand) -> Result<()> {
@@ -19,7 +19,8 @@ impl AppService {
         }
         let board = self.board.read_board(room, 0)?;
         let event = board.events.last().context("缺少消息")?;
-        let members = self.enabled_members(room)?;
+        // A resting member still reports why it cannot answer, instead of staying silent.
+        let members = self.configured_members(room)?;
         let seats = route_discussion_event(event, &members, &board.tasks, &board.events);
         let mut tracker = TurnTracker::default();
         let payload = serde_json::to_string(&board)?;
@@ -31,11 +32,13 @@ impl AppService {
             let payload = payload.clone();
             tokio::spawn(async move {
                 if let Err(error) = service.reply(&member, &payload).await {
-                    let _ = service.board.post_message(
-                        &member.room,
-                        &member.who,
-                        &format!("回复失败：{error}"),
-                    );
+                    // Nobody answers later. An old question would interrupt the discussion.
+                    let reason = match error.downcast_ref::<QuotaExhausted>() {
+                        Some(limit) => limit.notice(),
+                        None => error.to_string(),
+                    };
+                    let body = format!("回复失败：{reason}");
+                    let _ = service.board.post_message(&member.room, &member.who, &body);
                 }
                 service.notify(&member.room);
             });

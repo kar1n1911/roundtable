@@ -64,7 +64,7 @@ Application errors still return HTTP 200.
 {"ok":false,"error":"未知方法 nope"}
 ```
 
-The API has 27 methods. Where optional, `room` defaults to `main`.
+The API has 32 methods. Where optional, `room` defaults to `main`.
 
 | Method | Parameters | Result |
 |---|---|---|
@@ -72,7 +72,7 @@ The API has 27 methods. Where optional, `room` defaults to `main`.
 | `control.runs` | Optional `room` | `{runs: RunSummary[]}`, newest first |
 | `control.snapshot` | Optional `room`, `runId` | Requested, active, latest saved or idle `RunSnapshot` |
 | `control.start` | `goal`, optional `room`, `title`, `kind`, `nodes: string[]` | Initial `RunSnapshot`. Rejects a second active run in the room |
-| `control.cancel` | Optional `room` | Stopped `RunSnapshot` with phase `Failed` and a cancellation event |
+| `control.cancel` | Optional `room` | Stopped `RunSnapshot` with phase `Failed` and a cancellation event. Also ends a run that waits for quota |
 | `control.project_brief` | Optional `room` | `ProjectBrief` from local files, without a model call |
 | `control.analyze_project` | Optional `room`, `focus`, `nodes: string[]` | Initial `RunSnapshot` of a read-only analysis. The room must have a project directory |
 | `control.explain` | `targetKind`, `targetId`, `question`, optional `room`, `runId` | `RunSnapshot` with one more entry in `explanations`, returned after the model answers |
@@ -82,6 +82,11 @@ The API has 27 methods. Where optional, `room` defaults to `main`.
 | `studio.history` | `room` | `items[]` (`round`, `question`, `phases`, `source`), newest first |
 | `studio.report` | `room`, `round`, `phase` | `documents[]` (`label`, `who`, `body`) |
 | `providers.list` | None | `providers[]` |
+| `quota.status` | None | `{accounts: AccountCooldown[], autoResumeQuota}`. Only accounts that are resting now |
+| `quota.resume` | `room`, `waitId` | Room snapshot. Goes on now and lets the account be tried before its reset time |
+| `quota.stop` | `room`, `waitId` | Room snapshot. Ends automatic resuming but keeps the work |
+| `quota.replace` | `room`, `waitId`, `member` | Room snapshot. Hands the waiting step to another member and goes on. Rejects a member that is resting or not independent, see [Replacing a member](backend-and-providers.md#replacing-a-member) |
+| `quota.set_auto_resume` | `enabled` | Same as `quota.status`. Applies to every room and to existing waits |
 | `providers.status` | Optional `force: bool`, default `false` | `{providers: ProviderStatus[]}` |
 | `providers.configure` | `id` and optional changes | `{provider: ProviderStatus}` |
 | `providers.remove` | `id` (custom only) | `{ok: true, providers: ProviderStatus[]}` |
@@ -123,6 +128,8 @@ Status adds `isCustom`, `args`, `promptMode`, `apiKeyEnv` and `customModels`. Co
 Control methods default to room `main`. Start, analysis and revision requests return immediately. Subscribe to `room.updated` on `/api/events` and fetch the snapshot again for that room. For a run owned by a separate CLI or MCP process, poll for changes. The owner must stay alive until delivery.
 
 A summary contains `runId`, `title`, `phase`, `startedAt` and nullable `finishedAt`. A snapshot contains `runId`, `running`, `charter`, `nodes`, `proposals`, `rfc`, `workItems`, `delivery`, `events`, `explanations`, `parentRunId` and `revisedTarget`. An idle snapshot has an empty ID. For completed runs, read `delivery.status.unifiedMarkdown` and follow each `lineage[].sourceWorkItems` entry to a work item’s `meta.name`. Only an OK final review contributes to `verifiedBy`.
+
+While a run waits for quota, `RunSnapshot` and `RunSummary` carry the optional `waiting` with `waitId`, `who`, `stage`, `since` and `resetAtMs`. `running` is then false and `finishedAt` is empty, so show the run neither as active nor as failed. The next attempt and the present state can change. Read them from the record with the same `id` in `metadata.quotaWaits`. A node is `Ready`, `Busy`, `CoolingDown` or `Degraded`. `delivery.status.absentSeats` lists seats that missed a step because of their quota, and is omitted when there are none.
 
 ### Project states and stage actions
 
@@ -286,7 +293,7 @@ Member commands return “房间忙” (room busy) during research, drafting or 
 | `open_directory` | `path`, `create_mode` | Set `create_mode` to `existing`, `create_empty_folder` or `init_git_repo`. Returns the project room |
 | `switch_room` | `room` | The daemon keeps the current room in memory and resets it to `main` on restart |
 | `set_permission` | `permission` | Choose `read`, `workspace` or `full` |
-| `set_auto_mode` | Optional `enabled`, `allow_auto_approve` | `enabled` applies to the room. `allow_auto_approve` applies to every room. An omitted field stays unchanged. Both default to false and persist across restarts |
+| `set_auto_mode` | Optional `enabled`, `allow_auto_approve`, `auto_resume_quota` | `enabled` applies to the room, the other two to every room. An omitted field stays unchanged. All persist across restarts. `auto_resume_quota` defaults to true, the others to false |
 
 ## RoomSnapshot
 
@@ -304,9 +311,11 @@ Snapshot fields use camelCase.
 
 | Field | Contents |
 |---|---|
-| `study` | `round`, `question`, `phase`, `mode`, `participants`, `editor`, `budget`, `source`, `failed`, `incomplete`, `staffing` (selection rationale), `published` (published phases), `seats[]` (`who`, `state`) |
+| `study` | `round`, `question`, `phase`, `mode`, `participants`, `editor`, `budget`, `source`, `failed`, `incomplete`, `staffing` (selection rationale), `published` (published phases), `submitted` and `total` (answers of the current phase, omitted at the end), `seats[]` (`who`, `state`, `submitted`, `resetAtMs`). The `state` of a seat is the current phase, `failed` or `cooldown`. No answer text appears before publication |
 | `plan` | `version`, `status`, `goal` (the user's original words), `spec`, `specHash`, `repo`, `runner`, `base`, `target`, `branch`, `tasks[]`, `error`, `forecast`, `automation` (stored state, including `sourceRunId`) |
 | `automation` | `enabled`, `allowAutoApprove`, `state`, `phase`, `taskId`, `attempt`, `attemptLimit`, `repairsUsed`, `repairLimit`, `callsUsed`, `elapsedMs`, `draftReview`, `log[]`, `needsUser`, `approval` |
+| `quotaWaits` | `QuotaWait[]` from `crates/rt-protocol/src/quota.rs`. Always present, usually empty. `kind` is `draft`, `plan`, `study` or `converge`, and `target` is the plan version, the study round or the `runId` |
+| `autoResumeQuota` | Boolean. Always present |
 
 - Research phases are `answer`, `review`, `verify`, `summary`, `done` and `cancelled`.
 - Plan states are `planning`, `draft`, `running`, `blocked`, `done`, `stopped`, `failed` and `cancelled`.
@@ -324,6 +333,9 @@ Each entry in `plan.tasks[]` has `id`, `state`, `attempt`, `attempts[]` and `not
 ### Automation fields
 
 - `state` is the plan status. It is `idle` without a plan and `awaiting_user` for `draft`, `blocked`, `failed` and `stopped`.
+- While a draft or a stopped plan waits for quota, `state` is `waiting_quota`, `needsUser` is false and `phase` is the `stage` of the wait: `planning`, `draft_review`, `implementing` or `reviewing`. A wait in the state `needs_user` gives `awaiting_user`.
+- `quotaWaits[].stage` is the current phase for research. For convergence it is the interrupted step: `proposal`, `critique`, `rfc`, `work`, `consult`, `finalize`, `review` or `delivery`. Neither affects `automation`.
+- `quotaWaits[].kept` names what was saved: `draft`, `task_frozen` or `task_partial`, `answers` for research, and `proposals`, `critiques`, `contract` or `work_items` for convergence. `reason` is set when the work cannot go on by itself.
 - While a plan is active, `phase` is `planning`, `draft_review`, `baseline`, `implementing`, `repairing` or `reviewing`. During the checks before an automatic approval the plan is still a `draft`, but `state` is `planning` and `phase` is `preflight`.
 - `draftReview` has `author`, `authorModel`, `authorProvider`, `reviewer`, `model`, `reviewerProvider`, `verdict` (`OK`, `OK_WITH_NOTES` or `DISPUTE`), `notes`, `sensitive` and `specHash`. It is null if no independent review took place.
 - `approval` has `by` (`user` or `auto`), `specHash` and `base`, plus `reviewer` for an automatic approval.
@@ -341,6 +353,8 @@ The project maintains all three implementations by hand. Update the correspondin
 | RPC methods | `crates/rt-server/src/rpc.rs` | `ui/src/protocol/rpc.ts` | `Engine/RpcMethods.swift` |
 | `metadata.study`, `metadata.plan` | `crates/rt-server/src/studies.rs`, `plans.rs`, `drafting.rs`, `repairs.rs` | `ui/src/state/room-views.ts` | `Models/StudyView.swift`, `PlanView.swift` |
 | `metadata.automation` | `crates/rt-server/src/automation.rs`, `draft_review.rs` | `ui/src/state/automation.ts` | `Models/AutomationView.swift` |
+| `waiting`, `absentSeats` and the node state `CoolingDown` in convergence | `crates/rt-control/src/crd.rs`, `waiting.rs` | `ui/src/protocol/control.ts` | `Models/ControlModels.swift`, `QuotaModels.swift` |
+| `quota.*`, `metadata.quotaWaits`, `metadata.autoResumeQuota` | `crates/rt-protocol/src/quota.rs`, `crates/rt-server/src/quota/` | `ui/src/protocol/quota.ts`, `rpc.ts`, `ui/src/state/quota.ts` | `Models/QuotaModels.swift`, `Engine/RpcMethods.swift` |
 
 macOS paths are relative to `hosts/macos/Sources/RoundtableMac/`.
 
@@ -381,7 +395,7 @@ Set `kind` to `plan` to draft a plan with `goal`. With no `kind`, drafting requi
 
 ### Round IDs and results
 
-Plans use `plan-<version>`, discussions use `discussion-<sequence>` and studies use UUIDs. For plans, `goal` waits for the draft and returns `needs_approval`.
+Plans use `plan-<version>`, discussions use `discussion-<sequence>` and studies use UUIDs. For plans, `goal` waits for the draft and returns `needs_approval`, or `waiting_quota` if the author ran out of quota. `wait_result` reports `waiting_quota` too, also for a study. Without `resumeAtMs` only the user can go on, and `reason` says why.
 
 When `wait_result` returns `pending`, keep waiting on the same round. Starting another round would duplicate the work. Keep `seconds` below the client's timeout, which is 60 seconds in some clients. Plan results omit check scripts.
 
@@ -389,7 +403,7 @@ For `roundtable`, choose a `who` other than 用户 (user) or an existing member 
 
 ### Permission boundaries
 
-- MCP tools cannot approve plans, decide blocked tasks, merge branches or turn on auto mode. Drafts started through MCP always wait for the user, even in a room with auto mode on. A call that passes `auto` returns an error. Keep these operations out of MCP when adding tools. The `mcp_boundary` test in `crates/rt-server/src/tests/transport.rs` checks this restriction.
+- MCP tools cannot approve plans, decide blocked tasks, merge branches, turn on auto mode or use any `quota.*` method. Drafts started through MCP always wait for the user, even in a room with auto mode on. A call that passes `auto` returns an error. While research or convergence waits for quota, MCP can only read or cancel it. It cannot retry or skip a seat, or start another round in its place. Keep these operations out of MCP when adding tools. The `mcp_boundary` test in `crates/rt-server/src/tests/transport.rs` checks this restriction.
 - `permission` checks the room's current setting. A mismatch returns an error. The argument never changes access.
 
 The MCP process opens the database directly and works while the daemon is offline. Research it starts runs in that process alone. The UI can display progress. Use `research_control` to retry or skip seats. Research stops when the client terminates the MCP process.

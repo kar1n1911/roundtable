@@ -69,6 +69,8 @@ struct ProvidersSettingsView: View {
         .task {
             if all.isEmpty { await store.refreshProviderStatuses() }
         }
+        // An account that runs out or returns changes the members that use it.
+        .task(id: store.snapshot?.peers.map(\.sleepUntil)) { await store.loadQuotaStatus() }
     }
 
     private func group(_ title: String, _ statuses: [ProviderStatus]) -> some View {

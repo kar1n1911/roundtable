@@ -40,6 +40,28 @@ English: [frontend-and-hosts.md](frontend-and-hosts.md)
 
 React 在 [FlowGraph.tsx](../ui/src/features/convergence/FlowGraph.tsx) 中用 SVG 绘制连线，SwiftUI 在 [ConvergenceFlowCanvas.swift](../hosts/macos/Sources/RoundtableMac/Components/ConvergenceFlowCanvas.swift) 中使用 Canvas。实线表示依赖，虚线表示咨询。证据包括每版成果与复核意见。分歧表并排列出立场和裁决。统一 Markdown 可按章节追溯来源任务和复核者。「转为代码实施计划」在房间没有席位时先自动组队，再用目标和结果起草计划。除非符合[自动批准](backend-and-providers.zh.md#自动模式)的条件，执行需要用户批准。合入始终由用户操作。
 
+## 等待额度的界面
+
+草案、计划、收敛和研究因额度中断后，共用一张卡片，两端都叫 `QuotaWaitCard`。由谁接手、何时继续都由引擎判断，见[等待额度](backend-and-providers.zh.md#等待额度)，界面只显示结果。
+
+| 部分 | 内容 |
+|---|---|
+| 标题 | 谁的额度或余额用完了，或者正在继续 |
+| 说明 | 何时自动继续、何时再试，或者为什么需要用户决定。不在当天的时间带日期 |
+| 已保留 | `kept` 中的名称。客户端不认识的名称不显示 |
+| 立即继续 | `quota.resume` |
+| 换成员 | 确认后发送 `quota.replace`，任务需要从头实现时会提示。已参与本次运行或研究的成员不列出 |
+| 停止等待 | `quota.stop`，只在 `resumeAtMs` 有值时显示 |
+| 其他按钮 | 收敛有「取消运行」，计划和草案在 `needs_user` 时有「重新起草」 |
+
+- 等待时卡片为中性色，`needs_user` 时用警告色。房间状态相应显示「等待额度」或「需处理」。
+- 计划的卡片出现在横幅和计划页，并代替恢复卡片。计划为 `blocked` 时两张都显示，因为受阻的任务仍要用户决定。
+- 等待中的运行保留原来的阶段，判断它是否在运行或已失败前先看 `waiting`。各阶段可以查看，但不能追问或修改。`quotaWaits` 中缺少记录时，卡片仍可取消运行。
+- 等待中的研究不锁定房间。它的卡片在「过往记录」中，可以跳过正在冷却的席位。
+- 开始新的运行或起草新计划会结束等待中的那一个，两端都先确认（`replacing.ts`、`askToReplace`）。
+- 结果页列出 `absentSeats`，入口卡片显示 `quota.status` 中冷却的账号，「高级席位」中有自动继续的复选框，对所有项目生效。
+- `quota-text.ts` 和 `QuotaText.swift` 的文字要保持一致。引擎原因的英文在 `engine-quota.ts` 和 `QuotaDiagnostics.swift`。
+
 ## 模型与 CLI 设置
 
 点击顶栏连接状态即可打开「设置 → 模型与 CLI」。两个客户端都将已连接和未连接的入口分组显示，可查看登录信息和版本、测试模型或编辑配置。启动时自动检测状态，点击「测试连接」才会发起模型测试请求。
@@ -49,7 +71,7 @@ React 在 [FlowGraph.tsx](../ui/src/features/convergence/FlowGraph.tsx) 中用 S
 
 [AddCustomProvider](../ui/src/features/settings/AddCustomProvider.tsx) 和 [AddCustomProviderView](../hosts/macos/Sources/RoundtableMac/App/AddCustomProviderView.swift) 提供 OpenRouter、DeepSeek、SiliconFlow、Ollama、vLLM / LiteLLM 等 HTTP 预设，以及 OpenCode、Aider 和通用标准输入模板。切换预设会清空密钥。两个编辑器都会保留引号内的空格，将 `{model}` 和 `{prompt}` 原样交给引擎。CLI 可选择 `stdin` 或 `arg`，并指定密钥环境变量（`apiKeyEnv`）。手动模型列表对应 `customModels`，厂商分组用于跨公司复核。保存或确认移除（`providers.remove`）后，添加成员时即可看到更新后的入口列表。
 
-「高级席位」是另一个设置页，用于添加、暂停、修改席位，套用预设并设置项目权限。React 实现在 [SeatsSettings.tsx](../ui/src/features/members/SeatsSettings.tsx)，SwiftUI 实现在 [SeatsSettingsView.swift](../hosts/macos/Sources/RoundtableMac/App/SeatsSettingsView.swift)。只有权限超出只读时，顶栏才显示徽章，点击即可打开此页。免人工批准的复选框排在最前，没有项目时也能使用。勾选时需要确认，取消勾选立即生效。
+「高级席位」是另一个设置页，用于添加、暂停、修改席位，套用预设并设置项目权限。React 实现在 [SeatsSettings.tsx](../ui/src/features/members/SeatsSettings.tsx)，SwiftUI 实现在 [SeatsSettingsView.swift](../hosts/macos/Sources/RoundtableMac/App/SeatsSettingsView.swift)。只有权限超出只读时，顶栏才显示徽章，点击即可打开此页。免人工批准的复选框排在最前，没有项目时也能使用。勾选时需要确认，取消勾选立即生效。其后是额度恢复后自动继续的复选框，不需要确认。
 
 ## macOS 应用
 
@@ -71,7 +93,7 @@ hosts/macos/.build/debug/RoundtableMac
 
 | 目录 | 职责 |
 |---|---|
-| `Models/` | 协议类型、`StudioCommand`，从快照推出的 `StudyView`、`PlanView`，以及席位、阶段和附件的纯规则。不依赖界面 |
+| `Models/` | 协议类型、`StudioCommand`，从快照推出的 `StudyView`、`PlanView`、`AutomationView`、`QuotaWait`，以及席位、阶段和附件的纯规则。不依赖界面 |
 | `Engine/` | 查找、启动和停止引擎，RPC、事件流，用外部应用打开项目 |
 | `State/` | `StudioStore`，所有视图共用一份，以及系统通知 |
 | `Theme/` | 四种风格的配色、卡片和液态玻璃 |
@@ -98,7 +120,7 @@ hosts/macos/.build/debug/RoundtableMac
 
 ### StudioStore
 
-所有写操作都经过 `execute`。命令分为三类，互不等待：
+所有写操作都经过 `execute`。`quota.*` 方法没有对应的 `StudioCommand`，改用规则相同的 `submit(_:_:)`。命令分为三类，互不等待：
 
 | 类别 | 命令 | 规则 |
 |---|---|---|
@@ -214,7 +236,7 @@ Orca 的 `panel.tsx` 初始值为 `system`。面板和 Worker 都使用 `sidebar
 |---|---|
 | `protocol/` | 与 Rust 对应的类型 |
 | `bridge/` | 各宿主的 `HostBridge` |
-| `state/` | `StudioStore` 保存状态，`StudioController` 收发数据，`room-views.ts` 解析元数据 |
+| `state/` | `StudioStore` 保存状态，`StudioController` 收发数据，`room-views.ts`、`automation.ts` 和 `quota.ts` 解析元数据 |
 | `app/` | 服务的组装、React hooks 和窗口布局 |
 | `components/` | 通用控件 |
 | `features/` | 按业务分组的部件。`convergence` 是工作台，`records` 是过往记录，`settings` 是模型接入 |

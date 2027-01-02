@@ -10,7 +10,8 @@ struct OmniComposerView: View {
     var body: some View {
         if store.controlRunning {
             RunningBar()
-        } else if let run, let stage = target.flatMap(run.target) {
+            // The engine explains and changes only runs that have ended.
+        } else if let run, run.waiting == nil, let stage = target.flatMap(run.target) {
             StageComposer(stage: stage, onClear: onClear)
         } else if store.draft.editingPlan, store.plan?.status == "draft" {
             PlanComposer()

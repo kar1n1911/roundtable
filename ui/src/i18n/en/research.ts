@@ -13,8 +13,9 @@ export const RESEARCH = {
   从本页首次看到这一轮开始计时: 'Counted from when this page first saw the round',
   本轮用时: 'Duration of this round',
   '第 {attempts} 次': 'attempt {attempts}',
-  '本轮后续阶段将不再包含 {who}，报告会标注缺席。':
-    'The remaining stages of this round will not include {who}, and the report will note the absence.',
+  '跳过 {who} 在本阶段的作答？这会减少一份独立观点，报告会标为不完整。':
+    'Skip the answer of {who} in this stage? That leaves one independent view less, and the report is marked as incomplete.',
+  '会减少一份独立观点，报告会标为不完整': 'Leaves one independent view less, and the report is marked as incomplete',
   跳过: 'Skip',
   需重试: 'Needs retry',
   '取消本轮并丢弃未公开稿件？已发送的请求可能继续运行。':

@@ -1,5 +1,6 @@
 /** What a new run needs, shared by the composer and the card of an unknown project. */
 import { useRoomForm, useSnapshot, useStudio, useStudioState } from '../../app/studio'
+import { replacingRun } from '../quota/replacing'
 import { shorten } from '../labels'
 import { type Attachment, withAttachments } from './attachments'
 import { type SeatChoice, nodesFor, pinnedSeats, usableProviders } from './seat-choice'
@@ -42,7 +43,8 @@ export const setGoalText = (store: ReturnType<typeof useStudio>['store'], room: 
   store.setForm(room, GOAL_FORM, text)
 
 export function useNewRun() {
-  const { convergence, store } = useStudio()
+  const studio = useStudio()
+  const { convergence, store } = studio
   const { room, project } = useSnapshot()
   const [text, setText] = useRoomForm(GOAL_FORM, '')
   const [files, setFiles] = useAttachments()
@@ -60,17 +62,20 @@ export function useNewRun() {
     setFiles,
     seats,
     /** An empty text analyzes the project as a whole. */
-    async analyze() {
-      await convergence.analyze(withAttachments(goal, files), seats.nodes)
-      clear()
-    },
-    async start() {
+    analyze: () =>
+      replacingRun(studio, async () => {
+        await convergence.analyze(withAttachments(goal, files), seats.nodes)
+        clear()
+      }),
+    start() {
       if (!goal) throw new Error(t('请先写下目标'))
       // The engine would make a title out of the files as well.
       const title = files.length ? shorten(goal, 48) : undefined
       const input = { goal: withAttachments(goal, files), title, nodes: seats.nodes }
-      await convergence.start({ ...input, kind: project ? 'goal' : 'idea' })
-      clear()
+      return replacingRun(studio, async () => {
+        await convergence.start({ ...input, kind: project ? 'goal' : 'idea' })
+        clear()
+      })
     },
   }
 }

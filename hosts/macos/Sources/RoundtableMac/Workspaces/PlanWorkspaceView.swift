@@ -8,6 +8,7 @@ struct PlanWorkspaceView: View {
     var body: some View {
         let plan = PlanView(snapshot)
         let isDrafting = store.isDrafting
+        let wait = store.planWait
         if let project = snapshot.project {
             ScrollViewReader { proxy in
                 PageLayout {
@@ -23,13 +24,15 @@ struct PlanWorkspaceView: View {
                         OpenInMenu(url: project.url, apps: ProjectApp.installed)
                     }
                     if isDrafting { DraftingCard() }
-                    if StudyView(snapshot)?.isActive == true, plan?.status != "running" {
+                    if snapshot.isStudying, plan?.status != "running" {
                         Hint(tr("独立研究结束后可生成或修订计划。", "Draft or revise plans after research finishes."))
                     }
+                    if let plan { PlanHeader(plan: plan, wait: wait) }
+                    if let wait { PlanWaitBody(wait: wait).card(needsAttention: wait.state == .needsUser) }
                     if let plan {
-                        PlanHeader(plan: plan)
                         if plan.status == "draft", !isDrafting { ApprovalGate(plan: plan) }
-                        if plan.needsRecovery, !isDrafting {
+                        // Running out of quota is no failure. Only a blocked task still needs its own decision.
+                        if plan.needsRecovery, !isDrafting, wait == nil || plan.status == "blocked" {
                             PlanRecoveryCard(plan: plan) { id in
                                 withAnimation { proxy.scrollTo(id, anchor: .center) }
                             }
@@ -73,15 +76,20 @@ private struct PlanHeader: View {
     @Environment(StudioStore.self) private var store
     @Environment(\.rtTheme) private var theme
     var plan: PlanView
+    var wait: QuotaWait?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(tr("计划 v\(plan.version)", "Plan v\(plan.version)")).font(theme.small.monospacedDigit())
                     .foregroundStyle(theme.muted)
-                Badge(
-                    Labels.planState(plan.status),
-                    ["draft", "blocked", "failed"].contains(plan.status) ? \.warn : \.good)
+                if let wait, plan.status != "blocked" {
+                    Badge((wait.isWaiting ? RoomStatus.waiting : .blocked).label, wait.isWaiting ? \.neutral : \.warn)
+                } else {
+                    Badge(
+                        Labels.planState(plan.status),
+                        ["draft", "blocked", "failed"].contains(plan.status) ? \.warn : \.good)
+                }
                 if !plan.forecast.isEmpty { Badge(plan.forecast) }
                 Spacer()
                 AutoModeSwitch()
@@ -93,7 +101,8 @@ private struct PlanHeader: View {
             if !store.isDrafting { AutomationLine(automation: store.automation) }
             goal.textSelection(.enabled)
             if !plan.constraints.trimmed.isEmpty { constraints }
-            if !plan.error.isEmpty { FailureText(plan.error) }
+            // The card below explains a wait better than the error does.
+            if !plan.error.isEmpty, wait == nil || plan.status != "stopped" { FailureText(plan.error) }
             if !plan.notice.isEmpty { Hint(plan.notice) }
             if !plan.originalIdea.isEmpty, plan.goal != plan.originalIdea {
                 DisclosureGroup(tr("最初的想法", "Original idea")) {

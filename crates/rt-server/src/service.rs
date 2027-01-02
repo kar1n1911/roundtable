@@ -19,12 +19,13 @@ pub enum ServerEvent {
 }
 #[derive(Clone)]
 pub struct AppService(pub(crate) Arc<Inner>);
-type Controls = HashMap<String, (String, mpsc::Sender<rt_research::runner::Control>)>;
+/// Round, commands and the token that stops every call of a running study.
+type Controls = HashMap<String, (String, mpsc::Sender<rt_research::runner::Control>, CancellationToken)>;
 pub struct Inner {
     pub(crate) controls: Mutex<HashMap<String, Arc<rt_control::ControlPlane>>>,
     pub(crate) executor: Arc<dyn rt_control::PeerExecutor>,
     pub(crate) data_dir: PathBuf,
-    pub(crate) state: StateRepo,
+    pub(crate) state: Arc<StateRepo>,
     pub(crate) board: RoomsRepo,
     pub(crate) providers: ProviderRegistry,
     pub(crate) studies: Mutex<Controls>,
@@ -47,8 +48,7 @@ impl AppService {
         Self::with_registry(dir, ProviderRegistry::at(dir.into()))
     }
     pub fn with_registry(dir: &Path, providers: ProviderRegistry) -> Result<Self> {
-        let executor = Arc::new(rt_control::ProviderExecutor(providers.clone()));
-        Self::with_executor(dir, providers, executor)
+        Self::assemble(dir, providers, |providers| Arc::new(rt_control::ProviderExecutor(providers)))
     }
 
     pub fn with_executor(
@@ -56,7 +56,17 @@ impl AppService {
         providers: ProviderRegistry,
         executor: Arc<dyn rt_control::PeerExecutor>,
     ) -> Result<Self> {
-        let state = StateRepo::open(dir)?;
+        Self::assemble(dir, providers, |_| executor)
+    }
+    fn assemble(
+        dir: &Path,
+        providers: ProviderRegistry,
+        executor: impl FnOnce(ProviderRegistry) -> Arc<dyn rt_control::PeerExecutor>,
+    ) -> Result<Self> {
+        let state = Arc::new(StateRepo::open(dir)?);
+        // Plans, research and convergence share one record of resting accounts.
+        let providers = providers.with_ledger(state.clone());
+        let executor = executor(providers.clone());
         let board = RoomsRepo::open(dir)?;
         let scratch = dir.join("scratch");
         std::fs::create_dir_all(&scratch)?;
@@ -83,6 +93,14 @@ impl AppService {
     pub fn notify(&self, room: &str) {
         let _ = self.events.send(ServerEvent::RoomUpdated { room: room.into() });
     }
+    /// For settings that every room shows.
+    pub(crate) fn notify_all(&self) -> Result<()> {
+        let mut rooms: BTreeSet<_> = self.state.rooms()?.into_iter().chain(self.board.rooms()?).collect();
+        rooms.insert("main".into());
+        rooms.insert(self.current());
+        rooms.iter().for_each(|room| self.notify(room));
+        Ok(())
+    }
     pub fn current(&self) -> String {
         self.current.read().clone()
     }
@@ -108,22 +126,6 @@ impl AppService {
     pub(crate) fn cwd(&self, room: &str) -> Result<PathBuf> {
         Ok(self.state.get_project_path(room)?.map(PathBuf::from).unwrap_or_else(|| self.scratch.clone()))
     }
-    // Keep saved seats intact so re-enabling a provider restores its assignments.
-    pub(crate) fn enabled_members(&self, room: &str) -> Result<Vec<MemberRecord>> {
-        let configs = rt_providers::config::load(&self.data_dir)?;
-        let mut members = self.state.load_members(room)?;
-        members.retain(|m| match configs.get(&m.runtime) {
-            Some(cfg) => cfg.enabled,
-            None => self.providers.get(&m.runtime).is_some(),
-        });
-        for member in &mut members {
-            if member.model.is_empty() {
-                member.model = configs.get(&member.runtime).cloned().unwrap_or_default().model(&member.runtime);
-            }
-        }
-        Ok(members)
-    }
-
     pub fn snapshot(&self, room: &str, after: i64) -> Result<RoomSnapshot> {
         let board = self.board.read_board(room, after)?;
         let study = self.state.load_study_state::<Value>(room)?;
@@ -142,23 +144,27 @@ impl AppService {
             let _ = self.state.stop_active_plan(room);
             plan = self.state.load_plan_state(room)?;
         }
+        let waits = self.state.quota_waits(Some(room))?;
         metadata.insert(
             "automation".into(),
             crate::automation::snapshot(
                 self.state.automation(room)?,
                 plan.as_ref(),
                 self.plans.lock().contains_key(room),
+                &waits,
             ),
         );
         if let Some(plan) = plan {
             metadata.insert("plan".into(), plan);
         }
+        metadata.insert("quotaWaits".into(), json!(waits));
+        metadata.insert("autoResumeQuota".into(), json!(self.state.auto_resume_quota()?));
         Ok(RoomSnapshot {
             room: room.into(),
             online: true,
             permission: self.state.get_room_permission(room)?,
             project: self.project(room)?,
-            peers: self.state.load_members(room)?,
+            peers: self.with_cooldowns(self.state.load_members(room)?)?,
             events: board.events,
             tasks: board.tasks,
             cursor: board.cursor,
@@ -218,17 +224,18 @@ impl AppService {
         let lock = self.room_lock(room);
         let guard = lock.lock().await;
         match command {
-            StudioCommand::Workspace(WorkspaceCommand::SetAutoMode { enabled, allow_auto_approve, .. }) => {
+            StudioCommand::Workspace(WorkspaceCommand::SetAutoMode {
+                enabled,
+                allow_auto_approve,
+                auto_resume_quota,
+                ..
+            }) => {
                 self.state.set_automation(room, enabled, allow_auto_approve)?;
-                if allow_auto_approve.is_some() {
-                    let mut rooms: BTreeSet<_> = self.state.rooms()?.into_iter().chain(self.board.rooms()?).collect();
-                    rooms.insert("main".into());
-                    rooms.insert(self.current());
-                    for other in rooms {
-                        if other != room {
-                            self.notify(&other);
-                        }
-                    }
+                if let Some(enabled) = auto_resume_quota {
+                    self.set_auto_resume(enabled)?;
+                }
+                if allow_auto_approve.is_some() || auto_resume_quota.is_some() {
+                    self.notify_all()?;
                 }
             }
             StudioCommand::Workspace(WorkspaceCommand::SetPermission { permission, .. }) => {
