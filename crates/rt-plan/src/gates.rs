@@ -146,13 +146,7 @@ pub async fn baseline(
     configs: &Configs,
     cancel: &CancellationToken,
 ) -> Result<()> {
-    let tracked = rt_infra::git::GitRepo::new(root).list_tracked_files().await?;
-    let copy = Sandbox::export(
-        root,
-        tracked
-            .iter()
-            .filter(|p| crate::schema::safe_path(root, p).is_ok()),
-    )?;
+    let copy = Sandbox::prepare(None, root, crate::context::readable(root).await?).await?;
     project(&copy.root, runner, cancel, configs).await
 }
 

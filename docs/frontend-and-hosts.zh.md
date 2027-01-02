@@ -272,11 +272,30 @@ Orca 的 `panel.tsx` 初始值为 `system`。面板和 Worker 都使用 `sidebar
 - `ApprovalGate.tsx`：显示审稿结果、敏感路径提示、返工上限，以及免人工批准设置的入口。`TaskAttempts.tsx` 列出任务之前的各稿，以及每稿由谁参与。任务卡片和依赖图节点显示当前是第几稿。
 - `metadata.automation` 只由 `state/automation.ts` 解析，`automation-text.ts` 把阶段和记录转成文字。界面如实显示引擎的结论，不重复判断批准条件。
 - `DiffViewer.tsx`：文件列表，以及双栏、单栏两种显示。解析在 `diff-parser.ts` 和 `split-diff.ts`，表格在 `DiffTables.tsx`。
-- `TaskGraphView.tsx`：用 SVG 绘制依赖图。分层和坐标由 `task-graph.ts` 的纯函数计算。选中的任务保存在 `PlanTasks.tsx`：点节点或卡片标题，两处会一起高亮，与直接上下游之间的连线也会高亮。依赖图只横向滚动，纵向滚轮仍然滚动页面。
+- `TaskGraphView.tsx`：用 SVG 绘制依赖图。分层和坐标由 `task-graph.ts` 的纯函数计算。跳转目标保存在 `PlanPage.tsx`，选中的任务保存在 `PlanTasks.tsx`：点节点或卡片标题，两处会一起高亮，与直接上下游之间的连线也会高亮。依赖图只横向滚动，纵向滚轮仍然滚动页面。
 - `WorkloadLine.tsx`：在任务标题和依赖图之间显示分工。草案标为「预计分工」，参与的成员不足两位时不显示。悬停提示列出百分比，并说明它不是账号额度。
 - `state/plan-workload.ts` 生成分工和每稿的文字。有 `verdict` 才算复核过，否则写「复核未完成」或「未到复核」。`PlanWorkload.swift` 的规则相同，两端测试使用相同的数据。
 
 对应的 Swift 实现是 `ApprovalGate.swift`、`WorkloadLine.swift`、`TaskAttemptsView.swift`、`AutomationView.swift`、`DiffParser.swift`、`NativeDiffViewer.swift`、`TaskGraphLayout.swift` 和 `TaskDAGCanvasView.swift`。macOS 端另有逐列移动依赖图的按钮。
+
+### 长页面
+
+一份计划可能有 24 个任务、数页长的目标和数千行改动。两端都先显示开头，其余随滚动加载。已加载的内容不会收回，收到新快照时也一样。
+
+| 内容 | 网页 | macOS |
+|---|---|---|
+| 任务卡片 | 首批 6 张，每批 6 张 | `PlanTasksView.swift` 中的 `LazyVStack` |
+| 超过 40 块的统一结果和研究报告 | 每批 40 块（`LongMarkdown`） | `NativeMarkdownView.swift` 中的 `LazyVStack` |
+| diff | 显示全部文件头，展开一个文件。首批 240 行，2000 行后改用按钮 | `NativeDiffViewer.swift`，按行懒加载 |
+| 超过 1200 字或 12 块的目标 | 只显示开头，可「显示全部」 | 相同，见 `PlanGoalView.swift` |
+
+- 批次大小在 `progressive-rules.ts`，加载在 `Progressive.tsx`。触发加载的那一行同时是按钮，供键盘和不支持 `IntersectionObserver` 的浏览器使用。
+- 打开页面时已完成的任务默认折叠，阅读期间完成的任务保持展开。错误、待决问题和按钮始终可见。
+- 跳转时先加载并展开目标，无动画滚动，得到真实高度后再校正位置。新的选择会取代旧的。React 端见 `useReveal`，SwiftUI 端见 `CardReveal.swift`。
+- 在 SwiftUI 中，依赖图节点的标识必须与卡片不同，`ForEach` 的标识也一样。否则目标卡片尚未排版时，`scrollTo` 会找到图中的节点。
+- `markdown-index.ts` 按标题和出现次序查找尚未加载的章节。macOS 端的章节溯源没有跳转到正文的链接。
+- `step-preview.ts` 与 `StepPreview.swift` 按相同规则截取长目标。复制的始终是全文。
+- 浏览器的页内查找只覆盖已加载的内容。
 
 ### 密集文字中的步骤
 

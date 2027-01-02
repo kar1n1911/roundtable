@@ -5,7 +5,6 @@ import { readAutomation } from '../../state/automation'
 import type { PlanView } from '../../state/room-views'
 import { approvePlan, canResume } from '../automation/automation-controls'
 import { BLOCKED_NOTE, blockedReason, blockedTasks, retryBlockedTasks, rewritePlan, triedText } from './plan-recovery'
-import { taskCardId } from './TaskGraphView'
 import { t } from '../../i18n'
 
 function titleOf(plan: PlanView): string {
@@ -17,10 +16,13 @@ function titleOf(plan: PlanView): string {
   return status === 'stopped' ? t('计划已停止 · 可以重新写方案') : t('计划未能完成 · 可以重新写方案')
 }
 
-const showTask = (id: string) =>
-  document.getElementById(taskCardId(id))?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+interface BlockedGateProps {
+  plan: PlanView
+  repo: string
+  onShowTask(id: string): void
+}
 
-export function BlockedGate({ plan, repo }: { plan: PlanView; repo: string }) {
+export function BlockedGate({ plan, repo, onShowTask }: BlockedGateProps) {
   const studio = useStudio()
   const snapshot = useSnapshot()
   const { room, online } = snapshot
@@ -38,10 +40,17 @@ export function BlockedGate({ plan, repo }: { plan: PlanView; repo: string }) {
       items={
         tasks.length > 0 &&
         tasks.map((id) => (
-          <button key={id} type="button" className="chip hover:text-accent" onClick={() => showTask(id)}>
+          <button key={id} type="button" className="chip hover:text-accent" onClick={() => onShowTask(id)}>
             {id}
           </button>
         ))
+      }
+      notice={
+        isResumable
+          ? t('已完成的任务会保留。继续后，成员可以读取项目中已跟踪的源码，但只能修改所列文件。旧工作树中未确认的文件会另行保存，不计入交付。')
+          : tasks.length
+            ? t('重试时，成员可以读取项目中已跟踪的源码，但只能修改所列文件。')
+            : undefined
       }
       note={note}
       onNoteChange={setNote}

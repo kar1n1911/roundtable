@@ -121,6 +121,7 @@ impl AppService {
                 result = Err(anyhow::anyhow!("计划已停止"));
             }
             if let Err(error) = result {
+                plan.settle();
                 plan.error = error.to_string();
                 plan.status = if cancel.is_cancelled() || plan.error.starts_with("自动模式已关闭") {
                     "stopped"
@@ -145,13 +146,17 @@ impl AppService {
         cancel: &CancellationToken,
     ) -> Result<Unfinished> {
         ensure!(!cancel.is_cancelled(), "计划已停止");
-        let (git, path) = self.open_worktree(plan).await?;
+        let path = self.ready(plan).await?;
         let unfinished = self.run_tasks(plan, members, &path, cancel).await?;
         if !unfinished.pauses.is_empty() {
             return Ok(unfinished);
         }
-        git.remove_worktree(&path).await?;
-        plan.branch.as_mut().unwrap().state = "open".into();
+        let branch = plan.branch.as_mut().unwrap();
+        branch.state = "open".into();
+        // Every task is delivered, so a worktree that cannot be removed is only worth a note.
+        if crate::worktree_heal::retire(&plan.repo, &self.data_dir, &branch.name).await.is_err() {
+            plan.automation.log.push("交付工作树未能清理".into());
+        }
         Ok(unfinished)
     }
 }

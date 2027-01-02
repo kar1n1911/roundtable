@@ -267,11 +267,30 @@ Components call `controller.execute`. Results flow into `StudioStore` and update
 - `ApprovalGate.tsx` shows the draft review, the sensitive path warning, the repair limit and a shortcut to the automatic approval setting. `TaskAttempts.tsx` lists the earlier drafts of a task and who worked on each. Task cards and graph nodes show the number of the current draft.
 - Parse `metadata.automation` only in `state/automation.ts`. `automation-text.ts` turns phases and log entries into text. Show the engine's findings as they are and do not repeat its approval checks.
 - `DiffViewer.tsx` lists files and offers side-by-side and unified views. `diff-parser.ts` and `split-diff.ts` parse changes. `DiffTables.tsx` renders the tables.
-- `TaskGraphView.tsx` draws dependencies in SVG. Pure functions in `task-graph.ts` compute layers and coordinates. `PlanTasks.tsx` holds the selected task. Selecting a node or a card title highlights both and the edges between the task and its direct neighbors. The graph scrolls only sideways, so a vertical wheel still scrolls the page.
+- `TaskGraphView.tsx` draws dependencies in SVG. Pure functions in `task-graph.ts` compute layers and coordinates. `PlanPage.tsx` holds the task to go to, and `PlanTasks.tsx` the selected one. Selecting a node or a card title highlights both and the edges between the task and its direct neighbors. The graph scrolls only sideways, so a vertical wheel still scrolls the page.
 - `WorkloadLine.tsx` shows the split of the work between the task heading and the graph. It is labeled as planned for a draft, and hidden unless at least two members take part. The tooltip lists percentages and explains that they are not account quota.
 - `state/plan-workload.ts` words the split and each attempt. A member counts as reviewer only with a `verdict`. Otherwise the text says that the review was not finished or not reached. `PlanWorkload.swift` has the same rules, and both test suites use the same data.
 
 The Swift equivalents are `ApprovalGate.swift`, `WorkloadLine.swift`, `TaskAttemptsView.swift`, `AutomationView.swift`, `DiffParser.swift`, `NativeDiffViewer.swift`, `TaskGraphLayout.swift` and `TaskDAGCanvasView.swift`. macOS also has buttons that move the graph one column at a time.
+
+### Long pages
+
+A plan can have 24 tasks, a goal of many pages and thousands of changed lines. Both apps show the beginning first and load the rest while the user scrolls. What was loaded stays, also when a new snapshot arrives.
+
+| Content | Web | macOS |
+|---|---|---|
+| Task cards | 6 at first, then 6 at a time | `LazyVStack` in `PlanTasksView.swift` |
+| Unified results and reports of more than 40 blocks | 40 at a time (`LongMarkdown`) | `LazyVStack` in `NativeMarkdownView.swift` |
+| Diff | All file headers, one file open. 240 rows at first, and a button after 2,000 | `NativeDiffViewer.swift`, lazy rows |
+| Goal of more than 1,200 characters or 12 blocks | Beginning only, with Show all (显示全部) | The same, in `PlanGoalView.swift` |
+
+- `progressive-rules.ts` has the sizes of the batches and `Progressive.tsx` the loading. The row that loads more is also a button, for the keyboard and for browsers without `IntersectionObserver`.
+- Tasks that were finished when the page opened are folded. One that finishes while the page is open stays open. Errors, questions and buttons are never folded.
+- To go to an item, mount and open it first, scroll without animation, then correct the position once its real height is known. A new choice replaces the old one. See `useReveal` in React and `CardReveal.swift` in SwiftUI.
+- In SwiftUI, give the nodes of the graph identifiers that differ from those of the cards, also in `ForEach`. Otherwise `scrollTo` finds the node instead of a card that is not laid out yet.
+- `markdown-index.ts` finds a section by its heading and occurrence before it is mounted. The macOS app has no links from the lineage to a section.
+- `step-preview.ts` and `StepPreview.swift` cut long goals by the same rules. Copying always takes the whole text.
+- Find in page of a browser covers only what has been loaded.
 
 ### Steps in dense text
 

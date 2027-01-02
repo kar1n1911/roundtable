@@ -26,6 +26,7 @@ impl AppService {
     ) -> Result<Unfinished> {
         let configs = rt_providers::config::load(&self.data_dir)?;
         plan.automation.phase = "baseline".into();
+        plan.settle();
         self.save_plan(plan)?;
         plan.automation.remaining.clear();
         if let Err(e) = gates::baseline(root, &plan.runner, &configs, cancel).await {
@@ -75,11 +76,6 @@ impl AppService {
                 !plan.automation.authorized || self.state.automation(&plan.room)?.0,
                 "自动模式已关闭，等待继续"
             );
-            if row["state"] == "working" {
-                // Restart the unfinished attempt, keeping its already charged budget.
-                row["state"] = json!("interrupted");
-                row["attempt"] = json!(row["attempt"].as_u64().unwrap_or(1).saturating_sub(1));
-            }
             match self.run_task(plan, (&task, row), members, root, (cancel, &configs)).await? {
                 TaskEnd::Integrated => {}
                 TaskEnd::Blocked(reason) => end.blocked = Some(reason),

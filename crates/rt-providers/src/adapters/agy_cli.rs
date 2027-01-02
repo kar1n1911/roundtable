@@ -45,14 +45,14 @@ pub async fn models(cfg: &config::ProviderConfig) -> Result<Vec<String>> {
     let program = cfg
         .binary("agy")
         .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
-    let output = rt_infra::process::run_with_key(
+    let output = rt_infra::process::run_with_env(
         &program.to_string_lossy(),
         &["models".into()],
         &std::env::temp_dir(),
         "",
         Duration::from_secs(12),
         &Default::default(),
-        cfg.key("agy"),
+        cfg.key("agy").as_slice(),
     )
     .await?;
     ensure!(output.status.success(), "无法查询 agy 模型");
@@ -78,14 +78,14 @@ pub(crate) async fn add_reset(
         _ => return,
     };
     let Some(program) = cfg.binary("agy") else { return };
-    let output = rt_infra::process::run_with_key(
+    let output = rt_infra::process::run_with_env(
         &program.to_string_lossy(),
         &["usage".into()],
         &std::env::temp_dir(),
         "",
         Duration::from_secs(20),
         cancel,
-        cfg.key("agy"),
+        cfg.key("agy").as_slice(),
     )
     .await;
     // Without a report the limit itself still stands.

@@ -284,8 +284,8 @@ Open a Git project with at least one commit and at least two enabled members, or
 
 1. **Draft.** Choose Turn into Code Plan (转为代码实施计划) below a finished result. The member with the strongest design skills proposes a goal, tasks and acceptance criteria. Drafting takes a few minutes. You can switch projects or stop drafting in the meantime. A banner above the studio links to the plan while it needs you or work continues.
 2. **Revise.** Describe the change in a sentence. Roundtable requests a new version that preserves everything you left unspecified.
-3. **Approve.** Inspect the dependency graph and, in auto mode, the independent review of the draft. Each task lists read-only `inputs`, writable `files`, dependencies and acceptance checks. Approval covers only the current version. If the repository gains a commit before approval, draft again.
-4. **Execute.** Tasks run one at a time in dependency order. The implementer works in a copy containing only `inputs` and `files`. Changes outside `files` fail the task.
+3. **Approve.** Inspect the dependency graph and, in auto mode, the independent review of the draft. Each task lists `inputs` to read first, writable `files`, dependencies and acceptance checks. Approval covers only the current version and lets members read all tracked source files, except reserved ones such as `.env`. If the repository gains a commit before approval, draft again.
+4. **Execute.** Tasks run one at a time in dependency order. The implementer works in a private copy of the tracked files and may change only `files`. Any other change stops the plan.
 5. **Check and review.** Acceptance checks and project tests run first. Another member reviews the changes, from a different company whenever the project has one. Roundtable spreads the work by skill, task size and what each account has already done. The line above the dependency graph shows the split. If a check, test or review fails, the implementer gets the log and repairs the same task once, or up to three times in auto mode. Each passing task gets one commit.
 6. **Deliver.** Inspect the side-by-side or unified diff on the local `roundtable/<id>` branch. Choose Merge into Current Branch (合入当前分支) when ready.
 
@@ -303,7 +303,7 @@ Let Roundtable detect the test runner or choose one explicitly.
 
 Tests have a ten-minute timeout and run in a temporary copy containing only tracked files. Untracked dependencies such as `node_modules` are absent. The project must support testing directly from a clean checkout.
 
-Project tests must pass before the first task starts, unless the plan is meant to fix them. When a task runs out of repairs, independent tasks still finish and the plan then waits for you. Retry the task, or drop it if no other task depends on it. If a member runs out of quota, independent tasks still finish and the plan then waits for the quota. You can also hand the step to another member. Problems with sign-in or the environment stop the plan at once. A stopped plan keeps its finished tasks and can continue.
+Project tests must pass before the first task starts, unless the plan is meant to fix them. When a task runs out of repairs, independent tasks still finish and the plan then waits for you. Retry the task, or drop it if no other task depends on it. If a member runs out of quota, independent tasks still finish and the plan then waits for the quota. You can also hand the step to another member. Problems with sign-in or the environment stop the plan at once. A stopped plan keeps its finished tasks and can continue. If files of unknown origin turned up in its worktree, Roundtable sets that worktree aside, leaves it out of the delivery and goes on from the last commit.
 
 **Auto mode** (自动模式). The switch is in the input toolbar and beside the plan title, and applies to one project. A second model reviews each draft, and tasks get more repairs. The plan still stops once for your approval. To skip that stop, check Let auto mode approve code plans without me (自动模式下免人工批准代码计划) in **Settings → Advanced Seats**. Drafts that touch CI, release or deployment files, or that lack an independent review, still wait for you. So do drafts made from a result that only one company worked on. Model-written checks then run with your local privileges before you have read them.
 
@@ -319,11 +319,11 @@ Set permissions per project. Each daemon startup restores read-only access.
 | Workspace read/write | Claude, Codex and Gemini can edit the project directly during discussion and convergence |
 | Full access | Codex disables its sandbox. Gemini can access files outside the project. Claude retains workspace read/write behavior. Requires separate confirmation |
 
-Research, drafting and review always run read-only. Plan approval, whether yours or automatic, grants write access to that plan's isolated copy alone. Project permissions stay unchanged.
+Research, drafting and review always run read-only. Plan approval, whether yours or automatic, grants write access to that plan's isolated copy alone. Project permissions stay unchanged. The models of the members involved may receive any tracked source file, except reserved ones such as `.env`.
 
 Read-only means something different for each CLI. Claude gets reading tools only. Codex, and Gemini on macOS, can also run commands in a sandbox that blocks writes to the project.
 
-- Isolated copies and worktrees limit file changes. They provide no OS-level sandbox. Tests and check scripts run with your local privileges and can access the network. Run untrusted projects in a virtual machine.
+- Isolated copies and worktrees limit which changes are delivered. Roundtable compares the files before and after each step and each commit. This is no OS-level sandbox. Tests and check scripts run with your local privileges and can access the network. Run untrusted projects in a virtual machine.
 - The daemon binds only to `127.0.0.1` and rejects cross-origin browser requests. Other local programs can access it without authentication.
 - Before launching provider CLIs, Roundtable strips API keys and tokens from the environment and passes only the key you explicitly saved for that CLI. Without a key, the CLI uses its own login.
 - Local discussions, reports and notes use plain text storage. Keep secrets out of Roundtable.

@@ -5,15 +5,26 @@ struct NativeMarkdownView: View {
     @Environment(\.rtTheme) private var theme
     var source: String
 
+    /// Longer documents lay out only what is close to the visible part.
+    static let eagerLimit = 40
+
     var body: some View {
-        VStack(alignment: .leading, spacing: theme.bodySize * 0.8) {
-            ForEach(Array(MarkdownParser.cached(source).enumerated()), id: \.offset) { _, block in
-                view(for: block)
+        let blocks = MarkdownParser.cached(source)
+        let spacing = theme.bodySize * 0.8
+        Group {
+            if blocks.count > Self.eagerLimit {
+                LazyVStack(alignment: .leading, spacing: spacing) { rows(blocks) }
+            } else {
+                VStack(alignment: .leading, spacing: spacing) { rows(blocks) }
             }
         }
         .lineSpacing(theme.bodySize * 0.28)
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func rows(_ blocks: [MarkdownBlock]) -> some View {
+        ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in view(for: block) }
     }
 
     @ViewBuilder

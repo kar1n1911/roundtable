@@ -18,7 +18,7 @@ async fn review_goes_on_after_a_restart_without_the_author() -> Result<()> {
     assert_eq!(fs::read_to_string(f.checkpoint("one/files/a.rs"))?, "codex");
 
     // The system cleans its temporary files while the work waits.
-    fs::remove_dir_all(tree(&paused))?;
+    fs::remove_dir_all(f.tree(&paused))?;
     f.restart(&["codex", "claude"])?;
     f.app.clean_quota_records()?;
     assert_eq!(f.app.wake_due(now()).await?, 0);
@@ -64,7 +64,7 @@ async fn partial_work_is_kept_only_inside_the_allowed_files() -> Result<()> {
         let done = f.wake().await?;
         assert_eq!(done.status, "done", "{}", done.error);
         assert_eq!(f.file(&done, "a.rs").await?, result);
-        assert_eq!(f.script.prompt("codex work").contains("上次因额度中断"), kept);
+        assert_eq!(f.script.prompt("codex work").contains("上次执行中断"), kept);
         assert_eq!(done.automation.repairs_used, 0);
     }
     Ok(())
@@ -115,20 +115,22 @@ async fn independent_tasks_finish_before_the_plan_waits() -> Result<()> {
 }
 
 #[tokio::test]
-async fn files_left_by_a_crash_are_undone_only_when_known() -> Result<()> {
-    for (text, status) in [("codex", "done"), ("unknown", "blocked")] {
+async fn files_left_by_a_crash_are_undone_or_kept_aside() -> Result<()> {
+    for (text, kept) in [("codex", false), ("unknown", true)] {
         let f = Fixture::pair().await?;
         f.script.limit("claude", "review", SOON);
         let paused = f.start().await?;
-        fs::write(tree(&paused).join("a.rs"), text)?;
-        let after = f.wake().await?;
-        assert_eq!(after.status, status, "{}", after.error);
+        fs::write(f.tree(&paused).join("a.rs"), text)?;
+        let done = f.wake().await?;
+        assert_eq!(done.status, "done", "{}", done.error);
+        assert_eq!(f.file(&done, "a.rs").await?, "codex");
         assert!(f.no_wait());
-        if status == "blocked" {
-            assert!(after.error.contains("来源不明"));
-            assert_eq!(f.automation()["needsUser"], true);
-            assert_eq!(fs::read_to_string(tree(&paused).join("a.rs"))?, text);
-            fs::remove_dir_all(tree(&paused))?;
+        let aside = f.aside(&paused, 1);
+        assert_eq!(aside.exists(), kept);
+        if kept {
+            assert_eq!(fs::read_to_string(aside.join("a.rs"))?, text);
+            let told = |line: &String| line.contains("已保留 1 个未确认文件") && line.ends_with("：a.rs");
+            assert!(done.automation.log.iter().any(told), "{:?}", done.automation.log);
         }
     }
     Ok(())

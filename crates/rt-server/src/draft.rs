@@ -14,7 +14,7 @@ use rt_protocol::WaitKind;
 use rt_providers::quota::QuotaExhausted;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Everything needed to go on after a wait. It holds the prompt, so it is only saved privately.
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -158,7 +158,7 @@ impl AppService {
         lease: PlanLease,
         // After the lease, so that it is dropped while the lease still holds.
         mut reservation: DraftReservation<'_>,
-        cleanup: Option<PathBuf>,
+        cleanup: Option<String>,
     ) -> Result<()> {
         let room = job.room.clone();
         let draft = tokio::select! {
@@ -199,12 +199,12 @@ impl AppService {
         Ok(())
     }
     /// A finished draft takes the place of the older plan and everything kept for it.
-    async fn replaced(&self, job: &DraftJob, waiting: bool, cleanup: Option<PathBuf>) {
+    async fn replaced(&self, job: &DraftJob, waiting: bool, cleanup: Option<String>) {
         self.drop_checkpoints(&job.room, WaitKind::Plan, None);
         let version = job.version.to_string();
         self.drop_checkpoints(&job.room, WaitKind::Draft, waiting.then_some(version.as_str()));
-        if let Some(path) = cleanup {
-            let _ = GitRepo::new(&job.repo).remove_worktree(&path).await;
+        if let Some(branch) = cleanup {
+            let _ = crate::worktree_heal::retire(&job.repo, &self.data_dir, &branch).await;
         }
     }
 
@@ -232,6 +232,7 @@ impl AppService {
             plan.automation.approval =
                 json!({"by":"auto","specHash":plan.spec_hash,"base":plan.base,"reviewer":review["reviewer"]});
             plan.automation.waits = 0;
+            plan.automation.full_context = true;
             reservation.transfer();
             self.start_plan(plan, guard, lease).await?;
         }

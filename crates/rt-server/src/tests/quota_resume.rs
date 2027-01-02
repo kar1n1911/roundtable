@@ -2,10 +2,14 @@
 mod blind;
 mod balance;
 mod converge;
+mod context;
 mod draft;
+mod guard;
+mod heal;
 mod plan;
 mod refuse;
 mod study;
+mod wireshift;
 use super::*;
 use crate::plans::Plan;
 use rt_infra::git::GitRepo;
@@ -22,8 +26,11 @@ const SOON: Option<i64> = Some(40);
 const HOUR: Option<i64> = Some(60 * MINUTE);
 
 type Limits = HashMap<(&'static str, &'static str), VecDeque<Option<Option<i64>>>>;
+/// Runs inside a call and may answer it. `None` leaves that to the script.
+type Hook = Arc<dyn Fn(&str, &str, &Request) -> Option<Result<String>> + Send + Sync>;
 #[derive(Default)]
 struct Script {
+    hook: parking_lot::Mutex<Option<Hook>>,
     tasks: Value,
     resize: parking_lot::Mutex<Option<String>>,
     /// What the next calls of a member run into, by member and stage. `None` lets one pass.
@@ -39,6 +46,9 @@ struct Script {
     permissions: parking_lot::Mutex<Vec<WorkspacePermission>>,
 }
 impl Script {
+    fn on(&self, hook: impl Fn(&str, &str, &Request) -> Option<Result<String>> + Send + Sync + 'static) {
+        *self.hook.lock() = Some(Arc::new(hook));
+    }
     fn limit(&self, who: &'static str, stage: &'static str, reset: Option<i64>) {
         self.limits.lock().entry((who, stage)).or_default().push_back(Some(reset));
     }
@@ -85,6 +95,10 @@ impl ProviderAdapter for Scripted {
             };
             assert_eq!(r.reply, expected);
             script.log.lock().push((format!("{} {stage}", self.0), r.prompt.clone()));
+            let hook = script.hook.lock().clone();
+            if let Some(answer) = hook.and_then(|hook| hook(self.0, stage, &r)) {
+                return answer;
+            }
             let limit = script.limits.lock().get_mut(&(self.0, stage)).and_then(VecDeque::pop_front);
             if let Some(Some(reset)) = limit {
                 if stage == "work" {
@@ -117,6 +131,7 @@ impl ProviderAdapter for Scripted {
                     }).unwrap();
                     let path = r.cwd.join(task["files"][0].as_str().unwrap());
                     let old = fs::read_to_string(&path).unwrap_or_default();
+                    fs::create_dir_all(path.parent().unwrap())?;
                     fs::write(path, format!("{old}{}", self.0))?;
                     "交付".into()
                 }
@@ -221,6 +236,15 @@ impl Fixture {
         let commit = &plan.branch.as_ref().unwrap().commit;
         GitRepo::new(&self.repo).command(&["show", &format!("{commit}:{path}")]).await
     }
+    fn tree(&self, plan: &Plan) -> PathBuf {
+        let name = plan.branch.as_ref().unwrap().name.replace('/', "-");
+        self.dir.path().join("worktrees").join(name)
+    }
+    /// What was set aside, by number.
+    fn aside(&self, plan: &Plan, number: usize) -> PathBuf {
+        let name = plan.branch.as_ref().unwrap().name.replace("roundtable/", "aside-");
+        self.dir.path().join(format!("worktrees/{name}-{number}"))
+    }
     fn checkpoint(&self, path: &str) -> PathBuf {
         let version = self.app.load_plan(&self.room).unwrap().version;
         self.dir.path().join(format!("checkpoints/plan/{}/{version}/{path}", self.room))
@@ -240,7 +264,4 @@ fn open(dir: &Path, ids: &[&'static str], script: &Arc<Script>) -> Result<AppSer
         registry.register(Arc::new(Scripted(id, script.clone())));
     }
     AppService::with_registry(dir, registry)
-}
-fn tree(plan: &Plan) -> PathBuf {
-    std::env::temp_dir().join(plan.branch.as_ref().unwrap().name.replace('/', "-"))
 }

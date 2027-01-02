@@ -30,13 +30,13 @@ English: [testing-and-release.md](testing-and-release.md)
 |---|---|
 | `cargo test --workspace` | 引擎。使用模拟成员和临时目录，不调用真实模型 |
 | `cargo clippy --workspace -- -D warnings` | Rust 静态检查 |
-| `swift test --package-path hosts/macos` | macOS 应用的协议、命令、状态、等待额度、分工、Markdown、diff、配色 |
+| `swift test --package-path hosts/macos` | macOS 应用的协议、命令、状态、等待额度、分工、长页面、Markdown、diff、配色 |
 | `npm run typecheck:ui` | 网页类型检查 |
 | `npx tsc -p tsconfig.json` | 网页的 `.ts` 文件和 Orca 插件的类型检查 |
 | `npm run build:ui` | 网页构建 |
 | `cargo test --manifest-path hosts/desktop/Cargo.toml` | Windows 桌面版，需要先构建网页 |
 | `node hosts/orca/build.mjs` | Orca 插件构建，需要先构建网页 |
-| `node --test ui/tests/*.test.mjs` | 网页界面的状态和文字测试，包括等待额度和分工，需要先运行 `npm ci` |
+| `node --test ui/tests/*.test.mjs` | 网页界面的状态和文字测试，包括等待额度、分工和长页面，需要先运行 `npm ci` |
 | `node --test` | 1.x 插件的全部离线测试 |
 
 这些命令都不检查界面的实际显示。改动界面后要运行起来看：四种风格都要切换，并留意长文、空状态和进行中的状态。
@@ -44,6 +44,8 @@ English: [testing-and-release.md](testing-and-release.md)
 检查等待额度的界面不必真的用完额度：在没有引擎使用的临时数据目录中写入记录即可。`scheduler.db` 的 `rust/wait/<room>/<kind>` 是等待记录，`rust/quota/<key>` 是冷却中的账号，等待中的运行在 `control-runs/<room>/`。`resumeAtMs` 设得晚一些，并把 `HOME` 指向空目录，避免调用真实模型。每种等待都要看 `waiting` 和 `needs_user` 两种状态。
 
 `ui/tests/workload.test.mjs` 与 `WorkloadTests.swift` 使用相同的数据和预期文案，修改时一起改。它们覆盖没有 `workload` 或 `work` 的旧计划、分工一行的排序和显隐、每稿调用的各种组合，以及中英文文案。
+
+`ui/tests/progressive.test.mjs` 和 `ProgressiveTests.swift` 用 23 个任务的计划测试[长页面](frontend-and-hosts.zh.md#长页面)，网页夹具在 `ui/tests/fixtures/large-plan.mjs`。网页测试只生成标记，不经过浏览器。修改加载或跳转后，还要在浏览器中检查：滚动加载、依赖图末节点、最后一个文件、最后一节、连续点击和键盘操作。页面须保持在前台，因为浏览器会在隐藏的标签页中暂停 `IntersectionObserver`。
 
 发布改变 `agy` 调用方式的版本前，在 macOS 的临时目录中用真实调用检查沙箱。这会消耗额度，须先征得用户同意。只读调用应能列目录、读文件并交出终稿。用写文件工具写入，以及用命令写入目录内外，都必须失败，文件保持不变。任何一项写入成功，macOS 也改用 `request-review`。
 

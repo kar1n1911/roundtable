@@ -1,9 +1,12 @@
 use crate::{AppService, automation::Calls, draft_review::independent};
 use anyhow::Result;
+use rt_infra::git::GitRepo;
 use rt_plan::{
+    changes,
     checkpoint::Seat,
     failure::{Failure, Kind},
     runner::{self, Repair},
+    sandbox::{Sandbox, Snapshot, snapshot},
     scheduler::*,
 };
 use rt_protocol::*;
@@ -135,6 +138,8 @@ impl AppService {
         (retry, repair): (&runner::TaskRetryContext, &mut Repair),
         calls: &Calls<'_>,
     ) -> Result<String> {
+        let git = &GitRepo::new(root);
+        let scratch = &repair.scratch.clone();
         runner::run_attempt(
             root,
             task,
@@ -146,21 +151,53 @@ impl AppService {
                 let peer = if review { &staff.reviewer } else { &staff.worker };
                 let path = path.to_owned();
                 async move {
-                    let copy = (review && staff.backup.is_some())
-                        .then(|| rt_plan::sandbox::Sandbox::export(&path, task.files.iter().chain(&task.inputs)))
-                        .transpose()?;
-                    let result = calls.ask(peer, &path, prompt.clone(), !review, review).await;
-                    if review
-                        && result.as_ref().is_err_and(|e| Kind::of(e) == Kind::Format)
-                        && let (Some(backup), Some(copy)) = (&staff.backup, copy)
-                    {
-                        // A fresh copy prevents the first reviewer from affecting the second.
-                        return calls.ask_backup(backup, &copy.root, prompt).await;
+                    if !review {
+                        return calls.ask(peer, &path, prompt, true, false).await;
                     }
-                    result
+                    let scan = path.clone();
+                    let before = tokio::task::spawn_blocking(move || snapshot(&scan)).await??;
+                    // A fresh copy prevents the first reviewer from affecting the second.
+                    let copy = match &staff.backup {
+                        Some(backup) => {
+                            let files = before.keys().cloned().collect();
+                            Some((backup, Sandbox::prepare(scratch.as_deref(), &path, files).await?))
+                        }
+                        None => None,
+                    };
+                    let reply = calls.ask(peer, &path, prompt.clone(), false, true).await;
+                    let reply = only_read(git, &path, &before, reply, calls).await;
+                    match copy {
+                        Some((backup, copy)) if reply.as_ref().is_err_and(|e| Kind::of(e) == Kind::Format) => {
+                            let reply = calls.ask_backup(backup, &copy.root, prompt).await;
+                            only_read(git, &copy.root, &before, reply, calls).await
+                        }
+                        _ => reply,
+                    }
                 }
             },
         )
         .await
+    }
+}
+
+/// The verdict of a reviewer that changed the files it judged is worth nothing.
+async fn only_read(
+    git: &GitRepo,
+    copy: &Path,
+    before: &Snapshot,
+    reply: Result<String>,
+    calls: &Calls<'_>,
+) -> Result<String> {
+    let text = reply?;
+    match changes::changed(git, copy, before, &[]).await {
+        Ok(_) => Ok(text),
+        // Git failed, which is not the reviewer's doing.
+        Err(error) if Kind::of(&error) == Kind::Environment => Err(error),
+        Err(_) => {
+            if let Some(work) = calls.spent.lock().last_mut() {
+                work.verdict = None;
+            }
+            Err(Failure(Kind::Format, "复核者改动了项目副本".into()).into())
+        }
     }
 }

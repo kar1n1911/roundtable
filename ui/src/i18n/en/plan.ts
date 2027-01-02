@@ -26,9 +26,11 @@ export const PLAN = {
   约束: 'Constraints',
   '约束 · {constraints}': 'Constraints · {constraints}',
   最初的想法: 'Original idea',
+  显示全部: 'Show all',
+  收起: 'Show less',
   等你批准: 'Waiting for your approval',
-  '批准后，成员会把所列源码、改动和测试日志发送给对应模型，并以你的本机权限运行测试，新代码可访问本机和网络。改动只写入隔离副本，完成后提交到新的本地分支，不会自动推送或合并。':
-    'After you approve, members send the listed source files, changes and test logs to their models and run tests with your local permissions. New code can access this machine and the network. Changes are written only to isolated copies and then committed to a new local branch. Nothing is pushed or merged automatically.',
+  '批准后，成员可以读取项目中已跟踪的源码（不含 .env 等保留文件），并把源码、改动和测试日志发送给对应模型，但只能修改所列文件。测试以你的本机权限运行，新代码可访问本机和网络。改动只写入隔离副本，完成后提交到新的本地分支，不会自动推送或合并。':
+    'After you approve, members can read the tracked source files of this project, except reserved files such as .env, and send source code, changes and test logs to their models. They can change only the listed files. Tests run with your local permissions, and new code can access this machine and the network. Changes are written only to isolated copies and then committed to a new local branch. Nothing is pushed or merged automatically.',
   '草案缺少校验值，暂时不能批准，请重新起草。':
     'The draft has no checksum and cannot be approved. Draft it again.',
   '批准并执行 v{version}': 'Approve and run v{version}',
@@ -90,6 +92,10 @@ export const PLAN = {
   '计划未能完成 · 可以重新写方案': 'Plan did not complete · You can rewrite it',
   备注: 'Note',
   '备注（可选）：补充修改说明、实现要求或复核边界…': 'Optional note: add fix instructions or review constraints…',
+  '已完成的任务会保留。继续后，成员可以读取项目中已跟踪的源码，但只能修改所列文件。旧工作树中未确认的文件会另行保存，不计入交付。':
+    'Finished tasks are kept. After you resume, members can read the tracked source files of this project but change only the listed files. Unconfirmed files in the old worktree are kept separately and are not part of the delivery.',
+  '重试时，成员可以读取项目中已跟踪的源码，但只能修改所列文件。':
+    'On a retry, members can read the tracked source files of this project but change only the listed files.',
   只修改未通过的内容: 'Fix unpassed items only',
   重新写整个方案: 'Rewrite entire plan',
 
@@ -111,8 +117,6 @@ export const PLAN = {
   改动的显示方式: 'Diff layout',
   并排: 'Split',
   合并: 'Unified',
-  '另有 {hiddenCount} 行未显示，请在编辑器中查看。':
-    '{hiddenCount} more lines are not shown. View them in an editor.',
   '没有可显示的改动。': 'There are no changes to show.',
   未命名文件: 'Unnamed file',
 } as const

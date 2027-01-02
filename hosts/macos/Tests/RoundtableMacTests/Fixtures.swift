@@ -28,7 +28,8 @@ enum Fixtures {
     }
 
     /// Two tasks in each of the columns, all with long paths, as real plans have them.
-    static func widePlan(tasks count: Int) -> String {
+    /// With `finished` tasks the plan is blocked at the one after them.
+    static func widePlan(tasks count: Int, finished: Int? = nil, goal: String = "目标") -> String {
         let paths = { (task: Int) in
             (0..<7).map { "\"hosts/macos/Sources/RoundtableMac/Workspaces/Feature\(task)/GeneratedView\($0).swift\"" }
                 .joined(separator: ",")
@@ -41,10 +42,16 @@ enum Fixtures {
              "deps":[\(index < 2 ? "" : "\"t\(index - 2)\"")],"checks":[]}
             """
         }
+        let progress = (0..<(finished.map { min($0 + 1, count) } ?? 0)).map { index in
+            """
+            {"id":"t\(index)","state":"\(index == finished ? "blocked" : "integrated")","worker":"codex",
+             "reviewer":"claude"}
+            """
+        }
         return """
-            {"room":"main","version":1,"status":"draft","goal":"原想法","specHash":"abc",
+            {"room":"main","version":1,"status":"\(finished == nil ? "draft" : "blocked")","goal":"原想法","specHash":"abc",
              "workload":[{"who":"codex","implemented":11,"share":60},{"who":"claude","reviewed":16,"share":40}],
-             "tasks":[],"spec":{"goal":"目标","constraints":"","tasks":[\(tasks.joined(separator: ","))]}}
+             "tasks":[\(progress.joined(separator: ","))],"spec":{"goal":"\(goal)","constraints":"","tasks":[\(tasks.joined(separator: ","))]}}
             """
     }
 

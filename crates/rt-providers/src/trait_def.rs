@@ -80,6 +80,15 @@ pub struct Request {
     pub by_hand: bool,
     /// Codex allocates its own thread id on the first persistent invocation.
     pub thread_id: Option<std::sync::Arc<std::sync::OnceLock<String>>>,
+    /// A private folder for temporary files, so that the shared one stays out of the call.
+    pub scratch: Option<PathBuf>,
+}
+impl Request {
+    pub(crate) fn env<'a>(&'a self, key: Option<(&'a str, &'a str)>) -> Vec<(&'a str, &'a str)> {
+        let scratch = self.scratch.as_deref().and_then(std::path::Path::to_str);
+        let folders = scratch.into_iter().flat_map(|dir| ["TMPDIR", "TMP", "TEMP"].map(|name| (name, dir)));
+        key.into_iter().chain(folders).collect()
+    }
 }
 #[derive(Debug)]
 pub struct Invocation {

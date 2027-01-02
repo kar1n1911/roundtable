@@ -30,6 +30,22 @@ struct StepText {
         return builder.blocks
     }
 
+    static let cacheLimit = 128
+    @MainActor private static var results: [String: [StepBlock]] = [:]
+    /// The oldest is first and goes first.
+    @MainActor private static var sources: [String] = []
+    @MainActor static var cacheCount: Int { results.count }
+
+    /// Views ask again on every redraw, also when only something beside them changed.
+    @MainActor static func cached(_ source: String) -> [StepBlock] {
+        if let blocks = results[source] { return blocks }
+        let blocks = split(source)
+        if sources.count == cacheLimit { results[sources.removeFirst()] = nil }
+        results[source] = blocks
+        sources.append(source)
+        return blocks
+    }
+
     /// False for plain prose, which needs no layout.
     static func hasSteps(_ blocks: [StepBlock]) -> Bool {
         blocks.contains { if case .text = $0 { false } else { true } }

@@ -4,11 +4,13 @@ use crate::{
     automation::Calls,
     plans::Plan,
     quota::pause::{IMPLEMENTING, Pause, REVIEWING},
+    task_rows::{fingerprint, interrupt, no_progress, push},
 };
 use anyhow::{Context, Result, bail, ensure};
 use rt_infra::git::GitRepo;
 use rt_plan::{
     checkpoint::{Stamp, TaskStore},
+    delivery_guard::{self, Tampered},
     failure::{Kind, clean},
     runner::Repair,
 };
@@ -22,28 +24,6 @@ pub(crate) enum TaskEnd {
     /// Needs a decision. Holds the reason.
     Blocked(String),
     Paused(Box<Pause>),
-}
-
-fn fingerprint(message: &str) -> String {
-    message
-        .split_whitespace()
-        .filter(|s| !s.contains("/rt-"))
-        .collect::<String>()
-        .replace(|c: char| c.is_ascii_digit(), "")
-}
-fn no_progress(rows: &[Value]) -> bool {
-    // Interruptions say nothing about the quality of a draft.
-    let rows: Vec<_> = rows.iter().filter(|row| row["state"] == "failed").collect();
-    rows.len() >= 3
-        && rows[rows.len() - 3..].windows(2).all(|pair| {
-            pair[0]["fingerprint"] == pair[1]["fingerprint"]
-                || (pair[0]["digest"] != "" && pair[0]["digest"] == pair[1]["digest"])
-        })
-}
-fn block(plan: &mut Plan, row: &mut Value) {
-    row["state"] = json!("blocked");
-    row["awaitingDecision"] = json!(true);
-    plan.progress(row);
 }
 
 impl AppService {
@@ -70,6 +50,8 @@ impl AppService {
         let id = &task.id;
         let mut repair = Repair::new(configs.clone());
         repair.baseline = plan.automation.remaining.clone();
+        repair.scratch = Some(crate::worktree_paths::scratch(&self.data_dir)?);
+        repair.full_context = plan.automation.full_context;
         let mut retry = plan.notes.get(id).cloned().unwrap_or_default();
         if let Some(msg) = row["error"].as_str() {
             retry.previous_error = msg.into();
@@ -79,25 +61,22 @@ impl AppService {
         }
         loop {
             ensure!(!cancel.is_cancelled(), "计划已停止");
-            let branch = plan.branch.as_ref().context("没有分支")?;
-            ensure!(
-                git.snapshot_head().await? == branch.commit
-                    && git.command(&["status", "--porcelain"]).await?.is_empty(),
-                "工作树已变化"
-            );
+            if delivery_guard::clean(&git, &plan.expected()?).await.is_err() {
+                self.heal(plan).await?;
+            }
             let interrupted = row["state"] == "interrupted";
             let attempt = row["attempt"].as_u64().unwrap_or(0) + 1;
             let auto = plan.automation.authorized && self.state.automation(&plan.room)?.0;
             let limit = if auto { 4 } else { 2 };
             if plan.automation.authorized && !auto {
                 if attempt > 1 && !interrupted {
-                    block(plan, &mut row);
+                    plan.block(&mut row);
                 }
                 bail!("自动模式已关闭，等待继续")
             }
             if attempt > 1 && !interrupted {
                 if attempt > limit || plan.automation.repairs_used >= 8 {
-                    block(plan, &mut row);
+                    plan.block(&mut row);
                     return Ok(TaskEnd::Blocked(retry.previous_error));
                 }
                 plan.automation.repairs_used += 1;
@@ -109,7 +88,7 @@ impl AppService {
                 ));
             }
             if interrupted && attempt > 1 && attempt > limit {
-                block(plan, &mut row);
+                plan.block(&mut row);
                 bail!("本次授权的返工预算已耗尽")
             }
             let before = row.clone();
@@ -185,6 +164,18 @@ impl AppService {
                 }
                 Err(error) => error,
             };
+            if error.is::<Tampered>() && !cancel.is_cancelled() {
+                record["state"] = json!("interrupted");
+                record["kind"] = json!(Kind::Environment);
+                push(&mut row, record)?;
+                interrupt(&mut row);
+                repair.restart();
+                plan.progress(&row);
+                plan.automation.log.push(format!("{id} 第 {attempt} 稿期间交付工作树被改动"));
+                self.save_plan(plan)?;
+                self.heal(plan).await?;
+                continue;
+            }
             let error = match error.downcast::<QuotaExhausted>() {
                 Ok(error) if !cancel.is_cancelled() => {
                     if calls.used() > 0 {
@@ -222,13 +213,12 @@ impl AppService {
             record["error"] = json!(msg);
             record["fingerprint"] = json!(fingerprint(&msg));
             push(&mut row, record)?;
-            let stalled = attempt >= 3 && no_progress(row["attempts"].as_array().unwrap());
+            let stalled = attempt >= 3 && no_progress(&row);
             if stopped {
                 if before["error"].is_null() {
                     row["error"] = json!(msg);
                 }
-                row["state"] = json!("interrupted");
-                row["attempt"] = json!(attempt - 1);
+                interrupt(&mut row);
                 plan.progress(&row);
                 bail!("计划已停止")
             }
@@ -239,13 +229,17 @@ impl AppService {
                 } else {
                     format!("第 {attempt} 稿未通过：{msg}")
                 });
-                block(plan, &mut row);
+                plan.block(&mut row);
                 self.save_plan(plan)?;
                 if !kind.repairable() {
                     bail!("{msg}")
                 }
                 return Ok(TaskEnd::Blocked(msg));
             }
+            // Saved before the next attempt looks at the worktree, which can fail on its own.
+            row["state"] = json!("pending");
+            plan.progress(&row);
+            self.save_plan(plan)?;
             retry.previous_error = msg;
         }
     }
@@ -278,18 +272,5 @@ impl AppService {
             error,
             kept,
         })
-    }
-}
-fn push(row: &mut Value, record: Value) -> Result<()> {
-    row["attempts"].as_array_mut().context("无效尝试历史")?.push(record);
-    Ok(())
-}
-impl Plan {
-    pub(crate) fn progress(&mut self, row: &Value) {
-        if let Some(t) = self.tasks.iter_mut().find(|t| t["id"] == row["id"]) {
-            *t = row.clone()
-        } else {
-            self.tasks.push(row.clone())
-        }
     }
 }

@@ -54,7 +54,6 @@ async fn changed_conditions_are_given_to_the_user() -> Result<()> {
         assert!(f.checkpoint("one/state.json").exists());
         assert_eq!(f.script.calls().len(), calls);
         assert_eq!(f.app.load_plan(&f.room)?.status, "stopped");
-        fs::remove_dir_all(tree(&plan))?;
     }
     Ok(())
 }
@@ -72,7 +71,7 @@ async fn missing_members_are_an_error_and_never_a_wait() -> Result<()> {
     // The same during a run, when the only reviewer leaves while its account rests.
     let f = Fixture::pair().await?;
     f.script.limit("claude", "review", HOUR);
-    let plan = f.start().await?;
+    f.start().await?;
     let mut members = f.app.state.load_members(&f.room)?;
     members.retain(|m| m.runtime != "claude");
     f.app.state.save_members(&f.room, &members)?;
@@ -80,7 +79,6 @@ async fn missing_members_are_an_error_and_never_a_wait() -> Result<()> {
     assert_eq!(blocked.status, "blocked");
     assert!(blocked.error.contains("没有可用复核者"), "{}", blocked.error);
     assert!(f.no_wait());
-    fs::remove_dir_all(tree(&plan))?;
     Ok(())
 }
 
@@ -108,12 +106,11 @@ async fn replacement_stays_independent() -> Result<()> {
     f.start().await?;
     f.script.log.lock().clear();
     f.replace("claude").await?;
-    let plan = f.settled().await?;
+    f.settled().await?;
     assert_eq!(f.script.calls(), ["claude work"]);
     let wait = f.wait();
     assert_eq!((wait.stage.as_str(), wait.who.as_str()), ("reviewing", "codex"));
     assert_eq!(fs::read_to_string(f.checkpoint("one/files/a.rs"))?, "claude");
-    fs::remove_dir_all(tree(&plan))?;
     Ok(())
 }
 
@@ -140,7 +137,7 @@ async fn three_waits_without_progress_end_the_automatic_attempts() -> Result<()>
     // A click allows new attempts, and the review finally happens.
     f.quota("quota.resume").await?;
     assert_eq!(f.settled().await?.status, "done");
-    assert!(!tree(&plan).exists());
+    assert!(!f.tree(&plan).exists());
     Ok(())
 }
 
@@ -148,7 +145,7 @@ async fn three_waits_without_progress_end_the_automatic_attempts() -> Result<()>
 async fn setting_and_stop_apply_at_once() -> Result<()> {
     let f = Fixture::pair().await?;
     f.script.limit("claude", "review", HOUR);
-    let plan = f.start().await?;
+    f.start().await?;
     let auto = |enabled| f.app.rpc("quota.set_auto_resume", json!({"enabled":enabled}));
     assert_eq!(auto(false).await?["autoResumeQuota"], false);
     let wait = f.wait();
@@ -182,6 +179,5 @@ async fn setting_and_stop_apply_at_once() -> Result<()> {
     assert_eq!(f.app.wake_due(now()).await?, 0);
     // A wait without its study is explained instead of being tried again and again.
     assert!(f.wait().state == WaitState::NeedsUser && f.wait().reason.contains("轮次已变化"));
-    fs::remove_dir_all(tree(&plan))?;
     Ok(())
 }

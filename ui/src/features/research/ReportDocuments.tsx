@@ -1,6 +1,6 @@
 /** Two ways to read the published documents of a stage: side by side, or one at a time. */
 import { useState } from 'react'
-import { Markdown, VerdictBadge } from '../../components/Markdown'
+import { LongMarkdown, VerdictBadge } from '../../components/Markdown'
 import { Segmented } from '../../components/fields'
 import { Card, Hint } from '../../components/ui'
 import type { PublishedDocument } from '../../protocol/types'
@@ -46,7 +46,7 @@ function ArenaGrid({ documents, named }: Omit<DocumentsProps, 'layout'>) {
       {documents.map((entry) => (
         <Card key={entry.label} className="flex flex-col gap-3">
           <DocumentHeading entry={entry} named={named} />
-          <Markdown source={withoutLeadingVerdict(entry.body)} />
+          <LongMarkdown source={withoutLeadingVerdict(entry.body)} />
         </Card>
       ))}
     </div>
@@ -69,7 +69,7 @@ function EditorialReader({ documents, named }: Omit<DocumentsProps, 'layout'>) {
       )}
       <div className="reader flex w-full flex-col gap-4">
         <DocumentHeading entry={entry} named={named} />
-        <Markdown source={withoutLeadingVerdict(entry.body)} />
+        <LongMarkdown key={entry.label} source={withoutLeadingVerdict(entry.body)} />
       </div>
     </Card>
   )

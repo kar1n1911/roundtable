@@ -156,7 +156,8 @@ async fn rewrite_with_or_without_notes_recovers_partial_records() -> Result<()> 
             let (app, log, room, repo) = setup_project(dir.path()).await?;
             let tree = if status == "blocked" {
                 let plan = block(&app, &room, &repo).await?;
-                let tree = crate::plan_recovery::worktree(&json!(plan)).unwrap();
+                let name = crate::plan_recovery::unfinished(&json!(plan)).unwrap();
+                let tree = dir.path().join("worktrees").join(name.replace('/', "-"));
                 assert!(tree.is_dir());
                 Some(tree)
             } else {

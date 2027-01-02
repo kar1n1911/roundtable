@@ -34,6 +34,11 @@ pub(crate) struct Automation {
     /// Waits for quota in a row without progress, and when the first of them began.
     pub waits: u32,
     pub first_wait_ms: i64,
+    /// Members may read all tracked files. Plans approved before this existed did not agree to that.
+    pub full_context: bool,
+    /// How often this run had to restore the delivery worktree.
+    #[serde(skip)]
+    pub heals: u32,
     /// Some call succeeded since the last wait.
     #[serde(skip)]
     pub progressed: bool,
@@ -157,6 +162,7 @@ impl<'a> Calls<'a> {
             );
             req.session = SessionMode::Ephemeral;
             req.workspace_bound = true;
+            req.scratch = rt_plan::sandbox::scratch_of(path);
             if review {
                 req.reply = rt_providers::ReplyContract::Verdict;
             }

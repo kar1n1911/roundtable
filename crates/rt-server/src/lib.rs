@@ -18,8 +18,10 @@ mod rpc;
 pub mod service;
 mod studies;
 mod task_loop;
+mod task_rows;
 mod tools;
-mod worktree;
+mod worktree_heal;
+mod worktree_paths;
 pub use rt_team::templates::presets;
 pub use service::{AppService, ServerEvent};
 #[cfg(test)]

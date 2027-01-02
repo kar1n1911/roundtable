@@ -5,14 +5,12 @@ import type { ExternalEditorId } from '../bridge/types'
 import type { PlanDiffFile, PlanDiffView } from '../protocol/types'
 import { type DiffFile, parseUnifiedDiff } from './diff-parser'
 import { SplitDiff, UnifiedDiff } from './DiffTables'
+import { type RevealTarget, useReveal } from './Progressive'
 import { Segmented } from './fields'
 import { Icon } from './icons'
+import { firstOpenFile } from './progressive-rules'
 import { Button, Card, Hint, Row } from './ui'
 import { t } from '../i18n'
-
-/** Longer files start collapsed, and very long ones are cut to keep the page responsive. */
-const AUTO_OPEN_LINES = 200
-const MAX_RENDERED_LINES = 2000
 
 type DiffLayout = 'split' | 'unified'
 const layouts = (): { value: DiffLayout; label: string }[] => [
@@ -62,18 +60,17 @@ interface FileDiffProps {
   file: DiffFile
   layout: DiffLayout
   projectPath: string | null
+  open: boolean
+  onOpenChange(open: boolean): void
 }
 
-function FileDiff({ file, layout, projectPath }: FileDiffProps) {
-  const [open, setOpen] = useState(file.lines.length <= AUTO_OPEN_LINES)
-  const lines = file.lines.slice(0, MAX_RENDERED_LINES)
-  const hiddenCount = file.lines.length - lines.length
+function FileDiff({ file, layout, projectPath, open, onOpenChange }: FileDiffProps) {
   return (
     <details
       id={fileElementId(file.path)}
       className="diff-file border-t border-line"
       open={open}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
+      onToggle={(event) => onOpenChange(event.currentTarget.open)}
     >
       <summary className="px-3 py-2 font-mono text-[12.5px]">
         <span className="break-all">{file.path}</span> <LineCounts file={file} />
@@ -81,23 +78,25 @@ function FileDiff({ file, layout, projectPath }: FileDiffProps) {
       {open && (
         <>
           <EditorButtons projectPath={projectPath} filePath={file.path} />
-          {layout === 'split' ? <SplitDiff lines={lines} /> : <UnifiedDiff lines={lines} />}
-          {hiddenCount > 0 && <Hint>{t('另有 {hiddenCount} 行未显示，请在编辑器中查看。', { hiddenCount })}</Hint>}
+          {layout === 'split' ? <SplitDiff lines={file.lines} /> : <UnifiedDiff lines={file.lines} />}
         </>
       )}
     </details>
   )
 }
 
-function scrollToFile(path: string): void {
-  const element = document.getElementById(fileElementId(path))
-  if (!(element instanceof HTMLDetailsElement)) return
-  element.open = true
-  element.scrollIntoView({ block: 'start' })
-}
-
 export function DiffViewer({ diff, projectPath }: { diff: PlanDiffView; projectPath: string | null }) {
   const files = useMemo(() => parseUnifiedDiff(diff.patch), [diff.patch])
+  const openByDefault = useMemo(() => firstOpenFile(files), [files])
+  /** What the user opened or closed. It belongs to the viewer, so a change of the layout keeps it. */
+  const [chosen, setChosen] = useState<ReadonlyMap<string, boolean>>(new Map())
+  const [target, setTarget] = useState<RevealTarget | null>(null)
+  const setOpen = (path: string, open: boolean) => setChosen((last) => new Map(last).set(path, open))
+  const show = (path: string) => {
+    setOpen(path, true)
+    setTarget((last) => ({ id: path, seq: (last?.seq ?? 0) + 1 }))
+  }
+  useReveal(target, () => target && document.getElementById(fileElementId(target.id)), 'start')
   const fitsTwoColumns = useMediaQuery('(min-width: 820px)')
   const defaultLayout = fitsTwoColumns ? 'split' : 'unified'
   const [layout, setLayout] = useRoomForm<DiffLayout>('diff-layout', defaultLayout)
@@ -123,7 +122,7 @@ export function DiffViewer({ diff, projectPath }: { diff: PlanDiffView; projectP
               key={file.path}
               type="button"
               className="chip hover:text-accent"
-              onClick={() => scrollToFile(file.path)}
+              onClick={() => show(file.path)}
             >
               {file.path}
             </button>
@@ -131,7 +130,14 @@ export function DiffViewer({ diff, projectPath }: { diff: PlanDiffView; projectP
         </Row>
       )}
       {files.map((file) => (
-        <FileDiff key={file.path} file={file} layout={layout} projectPath={projectPath} />
+        <FileDiff
+          key={file.path}
+          file={file}
+          layout={layout}
+          projectPath={projectPath}
+          open={chosen.get(file.path) ?? file.path === openByDefault}
+          onOpenChange={(open) => setOpen(file.path, open)}
+        />
       ))}
     </Card>
   )

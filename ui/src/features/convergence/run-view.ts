@@ -141,7 +141,3 @@ export function splitPositions(text: string, peers: string[]): Position[] {
     text: text.slice(match.index + match[0].length, found[index + 1]?.index).replace(/[;；|/\s]+$/, ''),
   }))
 }
-
-/** Headings in the result and in the lineage can differ in numbering, emphasis and case. */
-export const headingKey = (text: string) =>
-  text.replace(/^[#\s]*(?:\d+(?:\.\d+)*[.、)]?\s+)?/, '').replace(/[*`_\s:：]/g, '').toLowerCase()

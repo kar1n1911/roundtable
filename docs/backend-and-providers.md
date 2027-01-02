@@ -86,7 +86,8 @@ This crate defines entities, roles, reasoning effort and commands. It performs n
 | `task_profile.rs` | Kind, size and weight of a task, and paths that need more care |
 | `balance.rs` | Work per account and member, derived from the recorded calls |
 | `granularity.rs` | Finding tasks that are too large or too small, and checking a resized draft |
-| `sandbox.rs` | Exporting isolated copies and detecting changes by file digest |
+| `sandbox.rs`, `context.rs` | Private copies with their own temporary directory, and the tracked files that members may read |
+| `changes.rs`, `delivery_guard.rs` | Telling allowed changes from others, and verifying the worktree around each step and commit |
 | `gates.rs` | Acceptance checks, project tests and the baseline test run |
 | `baseline.rs` | Comparing failed tests with those that failed before the plan |
 | `failure.rs` | Failure kinds, review verdicts, log truncation and key redaction |
@@ -132,8 +133,9 @@ If none is connected, the request fails with “没有已连接的模型” (no 
 | `drafting.rs`, `draft.rs`, `draft_prompt.rs`, `plans.rs` | Plan drafting, revision, approval and merge |
 | `quota/` | `policy.rs` sets the time to go on, `pause.rs` saves waiting work, `waker.rs` and `resume.rs` continue it, `rpc.rs` has the commands |
 | `plan_recovery.rs` | Retrying or dropping blocked tasks and rewriting failed plans |
-| `execution.rs`, `worktree.rs` | Starting and resuming approved plans, rebuilding a lost worktree |
-| `repairs.rs`, `task_loop.rs`, `attempt.rs` | Task order, the repair loop of one task and the seats for one attempt |
+| `execution.rs` | Starting and resuming approved plans |
+| `worktree_paths.rs`, `worktree_heal.rs` | Creating, setting aside and rebuilding the [delivery worktree](#delivery-worktree) |
+| `repairs.rs`, `task_loop.rs`, `attempt.rs`, `task_rows.rs` | Task order, the repair loop of one task, the seats for one attempt and the saved task states |
 | `automation.rs`, `draft_review.rs` | Auto mode state, model calls with retries and the independent draft review |
 | `mcp_stdio.rs`, `tools.rs` | MCP transport and 11 tools |
 | `config.rs` | Detecting and writing MCP configuration for external clients |
@@ -169,7 +171,8 @@ The data directory defaults to `~/.orca-roundtable`. Override it with `--data-di
   scheduler.db          Key-value store
   checkpoints/          Private state of interrupted work
   oauth/session.json    ChatGPT credentials written by the 1.x login script
-  scratch/              Working directory for rooms without a project
+  worktrees/            Delivery worktrees of plans, and former ones that were set aside
+  scratch/              Copies for model calls, and the working directory for rooms without a project
   plan-<room>.lock      Held by the process that drafts or runs the plan
   study-<room>.lock     Held by the process that runs the study
 ```
@@ -250,15 +253,15 @@ A plan marked `running` or `planning` without a lease holder becomes `stopped` a
 
 `AppService::start_plan` verifies `spec_hash` and the current commit, estimates usage and runs `build` in the background.
 
-1. Create a worktree in the system temporary directory and a branch named `roundtable/<uuid>`.
+1. Create the [delivery worktree](#delivery-worktree) and a branch named `roundtable/<uuid>`.
 2. Run the project tests on the unchanged code. If they fail, the plan stops before any model call, unless `spec.repairBaseline` is true or the goal contains `[修复已有测试]`. Then only failures named in that first run may remain between tasks, and all tests must pass before delivery.
 3. Run tasks one at a time in topological order. `task_loop.rs` calls `rt_plan::runner::run_attempt` for each attempt.
    1. Run `checks` on an unchanged copy. Each `new` check must fail and each `keep` check must pass.
-   2. Export only `inputs` and `files` for the implementer to work on. A repair starts from the previous attempt and includes the reason it failed.
-   3. Reject changes outside `files`. Freeze the resulting file contents.
+   2. Give the implementer a private copy of the tracked files. `inputs` names what to read first, and only `files` may change. A repair starts from the previous attempt and includes the reason it failed.
+   3. Stop the plan if anything outside `files` changed. New build products that `.gitignore` covers are skipped. Freeze the resulting file contents.
    4. Apply the changes to a copy containing all tracked files. Run `checks` and the project tests. Save the frozen contents as a checkpoint.
-   5. Have the reviewer inspect the frozen contents. `[OK]` passes. `[OK_WITH_NOTES]` passes and stores the suggestions in `notes`. `[DISPUTE]` fails the attempt.
-   6. Write those exact contents to the worktree and commit.
+   5. Have the reviewer inspect the frozen contents, with the tracked files as context. If the reviewer changes the copy, the verdict is void and another member reviews. `[OK]` passes. `[OK_WITH_NOTES]` passes and stores the suggestions in `notes`. `[DISPUTE]` fails the attempt.
+   6. Write those exact contents to the worktree and commit. Verify the worktree before and the commit after.
 4. After all tasks finish, remove the worktree, keep the branch and set the status to `done`.
 
 ### Repairs
@@ -277,6 +280,26 @@ A plan marked `running` or `planning` without a lease holder becomes `stopped` a
 - Logs keep the last 8 KiB. Configured keys are removed before a log is stored or sent to a model.
 
 The worktree remains available while the plan is `blocked` or `stopped`.
+
+### Delivery worktree
+
+Only the engine writes to the worktree of a plan. Members, checks and tests work in copies.
+
+| Path | Contents |
+|---|---|
+| `<data_dir>/worktrees/roundtable-<uuid>` | The delivery worktree of a plan |
+| `<data_dir>/worktrees/aside-<uuid>-<n>` | A former delivery worktree with files of unknown origin |
+| `<data_dir>/scratch/rt-<uuid>/` | The copy for one model call: `work` holds the files, `tmp` is its `TMPDIR`, `TMP` and `TEMP` |
+
+Copies for checks, tests and the baseline stay in the system temporary directory. Worktrees that older versions created there move to the new place when their plan goes on.
+
+- If the worktree holds changes that match no frozen draft, the engine moves all of it to `aside-` and rebuilds the worktree from the branch. It never deletes an `aside-` folder or uses it for the delivery. Look through it and remove it yourself.
+- The engine heals the worktree at most three times per run and then stops the plan. Healing does not count as a repair.
+- The branch is never moved to make this work. If it changed, or if another worktree uses it, the plan stops for the user.
+
+Members can read all tracked files except the paths that `safe_path` reserves, such as `.env*`. Frozen drafts still cover only `inputs` and `files`. Plans approved before this rule keep the narrower copy when they go on by themselves after a quota interruption. They get the full context once the user resumes the plan or retries a task, because the UI states the scope there. Continuing a quota wait by hand keeps the narrower copy. An internal `full_context` flag records this. Snapshots leave it out.
+
+These checks protect the delivery. They are no OS-level sandbox, and a process can still write elsewhere on the machine.
 
 Each draft has 1 to 24 tasks, up to eight checks per task and at most 4,000 characters per script. The drafting prompt asks for at most four checks per task. Paths must avoid `.git`, `.env*` and `.roundtable-checks` and cannot traverse symlinks. Drafting adds dependencies to resolve read/write conflicts. Approval checks again and rejects unresolved conflicts.
 
@@ -424,7 +447,7 @@ Resuming extends no permission. Plans work in their isolated copy as before. Con
 
 The checkpoint is written and synced first. Then one transaction saves the plan and its wait. The lease is released last. The run file of a convergence run is outside the database, so it is written after the wait, but still before the file lock is released. A crash can leave an unused checkpoint, which is deleted after seven days, but never a wait without one.
 
-If the temporary worktree disappeared, its stale registration is removed and the worktree is rebuilt from the branch. Uncommitted files in it are undone only if they match a frozen draft exactly. Otherwise the plan stops for the user.
+If the worktree disappeared, its stale registration is removed and the worktree is rebuilt from the branch. Uncommitted files that match a frozen draft exactly are undone. Any others are [set aside](#delivery-worktree) with the old worktree.
 
 ## Adding a provider
 

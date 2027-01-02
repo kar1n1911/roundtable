@@ -14,23 +14,22 @@ pub async fn run(
     timeout: Duration,
     cancel: &CancellationToken,
 ) -> Result<Output> {
-    run_with_key(program, args, cwd, input, timeout, cancel, None).await
+    run_with_env(program, args, cwd, input, timeout, cancel, &[]).await
 }
 
-pub async fn run_with_key(
+/// `env` is added after the environment was cleaned, so it may hold the key of one provider.
+pub async fn run_with_env(
     program: &str,
     args: &[String],
     cwd: &Path,
     input: &str,
     timeout: Duration,
     cancel: &CancellationToken,
-    key: Option<(&str, &str)>,
+    env: &[(&str, &str)],
 ) -> Result<Output> {
     let mut command = Command::new(program);
     crate::platform::clean_env(&mut command);
-    if let Some((name, value)) = key {
-        command.env(name, value);
-    }
+    command.envs(env.iter().copied());
     ensure!(!cancel.is_cancelled(), "已取消");
     let mut child = command
         .args(args)

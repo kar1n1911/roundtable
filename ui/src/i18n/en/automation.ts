@@ -10,8 +10,8 @@ export const AUTOMATION = {
   自动模式下免人工批准代码计划: 'Let auto mode approve code plans without me',
   '对所有项目生效，默认关闭。系统级沙箱完成前，模型编写的检查脚本和项目测试会以你的本机权限运行。勾选后，经另一位独立模型审稿通过，且不含 CI、发布或部署配置的草案会自动批准并执行。最终合入仍由你决定。':
     'Applies to all projects and is off by default. Until there is a system sandbox, check scripts written by models and project tests run with your local permissions. When this is on, drafts that a second, independent model passed and that touch no CI, release or deployment files are approved and run automatically. You still decide on the merge.',
-  '目前还没有系统级沙箱。模型编写的检查脚本和项目测试会以你的本机权限运行，可以访问本机文件和网络。开启后，所有启用自动模式的项目中，只有独立审稿通过并满足安全条件的草案才会免人工批准。最终合入仍由你决定。':
-    'There is no system sandbox yet. Check scripts written by models and project tests run with your local permissions and can access your files and the network. In all projects using auto mode, only drafts that pass independent review and meet the safety conditions can skip manual approval. You still decide on the merge.',
+  '目前还没有系统级沙箱。模型编写的检查脚本和项目测试会以你的本机权限运行，可以访问本机文件和网络。成员可以读取项目中已跟踪的源码并发送给对应模型。开启后，所有启用自动模式的项目中，只有独立审稿通过并满足安全条件的草案才会免人工批准。最终合入仍由你决定。':
+    'There is no system sandbox yet. Check scripts written by models and project tests run with your local permissions and can access your files and the network. Members can read the tracked source files of the project and send them to their models. In all projects using auto mode, only drafts that pass independent review and meet the safety conditions can skip manual approval. You still decide on the merge.',
   允许免人工批准: 'Allow automatic approval',
   '自动模式会在这里停一次，等你批准。': 'Auto mode stops here once for your approval.',
   设置免人工批准: 'Set up automatic approval',

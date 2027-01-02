@@ -116,11 +116,16 @@ interface DisclosureProps {
   summary: ReactNode
   children: ReactNode
   defaultOpen?: boolean
+  /** With `onOpenChange`, the parent decides whether it is open. */
+  open?: boolean
+  onOpenChange?(open: boolean): void
   className?: string
 }
 
-export function Disclosure({ summary, children, defaultOpen, className = '' }: DisclosureProps) {
-  const [open, setOpen] = useState(defaultOpen ?? false)
+export function Disclosure({ summary, children, defaultOpen, className = '', ...props }: DisclosureProps) {
+  const [ownOpen, setOwnOpen] = useState(defaultOpen ?? false)
+  const open = props.open ?? ownOpen
+  const setOpen = props.onOpenChange ?? setOwnOpen
   return (
     <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className={className}>
       <summary className="min-w-0 py-1 text-muted hover:text-ink">{summary}</summary>

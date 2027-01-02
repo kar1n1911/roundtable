@@ -3,7 +3,8 @@ import SwiftUI
 /// The plan as a graph: tasks in columns, with curves from each dependency. A wide graph scrolls sideways.
 struct TaskDAGCanvasView: View {
     /// The graph and the task cards share a page, so its nodes need identifiers of their own.
-    private enum Place: Hashable { case node(String), column(Int) }
+    /// That includes the ones of `ForEach`: a card that is not laid out yet would lose to a node with its ID.
+    fileprivate enum Place: Hashable { case node(String), column(Int) }
 
     private static let padding: CGFloat = 12
 
@@ -80,7 +81,7 @@ struct TaskDAGCanvasView: View {
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-            ForEach(layout.nodes) { node in
+            ForEach(layout.nodes, id: \.place) { node in
                 if let task = byID[node.id] {
                     TaskNode(
                         task: task, progress: progress[task.id], isHovered: hovered == task.id,
@@ -125,6 +126,10 @@ struct TaskDAGCanvasView: View {
         head.closeSubpath()
         context.fill(head, with: .color(color))
     }
+}
+
+extension TaskGraphLayout.Node {
+    fileprivate var place: TaskDAGCanvasView.Place { .node(id) }
 }
 
 /// Color of a plan task's state.

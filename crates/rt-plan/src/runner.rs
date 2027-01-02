@@ -1,7 +1,10 @@
-use crate::{checkpoint::TaskStore, sandbox::Sandbox, steps::Work};
+use crate::{checkpoint::TaskStore, delivery_guard::Tampered, sandbox::Sandbox, steps::Work};
 use rt_infra::{Result, ensure};
 use rt_protocol::*;
-use std::{future::Future, path::Path};
+use std::{
+    future::Future,
+    path::{Path, PathBuf},
+};
 use tokio_util::sync::CancellationToken;
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -75,6 +78,10 @@ pub struct Repair {
     pub baseline: String,
     /// Where interrupted work is kept. Without it every attempt starts over.
     pub store: Option<TaskStore>,
+    /// Where members work. Without it their copies are in the temporary folder of the system.
+    pub scratch: Option<PathBuf>,
+    /// The user agreed that members read all tracked files, not only the ones of the task.
+    pub full_context: bool,
     /// What happened to a checkpoint, for the log of the plan.
     pub remarks: Vec<String>,
 }
@@ -84,6 +91,10 @@ impl Repair {
             configs,
             ..Default::default()
         }
+    }
+    /// The next call goes on from the checkpoint instead of the draft in memory.
+    pub fn restart(&mut self) {
+        self.frozen = None;
     }
 }
 pub async fn run_attempt<Call, Reply>(
@@ -108,6 +119,7 @@ where
     if let (Err(error), Some(store)) = (&result, &repair.store)
         && !cancel.is_cancelled()
         && !error.is::<rt_providers::quota::QuotaExhausted>()
+        && !error.is::<Tampered>()
     {
         store.clear()?;
     }

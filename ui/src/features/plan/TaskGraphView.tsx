@@ -1,13 +1,9 @@
-/** The plan as a graph. Choosing a node marks its dependencies and scrolls to the task's card. */
+/** The plan as a graph. Choosing a node marks its dependencies. The page then shows the task's card. */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PlanView } from '../../state/room-views'
 import { taskStateLabel } from '../automation/automation-text'
 import { IDLE_STATES, NODE_HEIGHT, NODE_WIDTH, layoutTasks, type GraphEdge } from './task-graph'
 import { t } from '../../i18n'
-
-export function taskCardId(taskId: string): string {
-  return `plan-task-${taskId}`
-}
 
 function stateColor(state: string | undefined): string {
   if (state === 'integrated' || state === 'approved') return 'bg-good'
@@ -79,10 +75,7 @@ export function TaskGraphView({ plan, selectedId, onSelect }: TaskGraphProps) {
               style={{ left: x, top: y, width: NODE_WIDTH, height: NODE_HEIGHT }}
               onPointerEnter={() => setHoveredId(task.id)}
               onPointerLeave={() => setHoveredId((current) => (current === task.id ? null : current))}
-              onClick={() => {
-                onSelect(task.id)
-                document.getElementById(taskCardId(task.id))?.scrollIntoView({ block: 'center' })
-              }}
+              onClick={() => onSelect(task.id)}
             >
               <span className="flex w-full items-center gap-1.5 font-mono text-[11px] text-muted">
                 <span className={`size-1.5 rounded-full ${stateColor(state)}`} />

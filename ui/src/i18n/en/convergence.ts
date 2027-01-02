@@ -62,6 +62,7 @@ export const CONVERGENCE = {
   '达成一致的 {count} 点': 'Points of agreement: {count}',
   '由 {who} 统一': 'Unified by {who}',
   统一结果已复制: 'Unified result copied',
+  正文中没有找到这一节: 'This section was not found in the document',
   来源任务: 'Source items',
   复核通过: 'Verified by',
   涉及分歧: 'Settled disputes',

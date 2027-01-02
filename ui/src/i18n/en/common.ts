@@ -140,4 +140,7 @@ export const COMMON = {
   研究有成员需要重试: 'A study has members that need a retry',
   '圆桌 · {count} 项待处理': 'Roundtable · {count} waiting',
   无效的圆桌请求: 'Invalid Roundtable request',
+
+  // Long lists and documents
+  '继续加载（剩余 {count}）': 'Load more ({count} left)',
 } as const

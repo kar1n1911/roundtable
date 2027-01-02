@@ -1,5 +1,6 @@
-use crate::{Result, ensure, process};
+use crate::{Context, Result, bail, ensure, process};
 use std::{
+    collections::HashSet,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -27,13 +28,42 @@ impl GitRepo {
         Self { root, lock }
     }
     pub async fn command(&self, args: &[&str]) -> Result<String> {
-        let _guard = self.lock.lock().await;
-        let arguments = args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
-        let output =
-            process::run("git", &arguments, &self.root, "", Duration::from_secs(90), &Default::default())
-                .await?;
+        let output = self.output(args, "").await?;
         ensure!(output.status.success(), "git: {}", String::from_utf8_lossy(&output.stderr));
         Ok(String::from_utf8(output.stdout)?.trim_end_matches('\n').to_owned())
+    }
+    async fn output(&self, args: &[&str], input: &str) -> Result<std::process::Output> {
+        let _guard = self.lock.lock().await;
+        let args = args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
+        process::run("git", &args, &self.root, input, Duration::from_secs(90), &Default::default()).await
+    }
+    /// Which of these paths the ignore rules of this worktree cover. Folders end with `/`, and the
+    /// paths do not have to exist. A folder is left out when a rule such as `dist/*` covers only
+    /// what is in it, because another rule may exclude some of that again.
+    pub async fn ignored(&self, paths: &[String]) -> Result<HashSet<String>> {
+        if paths.is_empty() {
+            return Ok(HashSet::new());
+        }
+        // The prefix keeps a leading colon from being read as pathspec magic.
+        let input: String = paths.iter().map(|path| format!("./{path}\0")).collect();
+        let output = self.output(&["check-ignore", "--verbose", "--stdin", "-z"], &input).await?;
+        match output.status.code() {
+            Some(0) => {}
+            Some(1) => return Ok(HashSet::new()),
+            _ => bail!("git: {}", String::from_utf8_lossy(&output.stderr)),
+        }
+        // Each match is a source, a line number, a pattern and the path.
+        let text = String::from_utf8(output.stdout)?;
+        let fields: Vec<_> = text.split_terminator('\0').collect();
+        let mut ignored = HashSet::new();
+        for entry in fields.chunks(4) {
+            let [_, _, pattern, path] = entry else { bail!("git: 无法读取忽略规则") };
+            let partial = path.ends_with('/') && pattern.ends_with('*');
+            if !pattern.starts_with('!') && !partial {
+                ignored.insert(path.strip_prefix("./").context("git: 无法读取忽略规则")?.to_owned());
+            }
+        }
+        Ok(ignored)
     }
     pub async fn snapshot_head(&self) -> Result<String> {
         self.command(&["rev-parse", "HEAD"]).await
@@ -44,11 +74,6 @@ impl GitRepo {
     pub async fn create_worktree(&self, path: &Path, branch: &str, base: &str) -> Result<()> {
         ensure!(!base.starts_with('-') && path.is_absolute(), "无效工作树");
         self.command(&["worktree", "add", "-b", branch, path.to_str().unwrap_or_default(), base]).await?;
-        Ok(())
-    }
-    pub async fn remove_worktree(&self, path: &Path) -> Result<()> {
-        ensure!(path.is_absolute(), "无效工作树");
-        self.command(&["worktree", "remove", path.to_str().unwrap_or_default()]).await?;
         Ok(())
     }
     pub async fn unified_diff(&self, base: &str, head: &str) -> Result<String> {

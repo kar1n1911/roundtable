@@ -5,11 +5,17 @@ import SwiftUI
 struct StepTextView: View {
     @Environment(\.rtTheme) private var theme
     private let source: String
+    private let isShortened: Bool
 
-    init(_ source: String) { self.source = source }
+    /// A shortened text shows its beginning only. Copying always takes all of it.
+    init(_ source: String, isShortened: Bool = false) {
+        self.source = source
+        self.isShortened = isShortened
+    }
 
     var body: some View {
-        let blocks = StepText.split(source)
+        let all = StepText.cached(source)
+        let blocks = isShortened ? StepPreview.beginning(of: all) : all
         if StepText.hasSteps(blocks) {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in row(block, isFirst: index == 0) }
@@ -20,7 +26,7 @@ struct StepTextView: View {
                 Button(tr("复制原文", "Copy Original"), systemImage: "doc.on.doc") { FilePanels.copy(source) }
             }
         } else if !blocks.isEmpty {
-            prose(source)
+            prose(isShortened ? blocks.map(\.content).joined(separator: "\n") : source)
         }
     }
 

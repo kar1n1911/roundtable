@@ -155,14 +155,14 @@ impl Builtin {
             .is_absolute()
             .then_some(())
             .context("未安装 CLI")?;
-        let output = rt_infra::process::run_with_key(
+        let output = rt_infra::process::run_with_env(
             &call.program,
             &call.args,
             &request.cwd,
             &call.stdin,
             Duration::from_secs(600),
             cancel,
-            cfg.key(self.id),
+            &request.env(cfg.key(self.id)),
         )
         .await?;
         let log = log

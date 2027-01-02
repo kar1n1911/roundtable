@@ -4,14 +4,14 @@ use serde_json::Value;
 use std::{process::Output, time::Duration};
 
 async fn command(bin: &str, args: &[&str], cfg: &ProviderConfig, id: &str) -> Result<Output> {
-    rt_infra::process::run_with_key(
+    rt_infra::process::run_with_env(
         bin,
         &args.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
         &std::env::temp_dir(),
         "",
         Duration::from_secs(4),
         &Default::default(),
-        cfg.key(id),
+        cfg.key(id).as_slice(),
     )
     .await
 }

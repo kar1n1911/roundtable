@@ -1,7 +1,8 @@
 /** The page to read: the result first, and folded below and above it why it can be trusted. */
-import { type RefObject, useRef } from 'react'
+import { useState } from 'react'
 import { useSnapshot, useStudio } from '../../app/studio'
-import { Markdown } from '../../components/Markdown'
+import { LongMarkdown, Markdown, type SectionTarget } from '../../components/Markdown'
+import { occurrenceOf } from '../../components/markdown-index'
 import { Badge, Button, Card, Disclosure, Hint, Row, Warning } from '../../components/ui'
 import { engineText } from '../../state/errors'
 import { RunWaitCard } from '../quota/RunWaitCard'
@@ -12,7 +13,7 @@ import { EventTimeline } from './EventTimeline'
 import { ResolutionTable } from './ResolutionTable'
 import { StageDialogue } from './StageDialogue'
 import { UnpassedRecovery } from './UnpassedRecovery'
-import { countEvidence, failureOf, headingKey } from './run-view'
+import { countEvidence, failureOf } from './run-view'
 import { t } from '../../i18n'
 
 function Metrics() {
@@ -83,7 +84,7 @@ function ConvergenceDigest() {
   )
 }
 
-function UnifiedResult({ body }: { body: RefObject<HTMLDivElement | null> }) {
+function UnifiedResult({ target }: { target: SectionTarget | null }) {
   const studio = useStudio()
   const snapshot = useSnapshot()
   const { run } = useRun()
@@ -116,27 +117,31 @@ function UnifiedResult({ body }: { body: RefObject<HTMLDivElement | null> }) {
           </Button>
         )}
       </Row>
-      <div ref={body} className="cv-document">
-        <Markdown source={unifiedMarkdown} />
+      <div className="cv-document">
+        <LongMarkdown
+          source={unifiedMarkdown}
+          target={target}
+          onMissing={() => studio.notify(t('正文中没有找到这一节'))}
+        />
       </div>
     </Card>
   )
 }
 
-function Lineage({ body }: { body: RefObject<HTMLDivElement | null> }) {
+function Lineage({ onShow }: { onShow(heading: string, occurrence: number): void }) {
   const { lineage } = useRun().run.delivery.status
   if (!lineage.length) return null
-  const show = (heading: string) => {
-    const headings = [...(body.current?.querySelectorAll('h2, h3') ?? [])]
-    const target = headings.find((element) => headingKey(element.textContent ?? '') === headingKey(heading))
-    target?.scrollIntoView({ block: 'start' })
-  }
+  const headings = lineage.map(({ heading }) => heading)
   return (
     <Disclosure className="cv-fold" summary={t('章节溯源 · {count} 节', { count: lineage.length })}>
       <ol className="cv-lineage">
         {lineage.map((section, index) => (
           <li key={index}>
-            <button type="button" className="text-left font-medium hover:text-accent" onClick={() => show(section.heading)}>
+            <button
+              type="button"
+              className="text-left font-medium hover:text-accent"
+              onClick={() => onShow(section.heading, occurrenceOf(headings, index))}
+            >
               {section.heading.replace(/^#+\s*/, '')}
             </button>
             <dl>
@@ -166,7 +171,9 @@ function Lineage({ body }: { body: RefObject<HTMLDivElement | null> }) {
 
 export function ResultColumn() {
   const { run } = useRun()
-  const body = useRef<HTMLDivElement>(null)
+  const [target, setTarget] = useState<(SectionTarget & { runId: string }) | null>(null)
+  const show = (heading: string, occurrence: number) =>
+    setTarget((last) => ({ heading, occurrence, runId: run.runId, seq: (last?.seq ?? 0) + 1 }))
   return (
     <article id="convergence-result" className="cv-result">
       <RunWaitCard run={run} />
@@ -174,9 +181,9 @@ export function ResultColumn() {
       <UnpassedRecovery />
       <ConvergenceDigest />
       <StageDialogue selection={{ kind: 'Delivery', name: run.delivery.meta.name }} />
-      <UnifiedResult body={body} />
+      <UnifiedResult key={run.runId} target={target?.runId === run.runId ? target : null} />
       <div>
-        <Lineage body={body} />
+        <Lineage onShow={show} />
         <EventTimeline />
       </div>
     </article>

@@ -192,10 +192,10 @@ fn agy_report_uses_the_latest_empty_window() {
          Claude and GPT models\tWeekly\t100%\t\r\nClaude and GPT models\t5-Hour Quota\t0%\t{soon}"
     );
     let (soon_ms, late_ms) = (at("2026-12-20T08:00Z"), at("2026-12-25T00:00Z"));
-    for model in ["gemini-2.5-pro", "Gemini Carbon (High)", "models/gemini-3"] {
+    for model in ["gemini-2.5-pro", "Gemini Carbon (High)", "models/gemini-3", ""] {
         assert_eq!(find(&report, model), Some((late_ms, Weekly)));
     }
-    for model in ["claude-sonnet-4-5", "gpt-5", ""] {
+    for model in ["claude-sonnet-4-5", "gpt-5"] {
         assert_eq!(find(&report, model), Some((soon_ms, FiveHour)));
     }
     let same = format!("Gemini Models\tWeek\t0%\t{late}\nGemini Models\tFive Hour\t0%\t{late}");

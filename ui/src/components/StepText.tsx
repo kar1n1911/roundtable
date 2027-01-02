@@ -35,10 +35,13 @@ function Block({ block, markdown }: { block: StepBlock; markdown: boolean }) {
   }
 }
 
-export function StepText({ source, markdown = false, className = '' }: StepTextProps) {
-  const blocks = useMemo(() => splitSteps(source), [source])
-  if (!blocks.length) return null
-  if (!hasSteps(blocks)) return markdown ? <Markdown source={source} /> : <Prose className={className}>{source}</Prose>
+interface StepBlocksProps {
+  blocks: StepBlock[]
+  markdown?: boolean
+  className?: string
+}
+
+export function StepBlocks({ blocks, markdown = false, className = '' }: StepBlocksProps) {
   return (
     <div className={`step-text ${className}`}>
       {blocks.map((block, index) => (
@@ -46,4 +49,11 @@ export function StepText({ source, markdown = false, className = '' }: StepTextP
       ))}
     </div>
   )
+}
+
+export function StepText({ source, markdown = false, className = '' }: StepTextProps) {
+  const blocks = useMemo(() => splitSteps(source), [source])
+  if (!blocks.length) return null
+  if (!hasSteps(blocks)) return markdown ? <Markdown source={source} /> : <Prose className={className}>{source}</Prose>
+  return <StepBlocks blocks={blocks} markdown={markdown} className={className} />
 }

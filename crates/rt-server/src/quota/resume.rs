@@ -133,7 +133,7 @@ impl AppService {
     }
     async fn continue_draft(&self, job: DraftJob, lease: PlanLease, guard: OwnedMutexGuard<()>) -> Result<()> {
         let old = self.state.load_plan_state::<Value>(&job.room)?.filter(|_| job.revision.is_some());
-        let cleanup = old.as_ref().and_then(crate::plan_recovery::worktree);
+        let cleanup = old.as_ref().and_then(crate::plan_recovery::unfinished);
         let reservation = DraftReservation::begin(self, &job)?;
         drop(guard);
         self.run_draft(job, lease, reservation, cleanup).await

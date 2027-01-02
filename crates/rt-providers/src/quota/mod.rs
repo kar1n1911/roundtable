@@ -102,9 +102,10 @@ pub fn account_key(provider: &str, model: &str, port: Option<u16>) -> String {
         _ => format!("{provider}/*"),
     }
 }
+/// Agy has one pool for Claude and GPT. Everything else uses the other, including an empty model,
+/// which stands for the default.
 pub(crate) fn is_gemini(model: &str) -> bool {
-    let name = model.trim().rsplit('/').next().unwrap_or_default();
-    name.to_ascii_lowercase().starts_with("gemini")
+    crate::adapters::agy_cli::company(model) == crate::CompanyId::Google
 }
 
 /// For errors that lost their type on the way, such as plain texts of custom adapters.

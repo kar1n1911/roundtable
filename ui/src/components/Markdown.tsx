@@ -1,8 +1,11 @@
 /** Shows model output. It never becomes HTML, a link or an image. */
-import { type ReactNode, memo, useMemo } from 'react'
+import { type ReactNode, memo, useLayoutEffect, useMemo, useRef } from 'react'
 import { useStudioState } from '../app/studio'
 import { MathText } from './MathText'
+import { LoadMore, revealElement, useProgressive } from './Progressive'
+import { findHeading, headingKey, indexHeadings } from './markdown-index'
 import { type MarkdownBlock, parseMarkdown } from './markdown-parser'
+import { BLOCK_BATCH } from './progressive-rules'
 import { t } from '../i18n'
 
 /** Code, bold, escaped characters, `$$…$$`, `\(…\)`, `\[…\]`, `$…$` and review verdicts. */
@@ -98,6 +101,50 @@ export const Markdown = memo(function Markdown({ source }: { source: string }) {
       {blocks.map((block, index) => (
         <Block key={index} block={block} />
       ))}
+    </article>
+  )
+})
+
+/** A section to go to, mounted or not. */
+export interface SectionTarget {
+  heading: string
+  /** Which one, counted from 0, when several sections have this heading. */
+  occurrence: number
+  seq: number
+}
+
+interface LongMarkdownProps {
+  source: string
+  target?: SectionTarget | null
+  onMissing?(): void
+}
+
+/** For whole documents, which are mounted in batches. Shorter texts use `Markdown`. */
+export const LongMarkdown = memo(function LongMarkdown({ source, target, onMissing }: LongMarkdownProps) {
+  useStudioState((state) => state.locale)
+  const article = useRef<HTMLElement>(null)
+  const blocks = useMemo(() => parseMarkdown(source), [source])
+  const index = useMemo(() => indexHeadings(blocks), [blocks])
+  const place = target ? findHeading(index, target.heading, target.occurrence) : undefined
+  // A heading that only matches as it is displayed needs the whole document.
+  const needed = !target ? 0 : place ? place.block + 1 : blocks.length
+  const { count, more } = useProgressive(blocks.length, BLOCK_BATCH, needed)
+  useLayoutEffect(() => {
+    if (!target) return undefined
+    const headings = [...(article.current?.querySelectorAll('h2, h3') ?? [])]
+    const key = headingKey(target.heading)
+    const element = place ? headings[place.heading] : headings.find((item) => headingKey(item.textContent ?? '') === key)
+    if (element) return revealElement(element, 'start')
+    onMissing?.()
+    return undefined
+    // New text below the same target must not scroll again.
+  }, [target?.seq])
+  return (
+    <article ref={article} className="markdown">
+      {blocks.slice(0, count).map((block, position) => (
+        <Block key={position} block={block} />
+      ))}
+      <LoadMore more={more} />
     </article>
   )
 })

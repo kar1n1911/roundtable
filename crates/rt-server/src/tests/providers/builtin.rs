@@ -220,3 +220,32 @@ async fn status_requests_share_probes_until_forced_or_files_change() -> Result<(
     assert_eq!(poll().await?["providers"][5]["state"],"disabled");
     Ok(())
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn codex_gets_a_private_folder_and_no_new_settings() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir()?;
+    let app = AppService::open(dir.path())?;
+    let bin = dir.path().join("codex-fixture");
+    let script = "#!/bin/sh\n[ \"$1\" = --version ] && { echo fixture; exit; }\n\
+        [ \"$1\" = login ] && { echo 'Logged in using ChatGPT' >&2; exit; }\n\
+        cat >/dev/null\nprintf '%s|' \"$TMPDIR\" \"$TMP\" \"$TEMP\" \"$@\"\n";
+    std::fs::write(&bin, script)?;
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700))?;
+    configure(&app, json!({"id":"codex","binaryPath":bin})).await?;
+    let request = Request {
+        cwd: dir.path().into(),
+        prompt: "x".into(),
+        permission: WorkspacePermission::Workspace,
+        scratch: Some("/tmp/private".into()),
+        ..Default::default()
+    };
+    let text = app.providers.get("codex").unwrap().invoke(request, Default::default()).await?;
+    assert!(text.starts_with("/tmp/private|/tmp/private|/tmp/private|exec|"), "{text}");
+    assert!(text.contains("|-s|workspace-write|"), "{text}");
+    let words: Vec<_> = text.split('|').collect();
+    let settings = words.windows(2).filter(|pair| pair[0] == "-c").map(|pair| pair[1]);
+    assert!(settings.into_iter().all(|value| value.starts_with("model_reasoning_effort=")), "{text}");
+    Ok(())
+}

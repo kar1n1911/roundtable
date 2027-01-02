@@ -19,10 +19,24 @@ struct PlanRecoveryCard: View {
                     "Optional note for a rewrite. Resuming does not use it…")
                 : tr(
                     "备注（可选）：补充修改说明、实现要求或复核边界…", "Optional note: add fix instructions or review constraints…"),
+            notice: notice,
             rewriteTitle: tr("重新写整个方案", "Rewrite Entire Plan"),
             isDisabled: store.submitting.contains(store.room),
             onSelect: onSelect, onFix: store.retryBlockedTasks,
             onResume: resume, onRewrite: store.rewritePlan)
+    }
+
+    private var notice: String {
+        if plan.canResume {
+            return tr(
+                "已完成的任务会保留。继续后，成员可以读取项目中已跟踪的源码，但只能修改所列文件。旧工作树中未确认的文件会另行保存，不计入交付。",
+                "Finished tasks are kept. After you resume, members can read the tracked source files of this project but change only the listed files. Unconfirmed files in the old worktree are kept separately and are not part of the delivery."
+            )
+        }
+        guard !plan.blockedTasks.isEmpty else { return "" }
+        return tr(
+            "重试时，成员可以读取项目中已跟踪的源码，但只能修改所列文件。",
+            "On a retry, members can read the tracked source files of this project but change only the listed files.")
     }
 
     private var title: String {

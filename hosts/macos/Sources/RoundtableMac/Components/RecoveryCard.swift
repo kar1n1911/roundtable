@@ -12,6 +12,8 @@ struct RecoveryCard: View {
     var items: [String] = []
     @Binding var note: String
     var placeholder: String
+    /// What the members may read and change after the work goes on.
+    var notice = ""
     var rewriteTitle: String
     var isDisabled = false
     var onSelect: (String) -> Void = { _ in }
@@ -45,6 +47,7 @@ struct RecoveryCard: View {
                 .accessibilityLabel(tr("备注", "Note"))
                 .help(tr("按 ⌥↩ 换行", "Press ⌥↩ for a new line"))
             if length > Self.limit { Warning(tr("备注过长：\(length) / \(Self.limit)", "Note too long: \(length) / \(Self.limit)")) }
+            if !notice.isEmpty { Hint(notice) }
             FlowLayout(spacing: 8) {
                 if let onResume {
                     ActionButton(tr("继续执行", "Resume"), symbol: "play.fill", kind: .primary, action: onResume)

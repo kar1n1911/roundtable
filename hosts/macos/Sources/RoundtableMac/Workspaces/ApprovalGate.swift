@@ -13,12 +13,12 @@ struct ApprovalGate: View {
             DraftReviewNote(automation: automation, specHash: plan.specHash)
             Hint(
                 tr(
-                    "批准后，成员会把所列源码、改动和测试日志发送给对应模型，并以你的本机权限运行测试，新代码可访问本机和网络。",
-                    "Approval sends the listed source files, changes and test logs to the selected models. Tests run with your privileges. New code can access this Mac and the network. "
+                    "批准后，成员可以读取项目中已跟踪的源码（不含 .env 等保留文件），并把源码、改动和测试日志发送给对应模型，但只能修改所列文件。测试以你的本机权限运行，新代码可访问本机和网络。",
+                    "After you approve, members can read the tracked source files of this project, except reserved files such as .env, and send source code, changes and test logs to their models. They can change only the listed files. Tests run with your local permissions, and new code can access this machine and the network. "
                 )
                     + tr(
                         "改动只写入隔离副本，完成后提交到新的本地分支，不会自动推送或合并。",
-                        "Changes stay in isolated copies and go to a new local branch. Nothing is pushed or merged automatically."
+                        "Changes are written only to isolated copies and then committed to a new local branch. Nothing is pushed or merged automatically."
                     ))
             Hint(
                 tr(

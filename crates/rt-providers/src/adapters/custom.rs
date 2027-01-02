@@ -128,14 +128,14 @@ impl ProviderAdapter for Custom {
                 cfg.api_key_env.is_none() || cfg.api_key.is_some(),
                 "需要配置 API Key"
             );
-            let out = rt_infra::process::run_with_key(
+            let out = rt_infra::process::run_with_env(
                 &call.program,
                 &call.args,
                 &r.cwd,
                 &call.stdin,
                 Duration::from_secs(600),
                 &cancel,
-                cfg.key(&self.id),
+                &r.env(cfg.key(&self.id)),
             )
             .await?;
             if let Some(limit) = limits::cli(&self.id, &out, &r.prompt) {

@@ -3,7 +3,6 @@ use anyhow::{Context, Result, ensure};
 use rt_plan::runner::TaskRetryContext;
 use rt_protocol::PlanTaskDecision;
 use serde_json::{Value, json};
-use std::path::PathBuf;
 
 fn validate_note(note: &str) -> Result<()> {
     ensure!(
@@ -17,8 +16,13 @@ impl Plan {
     pub(super) fn decide(&mut self, id: &str, choice: PlanTaskDecision, note: &str) -> Result<()> {
         validate_note(note)?;
         ensure!(matches!(self.status.as_str(), "blocked" | "stopped"), "没有阻塞任务");
+        self.settle();
         let blocked = |task: &Value| task["state"] == "blocked";
         let all = choice == PlanTaskDecision::Retry && matches!(id, "" | "*");
+        // Older clients send a retry where newer ones offer to resume. Both mean the same then.
+        if choice == PlanTaskDecision::Retry && !self.tasks.iter().any(blocked) {
+            return self.resume(id, note);
+        }
         ensure!(
             self.tasks.iter().any(|t| blocked(t) && (all || t["id"] == id)),
             "任务不匹配"
@@ -68,6 +72,20 @@ impl Plan {
                 true
             });
             self.automation.repairs_used = 0;
+        }
+        Ok(())
+    }
+    /// Nothing waits for a decision, so the work goes on with the repairs it has left.
+    fn resume(&mut self, id: &str, note: &str) -> Result<()> {
+        let all = matches!(id, "" | "*");
+        let open = |task: &&Value| {
+            matches!(task["state"].as_str(), Some("interrupted" | "pending")) && (all || task["id"] == id)
+        };
+        let ids: Vec<_> = self.tasks.iter().filter(open).filter_map(|task| task["id"].as_str()).collect();
+        let building = self.branch.as_ref().is_some_and(|branch| branch.state == "building");
+        ensure!(building && (all || !ids.is_empty()), "任务不匹配");
+        for id in ids.into_iter().filter(|_| !note.trim().is_empty()) {
+            self.notes.entry(id.into()).or_default().user_note = note.trim().into();
         }
         Ok(())
     }
@@ -124,11 +142,8 @@ pub(super) fn revision(old: &Value, repo: &str, change: &str) -> Result<(String,
     Ok((goal.into(), runner.into(), context))
 }
 
-pub(super) fn worktree(old: &Value) -> Option<PathBuf> {
+/// The branch of an unfinished plan, whose worktree goes when a new draft takes its place.
+pub(super) fn unfinished(old: &Value) -> Option<String> {
     let branch = &old["branch"];
-    if branch["state"] != "building" {
-        return None;
-    }
-    let id = uuid::Uuid::parse_str(branch["name"].as_str()?.strip_prefix("roundtable/")?).ok()?;
-    Some(std::env::temp_dir().join(format!("roundtable-{id}")))
+    branch["name"].as_str().filter(|_| branch["state"] == "building").map(String::from)
 }

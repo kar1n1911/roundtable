@@ -70,6 +70,8 @@ impl AppService {
         let board = RoomsRepo::open(dir)?;
         let scratch = dir.join("scratch");
         std::fs::create_dir_all(&scratch)?;
+        // Leftovers only take space, so they never keep the engine from starting.
+        let _ = crate::worktree_paths::sweep_scratch(dir, std::time::SystemTime::now());
         Ok(Self(Arc::new(Inner {
             state,
             board,

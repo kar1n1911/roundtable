@@ -11,6 +11,8 @@ interface RecoveryCardProps {
   detail?: string
   /** What was tried before the work came to the user. */
   tried?: string
+  /** What the main choice covers. */
+  notice?: string
   /** Links to what did not pass. */
   items?: ReactNode
   note: string
@@ -54,6 +56,7 @@ export function RecoveryCard(props: RecoveryCardProps) {
         placeholder={props.placeholder}
         onChange={props.onNoteChange}
       />
+      {props.notice && <Hint>{props.notice}</Hint>}
       <Row>
         {onResume && (
           <Button variant="primary" icon="arrowRight" disabled={disabled} onPress={() => submit(onResume)}>

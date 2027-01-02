@@ -4,6 +4,7 @@ import SwiftUI
 struct PlanWorkspaceView: View {
     @Environment(StudioStore.self) private var store
     var snapshot: RoomSnapshot
+    @State private var reveal = CardReveal()
 
     var body: some View {
         let plan = PlanView(snapshot)
@@ -33,16 +34,12 @@ struct PlanWorkspaceView: View {
                         if plan.status == "draft", !isDrafting { ApprovalGate(plan: plan) }
                         // Running out of quota is no failure. Only a blocked task still needs its own decision.
                         if plan.needsRecovery, !isDrafting, wait == nil || plan.status == "blocked" {
-                            PlanRecoveryCard(plan: plan) { id in
-                                withAnimation { proxy.scrollTo(id, anchor: .center) }
-                            }
+                            PlanRecoveryCard(plan: plan, onSelect: reveal.show)
                         }
                         if plan.status == "done" { PlanDeliveryView(plan: plan, project: project) }
                         if !plan.tasks.isEmpty {
-                            PlanTasksView(plan: plan) { id in
-                                withAnimation { proxy.scrollTo(id, anchor: .center) }
-                            }
-                            .id("\(snapshot.room)/\(plan.version)/\(plan.specHash)")
+                            PlanTasksView(plan: plan, reveal: reveal, page: proxy)
+                                .id("\(snapshot.room)/\(plan.version)/\(plan.specHash)")
                         }
                     }
                     if !isDrafting, plan?.status == "draft" {
@@ -99,8 +96,8 @@ private struct PlanHeader: View {
             }
             // While a plan is drafted, the card above has the line.
             if !store.isDrafting { AutomationLine(automation: store.automation) }
-            goal.textSelection(.enabled)
-            if !plan.constraints.trimmed.isEmpty { constraints }
+            PlanGoalView(goal: plan.goal.trimmed.isEmpty ? plan.originalIdea.trimmed : plan.goal.trimmed)
+            if !plan.constraints.trimmed.isEmpty { PlanConstraintsView(constraints: plan.constraints) }
             // The card below explains a wait better than the error does.
             if !plan.error.isEmpty, wait == nil || plan.status != "stopped" { FailureText(plan.error) }
             if !plan.notice.isEmpty { Hint(plan.notice) }
@@ -113,32 +110,6 @@ private struct PlanHeader: View {
                 }
                 .foregroundStyle(theme.muted)
             }
-        }
-    }
-
-    /// A sentence is a title. A goal of a paragraph is set as text.
-    @ViewBuilder private var goal: some View {
-        let text = plan.goal.trimmed.isEmpty ? plan.originalIdea.trimmed : plan.goal.trimmed
-        if text.count > 120 || text.contains(where: \.isNewline) || StepText.hasSteps(StepText.split(text)) {
-            StepTextView(text)
-                .font(theme.textFont(16, weight: .medium))
-                .accessibilityAddTraits(.isHeader)
-        } else {
-            Heading(text, size: 21)
-        }
-    }
-
-    @ViewBuilder private var constraints: some View {
-        let text = plan.constraints
-        if text.contains(where: \.isNewline) || StepText.hasSteps(StepText.split(text)) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(tr("约束", "Constraints")).fontWeight(.medium)
-                StepTextView(text)
-            }
-            .font(theme.small)
-            .foregroundStyle(theme.muted)
-        } else {
-            Hint(tr("约束 · \(text)", "Constraints · \(text)"))
         }
     }
 

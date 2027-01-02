@@ -83,7 +83,7 @@ impl AppService {
                 ensure!(repo == project, "项目不符");
                 let old = self.state.load_plan_state::<Value>(room)?.context("没有计划")?;
                 let (goal, runner, context) = crate::plan_recovery::revision(&old, &repo, &change)?;
-                cleanup = crate::plan_recovery::worktree(&old);
+                cleanup = crate::plan_recovery::unfinished(&old);
                 (repo, goal, runner, Some(context))
             }
             Approve {
@@ -95,6 +95,7 @@ impl AppService {
                 ensure!(repo == project, "项目不符");
                 let mut plan = self.approved_draft(room, &repo, version, &spec_hash)?;
                 plan.automation.authorized = auto;
+                plan.automation.full_context = true;
                 plan.automation.approval = json!({"by":"user","specHash":spec_hash,"base":plan.base});
                 plan.automation.waits = 0;
                 return self.start_plan(plan, guard, lease).await;
@@ -107,6 +108,7 @@ impl AppService {
                 plan.automation.authorized = auto;
                 plan.automation.lease_revision = lease.revision;
                 plan.automation.waits = 0;
+                plan.automation.full_context |= choice == PlanTaskDecision::Retry;
                 plan.decide(&task_id, choice, &note)?;
                 if plan.tasks.iter().any(|t| t["state"] == "blocked") {
                     return self.save_plan(&plan);
@@ -227,6 +229,10 @@ fn detect_runner(path: &Path) -> &'static str {
 
 /// Derived for the hosts only. Never change approval input or write the ledger back.
 pub(super) fn include_workload(plan: &mut Value, peers: &[MemberRecord]) {
+    if let Some(automation) = plan["automation"].as_object_mut() {
+        // What an old approval covered only matters to the engine.
+        automation.remove("fullContext");
+    }
     if plan["status"] == "draft" && plan["planned"].is_array() {
         plan["workload"] = plan["planned"].clone();
     } else if let Ok(spec) = PlanGraphSpec::deserialize(&plan["spec"]) {

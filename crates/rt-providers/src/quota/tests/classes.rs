@@ -1,5 +1,5 @@
 use crate::{
-    adapters::limits,
+    adapters::{agy_cli, limits},
     quota::{
         QuotaExhausted, account_key,
         clock::Zone,
@@ -191,5 +191,27 @@ fn keys_follow_accounts_and_pools() {
         ("my-http", "x", None, "my-http/*"),
     ] {
         assert_eq!(account_key(provider, model, port), key);
+    }
+}
+
+/// A seat without a model runs the default of agy, which is a Gemini model.
+#[test]
+fn agy_pools_follow_the_company_of_the_model() {
+    let report = "Gemini Models\tWeekly Limit Remaining\t0%\t2100-01-01T00:00:00Z\n\
+        Claude and GPT models\tWeekly Limit Remaining\t0%\t2100-01-02T00:00:00Z\n";
+    let gemini = 4_102_444_800_000;
+    let other = gemini + 24 * 60 * 60 * 1000;
+    for (model, key, reset) in [
+        ("", "agy/gemini", gemini),
+        ("gemini-3-pro", "agy/gemini", gemini),
+        ("unknown", "agy/gemini", gemini),
+        ("claude-opus-4", "agy/other", other),
+        ("GPT-5", "agy/other", other),
+    ] {
+        assert_eq!(account_key("agy", model, None), key, "{model}");
+        let found = agy_cli::exhausted_window(report, model, NOW).unwrap();
+        assert_eq!(found.reset_at_ms, Some(reset), "{model}");
+        let google = agy_cli::company(model) == crate::CompanyId::Google;
+        assert_eq!(google, key == "agy/gemini", "{model}");
     }
 }

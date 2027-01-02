@@ -116,6 +116,7 @@ async fn custom_cli_lifecycle() -> Result<()> {
         r#"#!/bin/sh
 if [ "$1" = --version ]; then echo fixture; exit; fi
 [ "$MY_API_KEY" = "test-key" ] || exit 2
+case "$TMPDIR" in */private) printf %s "$TMPDIR,$TMP,$TEMP"; exit;; esac
 if [ "$1" = stdin ]; then cat; else printf '%s|' "$@"; fi
 "#,
     )?;
@@ -171,6 +172,9 @@ if [ "$1" = stdin ]; then cat; else printf '%s|' "$@"; fi
         adapter.invoke(req.clone(), Default::default()).await?,
         req.prompt
     );
+    let private = Request { scratch: Some("/tmp/private".into()), ..req.clone() };
+    let folders = adapter.invoke(private, Default::default()).await?;
+    assert_eq!(folders, "/tmp/private,/tmp/private,/tmp/private");
     configure(
         &app,
         json!({"id":"my-agent","promptMode":"arg","args":["-m","{model}","ask={prompt}"]}),

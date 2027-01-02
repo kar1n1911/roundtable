@@ -24,7 +24,7 @@ export function requestAutoApprove(studio: Studio, allowed: boolean): unknown {
   if (!allowed) return save()
   return confirm({
     message: t(
-      '目前还没有系统级沙箱。模型编写的检查脚本和项目测试会以你的本机权限运行，可以访问本机文件和网络。开启后，所有启用自动模式的项目中，只有独立审稿通过并满足安全条件的草案才会免人工批准。最终合入仍由你决定。',
+      '目前还没有系统级沙箱。模型编写的检查脚本和项目测试会以你的本机权限运行，可以访问本机文件和网络。成员可以读取项目中已跟踪的源码并发送给对应模型。开启后，所有启用自动模式的项目中，只有独立审稿通过并满足安全条件的草案才会免人工批准。最终合入仍由你决定。',
     ),
     confirmLabel: t('允许免人工批准'),
     tone: 'danger',

@@ -86,7 +86,8 @@ English: [backend-and-providers.md](backend-and-providers.md)
 | `task_profile.rs` | 任务的类别、大小和权重，以及需要谨慎处理的路径 |
 | `balance.rs` | 根据调用记录推算各账号和成员的工作量 |
 | `granularity.rs` | 找出过大或过碎的任务，核对重拆后的草案 |
-| `sandbox.rs` | 导出隔离副本，用文件摘要找出改动 |
+| `sandbox.rs`、`context.rs` | 带独立临时目录的私有副本，以及成员可读的已跟踪文件 |
+| `changes.rs`、`delivery_guard.rs` | 区分允许和越界的改动，在每一步和每次提交前后核对工作树 |
 | `gates.rs` | 运行验收检查、项目测试和基线测试 |
 | `baseline.rs` | 对比当前失败的测试与计划开始前已失败的测试 |
 | `failure.rs` | 失败分类、复核结论、日志截断和密钥脱敏 |
@@ -132,8 +133,9 @@ English: [backend-and-providers.md](backend-and-providers.md)
 | `drafting.rs`、`draft.rs`、`draft_prompt.rs`、`plans.rs` | 起草、修改、审批和合入计划 |
 | `quota/` | `policy.rs` 决定何时继续，`pause.rs` 保存等待中的工作，`waker.rs` 和 `resume.rs` 负责续跑，`rpc.rs` 处理命令 |
 | `plan_recovery.rs` | 重试或放弃受阻任务，重写失败的计划 |
-| `execution.rs`、`worktree.rs` | 启动和继续已批准的计划，重建丢失的 worktree |
-| `repairs.rs`、`task_loop.rs`、`attempt.rs` | 任务顺序、单个任务的返工循环，以及每一稿的席位 |
+| `execution.rs` | 启动和继续已批准的计划 |
+| `worktree_paths.rs`、`worktree_heal.rs` | 创建、另存和重建[交付工作树](#交付工作树) |
+| `repairs.rs`、`task_loop.rs`、`attempt.rs`、`task_rows.rs` | 任务顺序、单个任务的返工循环、每一稿的席位，以及保存的任务状态 |
 | `automation.rs`、`draft_review.rs` | 自动模式状态、带重试的模型调用、草案的独立审稿 |
 | `mcp_stdio.rs`、`tools.rs` | MCP 的收发与 11 个工具 |
 | `config.rs` | 检测并写入外部客户端的 MCP 配置 |
@@ -169,7 +171,8 @@ English: [backend-and-providers.md](backend-and-providers.md)
   scheduler.db          键值存储
   checkpoints/          中断工作的私有断点
   oauth/session.json    ChatGPT 授权，由 1.x 的登录脚本写入
-  scratch/              没有项目的房间用它作为工作目录
+  worktrees/            计划的交付工作树，以及另存的旧工作树
+  scratch/              模型调用的副本，也是没有项目的房间的工作目录
   plan-<房间>.lock      由正在起草或执行计划的进程持有
   study-<房间>.lock     由正在研究的进程持有
 ```
@@ -252,15 +255,15 @@ HTTP 后台每 2 秒续约一次，有效期 6 秒，用来保证同一数据目
 
 `AppService::start_plan` 先核对 `spec_hash` 和当前提交，再预估消耗，然后在后台执行 `build`：
 
-1. 在系统临时目录创建 worktree 和分支 `roundtable/<uuid>`。
+1. 创建[交付工作树](#交付工作树)和分支 `roundtable/<uuid>`。
 2. 在未改动的代码上运行项目测试。失败时不调用模型，计划直接停下，除非 `spec.repairBaseline` 为 true 或目标中含 `[修复已有测试]`。此时任务之间只允许保留首次运行中已有的失败，交付前须全部通过。
 3. 按拓扑顺序逐个执行任务，`task_loop.rs` 为每一稿调用 `rt_plan::runner::run_attempt`：
    1. 在改动前的副本中运行 `checks`，`new` 应失败，`keep` 应通过。
-   2. 导出只含 `inputs` 和 `files` 的副本，让执行者修改。返工从上一稿开始，并附上未通过的原因。
-   3. 核对改动，超出 `files` 即失败。随后固定这些文件的内容。
+   2. 给执行者一份已跟踪文件的私有副本。`inputs` 是优先阅读的文件，只有 `files` 可以修改。返工从上一稿开始，并附上未通过的原因。
+   3. 核对改动，超出 `files` 时计划停下。被 `.gitignore` 忽略的新增构建产物会跳过。随后固定这些文件的内容。
    4. 在含全部已跟踪文件的副本中放入改动，运行 `checks` 和项目测试，通过后把固定的内容存为断点。
-   5. 复核者检查固定的内容。`[OK]` 为通过，`[OK_WITH_NOTES]` 为通过并把建议记入 `notes`，`[DISPUTE]` 为本稿未通过。
-   6. 把固定的内容写回 worktree 并提交。
+   5. 复核者检查固定的内容，并可参考已跟踪的文件。复核者改动了副本时，结论作废，换另一位成员复核。`[OK]` 为通过，`[OK_WITH_NOTES]` 为通过并把建议记入 `notes`，`[DISPUTE]` 为本稿未通过。
+   6. 把固定的内容写回 worktree 并提交。提交前核对工作树，提交后核对提交内容。
 4. 全部完成后删除 worktree，保留分支，状态改为 `done`。
 
 ### 返工
@@ -279,6 +282,26 @@ HTTP 后台每 2 秒续约一次，有效期 6 秒，用来保证同一数据目
 - 日志保留末尾 8 KiB，保存或发给模型前先去掉已配置的密钥。
 
 计划为 `blocked` 或 `stopped` 时保留 worktree。
+
+### 交付工作树
+
+计划的 worktree 只由引擎写入。成员、检查和测试都在副本中工作。
+
+| 路径 | 内容 |
+|---|---|
+| `<data_dir>/worktrees/roundtable-<uuid>` | 计划的交付工作树 |
+| `<data_dir>/worktrees/aside-<uuid>-<n>` | 含有来源不明文件的旧交付工作树 |
+| `<data_dir>/scratch/rt-<uuid>/` | 一次模型调用的副本：`work` 放文件，`tmp` 用作 `TMPDIR`、`TMP` 和 `TEMP` |
+
+检查、测试和基线的副本仍在系统临时目录。旧版本建在那里的交付工作树，会在计划继续时移到新位置。
+
+- 工作树中有与固定稿不符的改动时，引擎把整个目录移到 `aside-`，再从分支重建。引擎不会删除 `aside-` 目录，也不会把它用于交付。请自行查看后清理。
+- 每次运行最多自愈三次，之后计划停下。自愈不计入返工。
+- 引擎不会为此移动分支。分支已变化或正被其他工作树使用时，计划停下，等待用户处理。
+
+成员可以读取全部已跟踪的文件，`safe_path` 保留的路径（如 `.env*`）除外。固定稿仍只包含 `inputs` 和 `files`。在这条规则之前批准的计划，因额度中断而自动继续时，仍使用原来的窄范围副本。用户点击「继续执行」或重试任务后才使用完整范围，因为界面在那里说明了范围。手动继续额度等待时仍用窄范围。内部标记 `full_context` 记录这一点，快照中不包含它。
+
+这些核对保护的是交付内容，不是操作系统级的沙箱，进程仍可能写入本机其他位置。
 
 草案的限制：1 到 24 个任务，每个任务最多 8 个检查，单个脚本不超过 4000 字符。起草提示词要求每项任务最多写 4 个检查。路径不能指向 `.git`、`.env*` 或 `.roundtable-checks`，也不能经过符号链接。起草时，读写冲突的任务会自动补上依赖；批准时再次校验，有冲突即拒绝。
 
@@ -426,7 +449,7 @@ HTTP 后台每 2 秒续约一次，有效期 6 秒，用来保证同一数据目
 
 先写断点并同步到磁盘，再用一个事务保存计划和等待记录，最后释放租约。收敛的运行文件不在数据库中，因此在等待记录之后写入，仍在释放文件锁之前。中途崩溃最多留下一个无用的断点，七天后清理，不会出现没有断点的等待记录。
 
-临时 worktree 丢失时，先清掉失效的登记，再从分支重建。其中未提交的文件只有与固定稿完全一致才会还原，否则计划停下，等待用户处理。
+worktree 丢失时，先清掉失效的登记，再从分支重建。未提交的文件与固定稿完全一致时还原，否则随旧工作树一起[另行保存](#交付工作树)。
 
 ## 新增模型入口
 

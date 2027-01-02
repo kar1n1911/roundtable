@@ -1,8 +1,8 @@
 /** The code plan, over the studio: check and approve a drafted plan, follow it, take the delivery. */
+import { useState } from 'react'
 import { useIsDrafting, useSnapshot, useStudio } from '../app/studio'
 import { PageFrame } from '../components/PageFrame'
-import { StepText } from '../components/StepText'
-import { hasSteps, splitSteps } from '../components/step-text'
+import type { RevealTarget } from '../components/Progressive'
 import { FailureText } from '../components/FailureText'
 import { Badge, Button, Disclosure, Hint, Prose, Row } from '../components/ui'
 import { PLAN_STATE_LABELS, ROOM_STATUS_LABELS } from '../features/labels'
@@ -14,6 +14,7 @@ import { BlockedGate } from '../features/plan/BlockedGate'
 import { PlanDelivery } from '../features/plan/PlanDelivery'
 import { isReplaceable } from '../features/plan/plan-drafting'
 import { needsRecovery } from '../features/plan/plan-recovery'
+import { PlanConstraints, PlanGoal } from '../features/plan/PlanGoal'
 import { PlanTasks } from '../features/plan/PlanTasks'
 import { PlanWait } from '../features/quota/PlanWait'
 import type { QuotaWait } from '../protocol/types'
@@ -22,30 +23,6 @@ import { type PlanView, isStudying, readPlan } from '../state/room-views'
 import { t } from '../i18n'
 
 const ATTENTION_STATUSES = new Set(['draft', 'blocked', 'failed'])
-
-/** A sentence is a title. Steps are set as text. */
-function PlanGoal({ goal }: { goal: string }) {
-  if (!hasSteps(splitSteps(goal))) {
-    return <h2 className="text-[22px] leading-snug break-words whitespace-pre-wrap">{goal}</h2>
-  }
-  return (
-    <div role="heading" aria-level={2} className="text-base font-medium">
-      <StepText source={goal} />
-    </div>
-  )
-}
-
-function PlanConstraints({ constraints }: { constraints: string }) {
-  if (!constraints.includes('\n') && !hasSteps(splitSteps(constraints))) {
-    return <Hint>{t('约束 · {constraints}', { constraints })}</Hint>
-  }
-  return (
-    <div className="flex flex-col gap-1 text-[13px] text-muted">
-      <span className="font-medium">{t('约束')}</span>
-      <StepText source={constraints} />
-    </div>
-  )
-}
 
 function PlanHeader({ plan, wait, isDrafting }: { plan: PlanView; wait: QuotaWait | null; isDrafting: boolean }) {
   const { controller, confirm } = useStudio()
@@ -83,7 +60,7 @@ function PlanHeader({ plan, wait, isDrafting }: { plan: PlanView; wait: QuotaWai
       </Row>
       {/* While a plan is drafted, the banner above has the line. */}
       {!isDrafting && <AutomationLine />}
-      {goal && <PlanGoal goal={goal} />}
+      {goal && <PlanGoal key={goal} goal={goal} />}
       {spec?.constraints.trim() && <PlanConstraints constraints={spec.constraints} />}
       {/* The card below explains a wait better than the error does. */}
       {plan.error && !(wait && plan.status === 'stopped') && <FailureText text={plan.error} />}
@@ -119,14 +96,19 @@ function PlanContent({ plan, repo, wait, isDrafting }: PlanContentProps) {
   const awaitsApproval = plan.status === 'draft' && !isDrafting
   // Running out of quota is no failure. Only a blocked task still needs its own decision.
   const canRecover = needsRecovery(plan) && !isDrafting && (!wait || plan.status === 'blocked')
+  const planKey = JSON.stringify([repo, plan.version, plan.specHash])
+  const [target, setTarget] = useState<(RevealTarget & { planKey: string }) | null>(null)
+  const showTask = (id: string) => setTarget((last) => ({ id, planKey, seq: (last?.seq ?? 0) + 1 }))
   return (
     <>
       <PlanHeader plan={plan} wait={wait} isDrafting={isDrafting} />
       {wait && <PlanWait wait={wait} />}
       {awaitsApproval && <ApprovalGate plan={plan} repo={repo} />}
-      {canRecover && <BlockedGate plan={plan} repo={repo} />}
+      {canRecover && <BlockedGate plan={plan} repo={repo} onShowTask={showTask} />}
       {plan.status === 'done' && <PlanDelivery plan={plan} />}
-      {plan.spec && <PlanTasks key={JSON.stringify([repo, plan.version, plan.specHash])} plan={plan} />}
+      {plan.spec && (
+        <PlanTasks key={planKey} plan={plan} target={target?.planKey === planKey ? target : null} onShowTask={showTask} />
+      )}
       {awaitsApproval && <RevisionForm plan={plan} repo={repo} />}
       {isReplaceable(plan) && !isDrafting && <Hint>{t('新的代码计划从工作台的统一结果发起。')}</Hint>}
     </>
