@@ -63,6 +63,7 @@ private struct ProjectComposer: View {
             if isFirst, !hasProject, isEmpty { starters }
         } tools: {
             SeatChips()
+            AutoModeSwitch()
         } actions: {
             if isUntouched {
                 if !isEmpty {

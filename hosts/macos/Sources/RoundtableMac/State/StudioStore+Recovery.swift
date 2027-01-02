@@ -6,7 +6,7 @@ extension StudioStore {
     func retryBlockedTasks() async throws {
         let room = room
         let note = draft.blockedNote.trimmed
-        try await execute(.plan(.decide(room: room, taskID: "*", choice: .retry, note: note)))
+        try await execute(.plan(.decide(room: room, taskID: "*", choice: .retry, note: note, auto: automation.isEnabled)))
         clearSent(\.blockedNote, note, in: room)
     }
 
@@ -15,7 +15,8 @@ extension StudioStore {
         guard let project else { throw UserError(tr("计划需要一个 Git 项目", "Plans require a Git project.")) }
         let room = room
         let note = draft.blockedNote.trimmed
-        let command = PlanCommand.reviseDraft(room: room, repo: project.path, change: note)
+        let command = PlanCommand.reviseDraft(
+            room: room, repo: project.path, change: note, auto: automation.isEnabled)
         if try await runDraft(command, in: room) { clearSent(\.blockedNote, note, in: room) }
     }
 

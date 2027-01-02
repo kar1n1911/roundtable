@@ -83,7 +83,7 @@ struct TaskDAGCanvasView: View {
             ForEach(layout.nodes) { node in
                 if let task = byID[node.id] {
                     TaskNode(
-                        task: task, state: progress[task.id]?.state, isHovered: hovered == task.id,
+                        task: task, progress: progress[task.id], isHovered: hovered == task.id,
                         isSelected: selectedID == task.id
                     ) { onSelect(task.id) }
                     .frame(width: node.frame.width, height: node.frame.height)
@@ -132,7 +132,7 @@ func taskTone(_ state: String?) -> KeyPath<ThemePalette, Tone> {
     switch state {
     case "integrated", "approved": \.good
     case "blocked": \.warn
-    case nil, "", "pending", "waiting", "dropped", "replaced": \.neutral
+    case nil, "", "pending", "waiting", "waiting_dependency", "interrupted", "dropped", "replaced": \.neutral
     default: \.info
     }
 }
@@ -140,13 +140,14 @@ func taskTone(_ state: String?) -> KeyPath<ThemePalette, Tone> {
 private struct TaskNode: View {
     @Environment(\.rtTheme) private var theme
     var task: PlanView.Task
-    var state: String?
+    var progress: PlanView.Progress?
     var isHovered: Bool
     var isSelected: Bool
     var action: () -> Void
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: theme.cardRadius * 0.8, style: .continuous)
+        let state = progress?.state
         let tone = theme[keyPath: taskTone(state)]
         Button(action: action) {
             HStack(spacing: 9) {
@@ -155,7 +156,9 @@ private struct TaskNode: View {
                     HStack {
                         Text(task.id).font(theme.mono).lineLimit(1)
                         Spacer(minLength: 2)
-                        if let state, !state.isEmpty { Text(Labels.planState(state)).font(theme.textFont(10.5)) }
+                        if let progress, !progress.state.isEmpty {
+                            Text(progress.stateLabel).font(theme.textFont(10.5)).lineLimit(1)
+                        }
                     }
                     .foregroundStyle(state == nil ? theme.muted : tone.ink)
                     Text(task.title).lineLimit(1)

@@ -137,7 +137,9 @@ final class StudioStore {
     }
 
     /// True while a plan is drafted for the open room, from here or from anywhere else.
-    var isDrafting: Bool { drafting.contains(room) || plan?.status == "planning" }
+    var isDrafting: Bool {
+        drafting.contains(room) || plan?.status == "planning" || automation.state == "planning"
+    }
     /// A running study or plan locks the discussion and the task board.
     var isRoomBusy: Bool { study?.isActive == true || plan?.status == "running" }
     /// Members and new studies also wait for a draft.

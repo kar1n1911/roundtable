@@ -117,36 +117,41 @@ enum ResearchCommand: Hashable, Sendable {
 
 enum TaskDecision: String, Hashable, Sendable { case retry, drop }
 
+/// `auto` authorizes the engine to go on by itself with this plan. It counts only while the room's switch
+/// is on, and only for commands from the interface: the MCP tools refuse it.
 enum PlanCommand: Hashable, Sendable {
-    case generateDraft(room: String, repo: String, goal: String, testRunner: String)
-    case reviseDraft(room: String, repo: String, change: String)
-    case approve(room: String, repo: String, version: Int, specHash: String)
+    /// Open objections in the run behind the goal, `sourceRunID`, rule out an automatic approval.
+    case generateDraft(
+        room: String, repo: String, goal: String, testRunner: String, sourceRunID: String? = nil, auto: Bool = false)
+    case reviseDraft(room: String, repo: String, change: String, auto: Bool = false)
+    /// Also resumes a plan that stopped without a blocked task.
+    case approve(room: String, repo: String, version: Int, specHash: String, auto: Bool = false)
     /// `*` retries every blocked task. Dropping needs the ID of one.
-    case decide(room: String, taskID: String, choice: TaskDecision, note: String = "")
+    case decide(room: String, taskID: String, choice: TaskDecision, note: String = "", auto: Bool = false)
     case stop(room: String)
     case merge(room: String, version: Int)
 
     var payload: [String: JSONValue] {
         switch self {
-        case .generateDraft(let room, let repo, let goal, let testRunner):
+        case .generateDraft(let room, let repo, let goal, let testRunner, let sourceRunID, let auto):
             [
                 "action": "generate_draft", "room": .string(room), "repo": .string(repo),
-                "goal": .string(goal), "test_runner": .string(testRunner),
-            ]
-        case .reviseDraft(let room, let repo, let change):
+                "goal": .string(goal), "test_runner": .string(testRunner), "auto": .bool(auto),
+            ].merging(sourceRunID.map { ["source_run_id": .string($0)] } ?? [:]) { _, new in new }
+        case .reviseDraft(let room, let repo, let change, let auto):
             [
                 "action": "revise_draft", "room": .string(room), "repo": .string(repo),
-                "change": .string(change),
+                "change": .string(change), "auto": .bool(auto),
             ]
-        case .approve(let room, let repo, let version, let specHash):
+        case .approve(let room, let repo, let version, let specHash, let auto):
             [
                 "action": "approve", "room": .string(room), "repo": .string(repo),
-                "version": .integer(version), "spec_hash": .string(specHash),
+                "version": .integer(version), "spec_hash": .string(specHash), "auto": .bool(auto),
             ]
-        case .decide(let room, let taskID, let choice, let note):
+        case .decide(let room, let taskID, let choice, let note, let auto):
             [
                 "action": "decide_blocked_task", "room": .string(room), "task_id": .string(taskID),
-                "choice": .string(choice.rawValue), "note": .string(note),
+                "choice": .string(choice.rawValue), "note": .string(note), "auto": .bool(auto),
             ]
         case .stop(let room):
             ["action": "stop", "room": .string(room)]
@@ -216,6 +221,8 @@ enum WorkspaceCommand: Hashable, Sendable {
     case openDirectory(path: String, mode: DirectoryMode)
     case switchRoom(String)
     case setPermission(room: String, permission: WorkspacePermission)
+    /// `enabled` belongs to the room, `allowAutoApprove` to all rooms. Neither starts a plan.
+    case setAutoMode(room: String, enabled: Bool? = nil, allowAutoApprove: Bool? = nil)
 
     var payload: [String: JSONValue] {
         switch self {
@@ -228,6 +235,11 @@ enum WorkspaceCommand: Hashable, Sendable {
                 "action": "set_permission", "room": .string(room),
                 "permission": .string(permission.rawValue),
             ]
+        case .setAutoMode(let room, let enabled, let allowAutoApprove):
+            [
+                "action": "set_auto_mode", "room": .string(room), "enabled": enabled.map(JSONValue.bool),
+                "allow_auto_approve": allowAutoApprove.map(JSONValue.bool),
+            ].compactMapValues { $0 }
         }
     }
 }

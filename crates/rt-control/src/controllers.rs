@@ -15,6 +15,7 @@ use tokio_util::sync::CancellationToken;
 const CALL_LIMIT: Duration = Duration::from_secs(300);
 
 pub(crate) struct Engine {
+    pub auto_mode: bool,
     pub revision: Option<crate::revision::Revision>,
     pub permission: rt_protocol::WorkspacePermission,
     pub ports: std::collections::HashMap<String, Option<u16>>,
@@ -197,6 +198,9 @@ impl Engine {
         node.state = "Ready".into();
         // A failed call takes the node out at once. An unusable answer is asked for once more.
         let degrade = result.is_err() || node.last_error.is_some();
+        if self.auto_mode && self.plane.auto_enabled.as_ref().is_some_and(|active| !active()) {
+            self.auto_mode = false;
+        }
         let parsed = result.and_then(|raw| {
             ensure!(!raw.trim().is_empty(), "空响应");
             match stage {
@@ -204,7 +208,7 @@ impl Engine {
                 Critique => parse::critique(s, peer, i, raw, ms),
                 Rfc => parse::rfc(s, peer, &raw, ms),
                 Delivery => parse::delivery(s, peer, &raw, ms),
-                _ => crate::work::accept(s, job, raw, ms),
+                _ => crate::work::accept(s, job, raw, ms, self.auto_mode),
             }
         });
         match parsed {

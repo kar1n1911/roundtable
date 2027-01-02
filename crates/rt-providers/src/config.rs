@@ -79,7 +79,7 @@ impl ProviderConfig {
         };
         Some((name, self.api_key.as_deref()?))
     }
-    pub(crate) fn redact(&self, text: String) -> String {
+    pub fn redact(&self, text: String) -> String {
         match self.api_key.as_deref() {
             Some(k) if !k.is_empty() => text.replace(k, "••••"),
             _ => text,

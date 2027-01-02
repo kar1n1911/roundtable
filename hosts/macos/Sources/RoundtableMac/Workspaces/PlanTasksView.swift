@@ -59,7 +59,7 @@ private struct PlanTaskCard: View {
                     Spacer()
                     if !people.isEmpty { Hint(people).lineLimit(1) }
                     if let progress, !progress.state.isEmpty {
-                        Badge(Labels.planState(progress.state), taskTone(progress.state))
+                        Badge(progress.stateLabel, taskTone(progress.state))
                     }
                 }
                 .contentShape(.rect)
@@ -67,7 +67,7 @@ private struct PlanTaskCard: View {
             .buttonStyle(.plain)
             .help(tr("在依赖图中标出", "Show in the graph"))
             .accessibilityAddTraits(isSelected ? .isSelected : [])
-            if let error = progress?.error, !error.isEmpty { Warning(Labels.diagnostic(error)) }
+            if let error = progress?.error, !error.isEmpty { FailureText(error) }
             if let progress, progress.awaitsDecision, !progress.question.trimmed.isEmpty {
                 StepTextView(progress.question)
             }
@@ -84,6 +84,7 @@ private struct PlanTaskCard: View {
                     CodeBlock(text: feedback, language: tr("日志", "Log")).padding(.top, 6)
                 }
             }
+            if let progress { TaskAttemptsView(progress: progress) }
             if canDrop { DropTaskButton(task: task) }
         }
         .card(needsAttention: progress?.awaitsDecision == true, isSolid: true)
@@ -146,11 +147,18 @@ private struct DropTaskButton: View {
 
     var body: some View {
         ActionButton(tr("放弃该任务", "Drop Task"), kind: .danger) {
+            let room = store.room
+            let version = store.plan?.version
             store.confirmation = ConfirmRequest(
                 title: tr("放弃任务 \(task.id)？", "Drop task \(task.id)?"),
                 message: tr("其余任务会继续执行。", "Other tasks will continue."), actionLabel: tr("放弃", "Drop"),
                 isDestructive: true
-            ) { try await store.execute(.plan(.decide(room: store.room, taskID: task.id, choice: .drop))) }
+            ) {
+                guard store.room == room, store.plan?.version == version else { return }
+                // Without `auto` the remaining tasks would lose the authorization they had.
+                let auto = store.automation.isEnabled
+                try await store.execute(.plan(.decide(room: store.room, taskID: task.id, choice: .drop, auto: auto)))
+            }
         }
         .disabled(!store.isOnline)
     }

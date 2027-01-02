@@ -135,9 +135,10 @@ interface CheckboxProps {
   label: string
   checked: boolean
   onChange(checked: boolean): void
+  disabled?: boolean
 }
 
-export function Checkbox({ id, label, checked, onChange }: CheckboxProps) {
+export function Checkbox({ id, label, checked, onChange, disabled }: CheckboxProps) {
   return (
     <label className="inline-flex items-center gap-2">
       <input
@@ -145,6 +146,7 @@ export function Checkbox({ id, label, checked, onChange }: CheckboxProps) {
         type="checkbox"
         className="size-4 accent-(--rt-accent)"
         checked={checked}
+        disabled={disabled}
         onChange={(event) => onChange(event.target.checked)}
       />
       {label}

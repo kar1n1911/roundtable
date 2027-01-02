@@ -32,6 +32,19 @@ enum Labels {
             "working": tr("实现中", "Implementing"), "testing": tr("测试中", "Testing"), "review": tr("审查中", "Reviewing"),
             "approved": tr("已通过", "Approved"),
             "integrated": tr("已集成", "Integrated"), "replaced": tr("已拆分", "Split"), "dropped": tr("已放弃", "Dropped"),
+            "waiting_dependency": tr("等待前置", "Waiting on dependency"), "interrupted": tr("已中断", "Interrupted"),
+        ]
+    }
+
+    /// Kinds of failure, as `rt-plan/src/failure.rs` names them.
+    private static var failures: [String: String] {
+        [
+            "temporary": tr("临时故障", "Temporary failure"), "format": tr("输出格式无效", "Invalid output format"),
+            "implementation": tr("没有有效改动", "No usable change"), "check": tr("检查未通过", "Checks failed"),
+            "test": tr("测试未通过", "Tests failed"), "review": tr("复核未通过", "Review did not pass"),
+            "defect": tr("检查脚本有误", "Faulty check script"), "environment": tr("环境无法运行", "Environment cannot run"),
+            "quota": tr("额度不足", "Out of quota"), "login": tr("登录失效", "Not signed in"),
+            "safety": tr("安全检查未通过", "Safety check failed"),
         ]
     }
 
@@ -47,6 +60,7 @@ enum Labels {
     static func phase(_ id: String) -> String { phases[id] ?? id }
     static func role(_ id: String) -> String { roles.first { $0.key == id }?.value ?? id }
     static func planState(_ id: String) -> String { planStates[id] ?? id }
+    static func failure(_ kind: String) -> String { failures[kind] ?? kind }
     static func effort(_ key: String) -> String { efforts[key] ?? key }
     static func shortRound(_ round: String) -> String { String(round.prefix(8)) }
 

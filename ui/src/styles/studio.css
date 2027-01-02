@@ -55,3 +55,12 @@
 @media (max-width: 520px) {
   .omni-question:last-child { display: none; }
 }
+
+.auto-switch { display: inline-flex; align-items: center; gap: 7px; min-height: 28px; padding: 3px 6px; border-radius: min(var(--rt-radius-control), 14px); color: var(--rt-muted); font-size: 12.5px; white-space: nowrap; }
+.auto-switch:hover:not(:disabled), .auto-switch[aria-checked='true'] { color: var(--rt-ink); }
+.auto-switch:disabled { opacity: 0.55; }
+.auto-track { position: relative; flex: none; width: 28px; height: 16px; border: 1px solid var(--rt-muted); border-radius: 8px; transition: background-color 0.15s, border-color 0.15s; }
+.auto-track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--rt-muted); transition: transform 0.15s, background-color 0.15s; }
+.auto-switch[aria-checked='true'] .auto-track { border-color: var(--rt-accent); background: var(--rt-accent); }
+.auto-switch[aria-checked='true'] .auto-track::after { transform: translateX(12px); background: var(--rt-surface); }
+@media (prefers-reduced-motion: reduce) { .auto-track, .auto-track::after { transition: none; } }

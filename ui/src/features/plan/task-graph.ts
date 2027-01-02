@@ -1,6 +1,16 @@
 /** Places plan tasks in columns, so every arrow points from a dependency to the right. */
 import type { PlanTaskSpec } from '../../protocol/types'
 
+/** Nobody works on a task in one of these states. */
+export const IDLE_STATES: ReadonlySet<string> = new Set([
+  'pending',
+  'waiting',
+  'waiting_dependency',
+  'interrupted',
+  'dropped',
+  'replaced',
+])
+
 export const NODE_WIDTH = 196
 export const NODE_HEIGHT = 56
 const COLUMN_GAP = 56

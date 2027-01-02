@@ -12,6 +12,7 @@ import type {
   StudyPhase,
   WorkflowMode,
 } from '../protocol/types'
+import { readAutomation } from './automation'
 import {
   asNumber,
   asRecord,
@@ -46,12 +47,29 @@ export interface StudyView {
   source: ContinuationSource | null
 }
 
+/** One draft of a task, as `repairs.rs` records it. */
+export interface PlanTaskAttempt {
+  attempt: number
+  /** `integrated`, `failed` or `interrupted`. */
+  state: string
+  /** What kind of failure it was, such as `test` or `review`. */
+  kind: string
+  error: string
+  calls: number
+  elapsedMs: number
+}
+
 export interface PlanTaskProgress {
   state: string
   worker: string
   reviewer: string
   error: string
   feedback: string
+  /** Number of the latest draft, counted from 1. Starts again when the user decides to go on. */
+  attempt: number
+  attempts: PlanTaskAttempt[]
+  /** Suggestions of the reviewer that did not keep the task from passing. */
+  notes: string[]
   /** Set when the user has to choose between retrying and dropping the task. */
   awaitingDecision: boolean
   decisionQuestion: string
@@ -150,6 +168,17 @@ function readPlanSpec(value: unknown): PlanGraphSpec | null {
   }
 }
 
+function readAttempt(record: JsonRecord): PlanTaskAttempt {
+  return {
+    attempt: asNumber(record.attempt) ?? 0,
+    state: asText(record.state),
+    kind: asText(record.kind),
+    error: asText(record.error),
+    calls: asNumber(record.calls) ?? 0,
+    elapsedMs: asNumber(record.elapsedMs) ?? 0,
+  }
+}
+
 function readTaskProgress(record: JsonRecord): PlanTaskProgress {
   return {
     state: asText(record.state),
@@ -157,6 +186,9 @@ function readTaskProgress(record: JsonRecord): PlanTaskProgress {
     reviewer: asText(record.reviewer),
     error: asText(record.error),
     feedback: asText(record.feedback),
+    attempt: asNumber(record.attempt) ?? 0,
+    attempts: asRecords(record.attempts).map(readAttempt),
+    notes: asTextList(record.notes),
     awaitingDecision: (record.decide ?? record.awaitingDecision) === true,
     decisionQuestion: asText(record.question),
   }
@@ -201,9 +233,12 @@ export function isRoomBusy(snapshot: RoomSnapshot): boolean {
   return readStudy(snapshot)?.active === true || readPlan(snapshot)?.status === 'running'
 }
 
-/** While a plan is drafted, discussion goes on but members and new studies have to wait. */
+/**
+ * While a plan is drafted, discussion goes on but members and new studies have to wait. A draft the
+ * engine is about to approve by itself still has the status `draft`, but does not wait for the user.
+ */
 export function isPlanning(snapshot: RoomSnapshot): boolean {
-  return readPlan(snapshot)?.status === 'planning'
+  return readPlan(snapshot)?.status === 'planning' || readAutomation(snapshot).state === 'planning'
 }
 
 /** What the plan needs from the user. */
@@ -221,7 +256,7 @@ export type RoomStatus = PlanAttention | 'studying' | 'planning' | 'running'
 export function roomStatus(snapshot: RoomSnapshot): RoomStatus | null {
   if (readStudy(snapshot)?.active) return 'studying'
   const plan = readPlan(snapshot)
-  if (plan?.status === 'planning') return 'planning'
+  if (isPlanning(snapshot)) return 'planning'
   if (plan?.status === 'running') return 'running'
   return planAttention(plan)
 }

@@ -48,7 +48,7 @@ React 界面只通过 `HostBridge`（`ui/src/bridge/types.ts`）访问外部，m
 
 协议类型在 Rust、TypeScript 和 Swift 中各有一份，需要手动同步，位置见[同步清单](docs/protocol-and-mcp.zh.md#修改协议时的同步清单)。实体字段用 camelCase，命令字段保持 snake_case（如 `task_id`、`spec_hash`）。固定思考等级的格式是 `{"fixed": "high"}`。
 
-`RoomSnapshot.metadata` 没有静态类型。其中的 `study` 和 `plan` 在网页中只由 `ui/src/state/room-views.ts` 解析，在 macOS 应用中只由 `StudyView.swift` 和 `PlanView.swift` 解析。
+`RoomSnapshot.metadata` 没有静态类型。其中的 `study` 和 `plan` 在网页中只由 `ui/src/state/room-views.ts` 解析，在 macOS 应用中只由 `StudyView.swift` 和 `PlanView.swift` 解析。`automation` 只由 `ui/src/state/automation.ts` 和 `AutomationView.swift` 解析。
 
 ## 新增模型入口
 
@@ -155,7 +155,7 @@ npm run build:ui
 
 研究和计划由发起它的进程执行和控制。从 MCP 发起的研究，界面能看到进度，但不能重试、跳过或取消，要用 MCP 的 `research_control`。
 
-计划只能在界面中由用户批准和合入。MCP 工具可以提想法、转达修改和读结果，不能批准或合并。新增工具和宿主都要保持这条边界。
+计划只能由用户在界面中合入。批准同样由用户操作，除非用户开启了自动模式并确认了免人工批准，此时引擎会批准符合[自动模式](docs/backend-and-providers.zh.md#自动模式)条件的草案。MCP 工具可以提想法、转达修改和读结果，不能批准、合并或开启自动模式。新增工具和宿主都要保持这条边界。
 
 ### macOS 应用
 
@@ -178,7 +178,7 @@ scripts/package-macos-app.sh
 | `Theme/`、`Components/` | 四种风格的配色与通用控件，含 Markdown、公式、diff 和依赖图 |
 | `App/`、`Workspaces/` | 窗口、项目侧栏、菜单栏、设置、工作台、代码计划和过往记录 |
 
-引擎的连接规则：
+#### 引擎连接
 
 - 依次查找 `ROUNDTABLE_ENGINE_BIN`、应用旁边的 `roundtable`、源码目录的 `target/release` 和 `target/debug`。
 - 端口上已有圆桌后台时直接连接，退出应用不会停止它。没有时自己启动一个，退出时停止。端口被其他程序占用时换一个空闲端口。
@@ -188,7 +188,7 @@ scripts/package-macos-app.sh
 
 关闭窗口后应用留在菜单栏，工作继续。有工作在进行时，退出前会先询问。
 
-修改时注意：
+#### 修改原生客户端
 
 - `crates/` 的协议变化要同步到 `Models/` 和 `ui/src/protocol/`。
 - 新风格加在 `VisualStyle` 和 `Palettes.swift`，测试会检查文字对比度。

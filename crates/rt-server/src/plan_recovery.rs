@@ -16,13 +16,14 @@ fn validate_note(note: &str) -> Result<()> {
 impl Plan {
     pub(super) fn decide(&mut self, id: &str, choice: PlanTaskDecision, note: &str) -> Result<()> {
         validate_note(note)?;
-        ensure!(self.status == "blocked", "没有阻塞任务");
+        ensure!(
+            matches!(self.status.as_str(), "blocked" | "stopped"),
+            "没有阻塞任务"
+        );
         let blocked = |task: &Value| task["state"] == "blocked";
         let all = choice == PlanTaskDecision::Retry && matches!(id, "" | "*");
         ensure!(
-            self.tasks
-                .iter()
-                .any(|t| blocked(t) && (all || t["id"] == id)),
+            self.tasks.iter().any(|t| blocked(t) && (all || t["id"] == id)),
             "任务不匹配"
         );
         if choice == PlanTaskDecision::Drop {
@@ -40,7 +41,8 @@ impl Plan {
                 .iter_mut()
                 .find(|t| t["id"] == id && blocked(t))
                 .context("任务不匹配")?;
-            *task = json!({"id":id,"state":"dropped"});
+            task["state"] = json!("dropped");
+            task["awaitingDecision"] = json!(false);
             self.notes.remove(id);
             if let Some(next) = self.tasks.iter().find(|t| blocked(t)) {
                 self.error = next["error"].as_str().unwrap_or_default().into();
@@ -56,7 +58,19 @@ impl Plan {
                     },
                 );
             }
-            self.tasks.retain(|t| !blocked(t));
+            self.tasks.retain_mut(|t| {
+                if !blocked(t) {
+                    return true;
+                }
+                if !t["attempts"].is_array() {
+                    return false;
+                }
+                t["state"] = json!("pending");
+                t["attempt"] = json!(0);
+                t["awaitingDecision"] = json!(false);
+                true
+            });
+            self.automation.repairs_used = 0;
         }
         Ok(())
     }
@@ -71,7 +85,7 @@ pub(super) fn revision(old: &Value, repo: &str, change: &str) -> Result<(String,
         .as_str()
         .or_else(|| old["testRunner"].as_str())
         .unwrap_or_default();
-    let context = if status == "draft" {
+    let mut context = if status == "draft" {
         ensure!(!change.trim().is_empty(), "不能修改此计划");
         json!({"draft":old["spec"],"change":change})
     } else {
@@ -92,6 +106,7 @@ pub(super) fn revision(old: &Value, repo: &str, change: &str) -> Result<(String,
         }
         context
     };
+    context["sourceRunId"] = old["automation"]["sourceRunId"].clone();
     Ok((goal.into(), runner.into(), context))
 }
 

@@ -55,11 +55,16 @@ struct PlanDeliveryView: View {
     private func requestMerge() {
         guard let branch = plan.branch else { return }
         let target = branch.target.replacing("refs/heads/", with: "")
+        let room = store.room
+        let version = store.plan?.version
         store.confirmation = ConfirmRequest(
             title: tr(
                 "合入 \(target.isEmpty ? "当前分支" : target)？", "Merge into \(target.isEmpty ? "current branch" : target)?"),
             message: tr("将 \(branch.name) 快进合入，只改本地，不推送。", "Fast-forward to \(branch.name) locally without pushing."),
             actionLabel: tr("合入", "Merge")
-        ) { try await store.execute(.plan(.merge(room: store.room, version: plan.version))) }
+        ) {
+            guard store.room == room, store.plan?.version == version else { return }
+            try await store.execute(.plan(.merge(room: store.room, version: plan.version)))
+        }
     }
 }

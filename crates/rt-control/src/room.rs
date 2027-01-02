@@ -7,6 +7,7 @@ pub type Notify = Arc<dyn Fn(&str) + Send + Sync>;
 
 #[derive(Default)]
 pub struct RoomSettings {
+    pub auto_mode: bool,
     pub members: Vec<MemberRecord>,
     pub permission: WorkspacePermission,
     pub project: Option<PathBuf>,

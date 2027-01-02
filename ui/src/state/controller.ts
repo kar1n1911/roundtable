@@ -94,7 +94,7 @@ export class StudioController {
       if (room !== this.store.state.room) return
       if (kind !== 'draft') this.store.update({ notice: null })
       // Something else was read or changed meanwhile, so this answer may already be old.
-      if (version === this.snapshotVersion) this.acceptSnapshot(snapshot)
+      if (version === this.snapshotVersion && snapshot.room === room) this.acceptSnapshot(snapshot)
       else await this.loadSnapshot().catch(() => {})
     } catch (error) {
       if (kind === 'draft' && error instanceof StillRunningError) this.keepDrafting(room)

@@ -30,14 +30,15 @@ English: [frontend-and-hosts.md](frontend-and-hosts.md)
 - **模型**：已连接的入口显示为标签，由 `seat-choice.ts` 和 `SeatChoice.swift` 转成 `nodes`。只有一个模型时转成 `:architect` 和 `:skeptic`。房间有两个以上启用的席位时，由席位代替标签。
 - **附件**：最多 5 个 UTF-8 文本或代码文件，每个小于 32 KiB，写进目标、问题或修改要求的正文。两套界面读写相同的标记，`attachments.ts` 和 `Attachments.swift` 要保持一致。
 - **针对阶段**：在流程图中选择阶段，抽屉显示证据，输入框随之针对该阶段。「追问解释」调用 `control.explain`，「按此修改重算」调用 `control.revise_stage`。重算范围的提示只用来说明引擎的规则。再次点击该阶段、点关闭按钮或按 `Esc` 取消选择。
-- **计划横幅**：计划在起草、执行或等待用户时，工作台上方显示横幅，点击进入计划。
-- **恢复卡片**：复核未通过时，一张卡片给出两种处理方式和一个可选备注。「只修改未通过的内容」保留已通过的部分，「重新写整个方案」从头开始。受阻的计划发送 `decide_blocked_task`（`*`）或 `revise_draft`，已结束的收敛发送 `control.revise_stage`（`unpassed` 或 `charter`）。失败或停止的计划，以及没有未通过项的失败运行，只提供重写。未发送的备注在切换房间后保留，提交成功后清空。见 `RecoveryCard.tsx` 和 `RecoveryCard.swift`。
+- **自动模式开关**：位于新目标输入框的工具栏和计划标题旁，两处都为当前房间发送 `workspace.set_auto_mode`。开启时，计划命令带上 `auto: true`。见 `features/automation/` 和 `AutomationControls.swift`。
+- **计划横幅**：计划在起草、执行、等待用户或中途停止时，工作台上方显示横幅，点击进入计划。其中一行显示当前步骤、返工和调用次数，展开后是推进记录和批准依据。
+- **恢复卡片**：复核未通过时，一张卡片给出两种处理方式和一个可选备注。「只修改未通过的内容」保留已通过的部分，「重新写整个方案」从头开始。卡片说明已尝试的稿数和返工次数。受阻的计划发送 `decide_blocked_task`（`*`）或 `revise_draft`。分支仍是 `building` 的停止计划，以及没有受阻任务的受阻计划，提供「继续执行」，用相同的版本和哈希发送 `approve`。已结束的收敛发送 `control.revise_stage`（`unpassed` 或 `charter`）。其他失败或停止的计划，以及没有未通过项的失败运行，只提供重写。未发送的备注在切换房间后保留，提交成功后清空。见 `RecoveryCard.tsx` 和 `RecoveryCard.swift`。
 
 运行中，流程图和证据跟随当前阶段，直到用户选择其他阶段。完成后页面以统一文档为主，分歧默认收起。工作台宽度达到 780 点时抽屉与文档并排，否则上下排列。
 
 两套界面都监听 `room.updated`，通过控制面 RPC 加载运行记录。新一轮运行时仍可用选择器查阅旧成果。
 
-React 在 [FlowGraph.tsx](../ui/src/features/convergence/FlowGraph.tsx) 中用 SVG 绘制连线，SwiftUI 在 [ConvergenceFlowCanvas.swift](../hosts/macos/Sources/RoundtableMac/Components/ConvergenceFlowCanvas.swift) 中使用 Canvas。实线表示依赖，虚线表示咨询。证据包括每版成果与复核意见。分歧表并排列出立场和裁决。统一 Markdown 可按章节追溯来源任务和复核者。「转为代码实施计划」在房间没有席位时先自动组队，再用目标和结果起草计划。执行仍需批准。
+React 在 [FlowGraph.tsx](../ui/src/features/convergence/FlowGraph.tsx) 中用 SVG 绘制连线，SwiftUI 在 [ConvergenceFlowCanvas.swift](../hosts/macos/Sources/RoundtableMac/Components/ConvergenceFlowCanvas.swift) 中使用 Canvas。实线表示依赖，虚线表示咨询。证据包括每版成果与复核意见。分歧表并排列出立场和裁决。统一 Markdown 可按章节追溯来源任务和复核者。「转为代码实施计划」在房间没有席位时先自动组队，再用目标和结果起草计划。除非符合[自动批准](backend-and-providers.zh.md#自动模式)的条件，执行需要用户批准。合入始终由用户操作。
 
 ## 模型与 CLI 设置
 
@@ -48,7 +49,7 @@ React 在 [FlowGraph.tsx](../ui/src/features/convergence/FlowGraph.tsx) 中用 S
 
 [AddCustomProvider](../ui/src/features/settings/AddCustomProvider.tsx) 和 [AddCustomProviderView](../hosts/macos/Sources/RoundtableMac/App/AddCustomProviderView.swift) 提供 OpenRouter、DeepSeek、SiliconFlow、Ollama、vLLM / LiteLLM 等 HTTP 预设，以及 OpenCode、Aider 和通用标准输入模板。切换预设会清空密钥。两个编辑器都会保留引号内的空格，将 `{model}` 和 `{prompt}` 原样交给引擎。CLI 可选择 `stdin` 或 `arg`，并指定密钥环境变量（`apiKeyEnv`）。手动模型列表对应 `customModels`，厂商分组用于跨公司复核。保存或确认移除（`providers.remove`）后，添加成员时即可看到更新后的入口列表。
 
-「高级席位」是另一个设置页，用于添加、暂停、修改席位，套用预设并设置项目权限。React 实现在 [SeatsSettings.tsx](../ui/src/features/members/SeatsSettings.tsx)，SwiftUI 实现在 [SeatsSettingsView.swift](../hosts/macos/Sources/RoundtableMac/App/SeatsSettingsView.swift)。只有权限超出只读时，顶栏才显示徽章，点击即可打开此页。
+「高级席位」是另一个设置页，用于添加、暂停、修改席位，套用预设并设置项目权限。React 实现在 [SeatsSettings.tsx](../ui/src/features/members/SeatsSettings.tsx)，SwiftUI 实现在 [SeatsSettingsView.swift](../hosts/macos/Sources/RoundtableMac/App/SeatsSettingsView.swift)。只有权限超出只读时，顶栏才显示徽章，点击即可打开此页。免人工批准的复选框排在最前，没有项目时也能使用。勾选时需要确认，取消勾选立即生效。
 
 ## macOS 应用
 
@@ -244,12 +245,14 @@ Orca 的 `panel.tsx` 初始值为 `system`。面板和 Worker 都使用 `sidebar
 - 模型的文字只作为 React 子节点输出，Markdown 使用 `components/Markdown.tsx`。不要使用 `dangerouslySetInnerHTML` 或 `innerHTML`。
 - `.ts` 文件不要引用 `.tsx`。根目录的 `tsconfig.json` 会检查 `.ts` 文件，但没有开启 JSX。
 
-### 计划页的两个部件
+### 计划页的部件
 
+- `ApprovalGate.tsx`：显示审稿结果、敏感路径提示、返工上限，以及免人工批准设置的入口。`TaskAttempts.tsx` 列出任务之前的各稿。任务卡片和依赖图节点显示当前是第几稿。
+- `metadata.automation` 只由 `state/automation.ts` 解析，`automation-text.ts` 把阶段和记录转成文字。界面如实显示引擎的结论，不重复判断批准条件。
 - `DiffViewer.tsx`：文件列表，以及双栏、单栏两种显示。解析在 `diff-parser.ts` 和 `split-diff.ts`，表格在 `DiffTables.tsx`。
 - `TaskGraphView.tsx`：用 SVG 绘制依赖图。分层和坐标由 `task-graph.ts` 的纯函数计算。选中的任务保存在 `PlanTasks.tsx`：点节点或卡片标题，两处会一起高亮，与直接上下游之间的连线也会高亮。依赖图只横向滚动，纵向滚轮仍然滚动页面。
 
-对应的 Swift 实现是 `DiffParser.swift`、`NativeDiffViewer.swift`、`TaskGraphLayout.swift` 和 `TaskDAGCanvasView.swift`。macOS 端另有逐列移动依赖图的按钮。
+对应的 Swift 实现是 `ApprovalGate.swift`、`TaskAttemptsView.swift`、`AutomationView.swift`、`DiffParser.swift`、`NativeDiffViewer.swift`、`TaskGraphLayout.swift` 和 `TaskDAGCanvasView.swift`。macOS 端另有逐列移动依赖图的按钮。
 
 ### 密集文字中的步骤
 

@@ -48,6 +48,7 @@ import Testing
         let payload = await log.last("studio.command")?["payload"]
         #expect(payload == .object([
             "action": "decide_blocked_task", "room": "a", "task_id": "*", "choice": "retry", "note": .string(note),
+            "auto": false,
         ]))
         #expect(store.draft.blockedNote.trimmed.isEmpty)
     }
@@ -61,7 +62,7 @@ import Testing
         try await store.rewritePlan()
         let payload = await log.last("studio.command")?["payload"]
         #expect(payload == .object([
-            "action": "revise_draft", "room": "a", "repo": "/w/app", "change": .string(note),
+            "action": "revise_draft", "room": "a", "repo": "/w/app", "change": .string(note), "auto": false,
         ]))
         #expect(store.draft.blockedNote.isEmpty)
     }
@@ -97,7 +98,10 @@ import Testing
         #expect(plan.blockedTasks == ["a", "b"] && plan.blockedReason == "测试失败")
         #expect(!plan.canDrop("a") && plan.canDrop("b") && !plan.canDrop("c"))
         let stopped = try #require(PlanView(try Fixtures.snapshot(plan: tasks("stopped"))))
-        #expect(stopped.blockedTasks.isEmpty && !stopped.canDrop("b"))
+        // Turning automatic mode off can stop a plan that already has a blocked task.
+        #expect(stopped.blockedTasks == ["a", "b"] && stopped.canDrop("b"))
+        let running = try #require(PlanView(try Fixtures.snapshot(plan: tasks("running"))))
+        #expect(running.blockedTasks.isEmpty && !running.canDrop("b"))
     }
 
     @Test(arguments: [RecoveryScope.unpassed, .charter], ["", "用 p95"])

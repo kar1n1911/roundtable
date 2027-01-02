@@ -46,7 +46,7 @@ data: {"type":"room.updated","room":"main"}
 
 ## RPC 方法
 
-请求体为 `{"method", "params"}`：
+请求体包含 `method` 和 `params` 两个字段。
 
 ```sh
 curl -s http://127.0.0.1:4317/api/rpc \
@@ -250,14 +250,16 @@ curl -s http://127.0.0.1:4317/api/rpc \
 
 | `action` | 其他字段 | 说明 |
 |---|---|---|
-| `generate_draft` | `repo`、`goal`、`test_runner` | 完成后才返回，可能需要几分钟。`test_runner` 为空字符串时自动识别 |
-| `revise_draft` | `repo`、`change` | 同上。`draft` 状态要求 `change` 不为空。计划为 `blocked`、`failed` 或 `stopped` 时，`change` 是可选备注，旧草案没有 `spec` 也能重写 |
-| `approve` | `repo`、`version`、`spec_hash` | 与当前草案完全一致才会执行 |
-| `decide_blocked_task` | `task_id`、`choice`：`retry` 或 `drop`，可选 `note` | `retry` 继续执行受阻任务，保留已集成的提交，并把上次失败原因和 `note` 交给执行者与复核者。`task_id` 为 `*` 时重试全部受阻任务。`drop` 需要具体编号，且没有其他任务依赖它 |
+| `generate_draft` | `repo`、`goal`、`test_runner`，可选 `auto`、`source_run_id` | 完成后才返回，可能需要几分钟。`test_runner` 为空字符串时自动识别。`source_run_id` 是目标所来自的收敛运行 |
+| `revise_draft` | `repo`、`change`，可选 `auto` | 同上。`draft` 状态要求 `change` 不为空。计划为 `blocked`、`failed` 或 `stopped` 时，`change` 是可选备注，旧草案没有 `spec` 也能重写 |
+| `approve` | `repo`、`version`、`spec_hash`，可选 `auto` | 与当前草案完全一致才会执行。计划为 `stopped` 或 `blocked`、分支仍是 `building` 且没有受阻任务时，用它继续执行 |
+| `decide_blocked_task` | `task_id`、`choice`：`retry` 或 `drop`，可选 `note`、`auto` | 计划须为 `blocked` 或 `stopped`。`retry` 恢复返工次数，继续执行受阻任务，保留已集成的提交，并把上次失败原因和 `note` 交给执行者与复核者。`task_id` 为 `*` 时重试全部受阻任务。`drop` 需要具体编号，且没有其他任务依赖它 |
 | `stop` | | 停止起草或执行 |
 | `fast_forward_merge` | `version` | 本地快进合入 |
 
 `repo` 必须等于房间关联的项目路径。
+
+`auto` 默认为 false，只在房间开启自动模式时生效。它让引擎审阅草案，并使用更高的返工上限。见[自动模式](backend-and-providers.zh.md#自动模式)。
 
 ### member
 
@@ -284,6 +286,7 @@ curl -s http://127.0.0.1:4317/api/rpc \
 | `open_directory` | `path`、`create_mode` | `create_mode` 为 `existing`、`create_empty_folder` 或 `init_git_repo`，返回该项目的房间 |
 | `switch_room` | `room` | 当前房间只保存在后台内存中，重启后回到 `main` |
 | `set_permission` | `permission`：`read`、`workspace` 或 `full` | |
+| `set_auto_mode` | 可选 `enabled`、`allow_auto_approve` | `enabled` 属于该房间，`allow_auto_approve` 对所有房间生效。省略的字段保持不变。两项默认为 false，重启后保留 |
 
 ## RoomSnapshot
 
@@ -297,16 +300,34 @@ curl -s http://127.0.0.1:4317/api/rpc \
 }
 ```
 
-`metadata.study` 和 `metadata.plan` 没有 Rust 实体类型，由 `rt-server` 直接写入。
+`metadata.study`、`metadata.plan` 和 `metadata.automation` 没有 Rust 实体类型，由 `rt-server` 直接写入。`automation` 始终存在。
 
 | 字段 | 内容 |
 |---|---|
 | `study` | `round`、`question`、`phase`、`mode`、`participants`、`editor`、`budget`、`source`、`failed`、`incomplete`、`staffing`（选人理由）、`published`（已公开的阶段）、`seats[]`（`who`、`state`） |
-| `plan` | `version`、`status`、`goal`（用户原话）、`spec`、`specHash`、`repo`、`runner`、`base`、`target`、`branch`、`tasks[]`、`error`、`forecast` |
+| `plan` | `version`、`status`、`goal`（用户原话）、`spec`、`specHash`、`repo`、`runner`、`base`、`target`、`branch`、`tasks[]`、`error`、`forecast`、`automation`（保存的推进状态，含 `sourceRunId`） |
+| `automation` | `enabled`、`allowAutoApprove`、`state`、`phase`、`taskId`、`attempt`、`attemptLimit`、`repairsUsed`、`repairLimit`、`callsUsed`、`elapsedMs`、`draftReview`、`log[]`、`needsUser`、`approval` |
 
 - 研究阶段：`answer`、`review`、`verify`、`summary`、`done`、`cancelled`。
 - 计划状态：`planning`、`draft`、`running`、`blocked`、`done`、`stopped`、`failed`、`cancelled`。
 - 交付分支状态：`building`、`open`、`merged`。
+
+### 计划中的任务
+
+`plan.tasks[]` 的每一项有 `id`、`state`、`attempt`、`attempts[]` 和 `notes[]`，需要时还有 `feedback`、`error` 和 `awaitingDecision`。引擎还没处理到的任务没有对应的项。
+
+- 任务状态：`pending`、`working`、`interrupted`、`blocked`、`waiting_dependency`、`integrated`、`dropped`。
+- `attempts[]` 每项有 `attempt`、`state`（`integrated`、`failed` 或 `interrupted`）、`calls`、`elapsedMs` 和 `digest`，未成功时另有 `kind`、`error` 和 `fingerprint`。
+- `kind`：`temporary`、`format`、`implementation`、`check`、`test`、`review`、`defect`、`environment`、`quota`、`login`、`safety`。
+- `notes[]` 是不影响通过的复核建议。
+
+### 自动推进字段
+
+- `state` 取自计划状态。没有计划时为 `idle`，计划为 `draft`、`blocked`、`failed` 或 `stopped` 时为 `awaiting_user`。
+- 计划推进期间，`phase` 为 `planning`、`draft_review`、`baseline`、`implementing`、`repairing` 或 `reviewing`。自动批准前核对条件时，计划状态仍是 `draft`，但 `state` 为 `planning`，`phase` 为 `preflight`。
+- `draftReview` 有 `author`、`authorModel`、`authorProvider`、`reviewer`、`model`、`reviewerProvider`、`verdict`（`OK`、`OK_WITH_NOTES` 或 `DISPUTE`）、`notes`、`sensitive` 和 `specHash`。没有经过独立审稿时为空。
+- `approval` 有 `by`（`user` 或 `auto`）、`specHash` 和 `base`，自动批准时另有 `reviewer`。
+- `attemptLimit` 是每项任务的稿数上限，包含首稿。`repairsUsed` 和 `repairLimit` 是整个计划的返工次数和上限。
 
 ## 修改协议时的同步清单
 
@@ -318,7 +339,8 @@ curl -s http://127.0.0.1:4317/api/rpc \
 | 实体 | `crates/rt-protocol/src/entities.rs` | `ui/src/protocol/types.ts` | `Models/Entities.swift`、`Research.swift`、`Catalog.swift` |
 | 命令 | `crates/rt-protocol/src/rpc.rs` | `ui/src/protocol/commands.ts` | `Models/StudioCommand.swift` |
 | RPC 方法 | `crates/rt-server/src/rpc.rs` | `ui/src/protocol/rpc.ts` | `Engine/RpcMethods.swift` |
-| `metadata.study`、`metadata.plan` | `crates/rt-server/src/studies.rs`、`plans.rs`、`drafting.rs` | `ui/src/state/room-views.ts` | `Models/StudyView.swift`、`PlanView.swift` |
+| `metadata.study`、`metadata.plan` | `crates/rt-server/src/studies.rs`、`plans.rs`、`drafting.rs`、`repairs.rs` | `ui/src/state/room-views.ts` | `Models/StudyView.swift`、`PlanView.swift` |
+| `metadata.automation` | `crates/rt-server/src/automation.rs`、`draft_review.rs` | `ui/src/state/automation.ts` | `Models/AutomationView.swift` |
 
 macOS 一列的路径相对于 `hosts/macos/Sources/RoundtableMac/`。
 
@@ -353,11 +375,15 @@ macOS 一列的路径相对于 `hosts/macos/Sources/RoundtableMac/`。
 - 字符串包括 `room`、`project`、`goal`、`kind`、`round`、`change`、`body`、`who`、`op`、`operation` 和 `member`。`permission` 是字符串，取 `read`、`workspace` 或 `full`。
 - `seconds`、`budget`、`id`、`after` 为整数，`participants` 为字符串数组，`recover` 和 `replace` 为布尔值。
 
-**选择房间**　传 `room`、`project`，或都不传。`project` 可以是绝对路径，首次使用会登记该目录；也可以是已登记且不重名的目录名。都不传时使用 `main`，不会根据客户端的工作目录判断。
+### 房间选择与分流
+
+传 `room`、`project`，或都不传。`project` 可以是绝对路径，首次使用会登记该目录；也可以是已登记且不重名的目录名。都不传时使用 `main`，不会根据客户端的工作目录判断。
 
 **`goal` 的分流**　`kind` 为 `plan` 时起草计划。省略 `kind` 时，房间有项目且文字中含有「实现」「添加」「修改」「修复」「重构」等词，才会起草计划，其他情况发起研究。已有待批准的草案时会拒绝，经用户同意后传 `replace: true`。
 
-**轮次标识**　计划为 `plan-<版本>`，讨论为 `discussion-<序号>`，研究为 UUID。`goal` 起草计划时要等草案完成才返回，状态为 `needs_approval`。
+### 轮次标识与结果
+
+计划为 `plan-<版本>`，讨论为 `discussion-<序号>`，研究为 UUID。`goal` 起草计划时要等草案完成才返回，状态为 `needs_approval`。
 
 **`wait_result` 的状态**　`pending` 表示仍在进行，应继续等待同一轮，不要重新发起。有些客户端的工具调用时限为 60 秒，`seconds` 应低于客户端的时限。返回的计划不含检查脚本。
 
@@ -365,7 +391,7 @@ macOS 一列的路径相对于 `hosts/macos/Sources/RoundtableMac/`。
 
 ### 权限边界
 
-- **MCP 不能批准计划、决定受阻的任务或合并分支。** 没有对应的工具，`crates/rt-server/src/tests/transport.rs` 的 `mcp_boundary` 会检查这一点。新增工具时要保持这条边界。
+- **MCP 不能批准计划、决定受阻的任务、合并分支或开启自动模式。** 经 MCP 发起的草案总是等待用户，房间开着自动模式也一样。传入 `auto` 会报错。没有对应的工具，`crates/rt-server/src/tests/transport.rs` 的 `mcp_boundary` 会检查这一点。新增工具时要保持这条边界。
 - `permission` 参数只核对房间当前的权限，不一致就报错，不会改变权限。
 
 MCP 进程直接打开数据库，不需要后台在线。由它发起的研究只在该进程中运行：界面能看到进度，但重试和跳过要用 `research_control`。客户端关闭并结束这个进程后，研究也随之中断。

@@ -117,6 +117,7 @@ pub fn accept(
     Job(stage, j, i): Job,
     raw: String,
     ms: u64,
+    auto_mode: bool,
 ) -> Result<(&'static str, &'static str)> {
     let node = &s.nodes[j];
     let name = node.meta.name.clone();
@@ -217,7 +218,20 @@ pub fn accept(
                 critique,
                 duration_ms: ms,
             });
-            if verdict == "DISPUTE" && a.attempt < 2 {
+            let limit = if auto_mode { 4 } else { 2 };
+            let stalled = w.attempts.len() >= 3
+                && w.attempts.windows(2).rev().take(2).all(|pair| {
+                    pair[0].output_markdown.trim() == pair[1].output_markdown.trim()
+                        || pair[0]
+                            .review
+                            .as_ref()
+                            .zip(pair[1].review.as_ref())
+                            .is_some_and(|(x, y)| {
+                                !x.critique.is_empty() && x.critique == y.critique
+                            })
+                });
+            let a = w.attempts.last().unwrap();
+            if verdict == "DISPUTE" && a.attempt < limit && !stalled {
                 w.phase = "RevisionNeeded".into();
                 "RevisionNeeded"
             } else {
@@ -234,3 +248,6 @@ pub fn accept(
     };
     Ok((reason, "WorkItem"))
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,14 +1,14 @@
 use crate::{
     AppService,
     plans::{Branch, Plan},
-    service::request,
 };
 use anyhow::{Context, Result, ensure};
 use rt_infra::git::GitRepo;
-use rt_plan::{runner, scheduler::*, schema};
-use rt_protocol::{effort::WorkloadStage, *};
-use serde_json::json;
-use std::path::{Path, PathBuf};
+use rt_plan::{scheduler::*, schema};
+use rt_protocol::*;
+
+use rt_infra::storage::PlanLease;
+use std::path::Path;
 use tokio::sync::MutexGuard;
 use tokio_util::sync::CancellationToken;
 // Own the cancellation slot through git preflight and execution, including early exits.
@@ -16,30 +16,31 @@ struct Execution {
     service: AppService,
     room: String,
     cancel: CancellationToken,
+    lease: Option<PlanLease>,
 }
 impl Drop for Execution {
     fn drop(&mut self) {
-        self.service.plans.lock().remove(&self.room);
+        let mut plans = self.service.plans.lock();
+        drop(self.lease.take());
+        plans.remove(&self.room);
+        drop(plans);
         self.service.notify(&self.room);
     }
 }
 impl AppService {
-    pub(crate) async fn decide(
+    pub(crate) async fn start_plan(
         &self,
-        room: &str,
-        id: &str,
-        choice: PlanTaskDecision,
-        note: &str,
+        mut plan: Plan,
         guard: MutexGuard<'_, ()>,
+        lease: PlanLease,
     ) -> Result<()> {
-        let mut plan = self.load_plan(room)?;
-        plan.decide(id, choice, note)?;
-        if plan.tasks.iter().any(|t| t["state"] == "blocked") {
-            return self.save_plan(&plan);
-        }
-        self.start_plan(plan, guard).await
-    }
-    pub(crate) async fn start_plan(&self, mut plan: Plan, guard: MutexGuard<'_, ()>) -> Result<()> {
+        plan.automation.lease_revision = lease.revision;
+        let execution = Execution {
+            lease: Some(lease),
+            service: self.clone(),
+            room: plan.room.clone(),
+            cancel: self.plans.lock().entry(plan.room.clone()).or_default().clone(),
+        };
         schema::validate(Path::new(&plan.repo), &mut plan.spec, false)?;
         ensure!(
             schema::spec_hash(&plan.spec, &plan.base, &plan.runner)? == plan.spec_hash,
@@ -47,20 +48,16 @@ impl AppService {
         );
         let members = self.enabled_members(&plan.room)?;
         let git = GitRepo::new(&plan.repo);
-        let execution = Execution {
-            service: self.clone(),
-            room: plan.room.clone(),
-            cancel: CancellationToken::new(),
-        };
-        self.plans
-            .lock()
-            .insert(plan.room.clone(), execution.cancel.clone());
         drop(guard);
         let head = tokio::select! {
             _ = execution.cancel.cancelled() => anyhow::bail!("计划已停止"),
             head = git.snapshot_head() => head?,
         };
-        ensure!(head == plan.base, "基线已变化");
+        ensure!(
+            head == plan.base && git.command(&["branch", "--show-current"]).await? == plan.target,
+            "基线已变化"
+        );
+        ensure!(!execution.cancel.is_cancelled(), "计划已停止");
         if plan.branch.is_none() {
             let quotas = self.quota.read().clone();
             let configs = rt_providers::config::load(&self.data_dir)?;
@@ -81,6 +78,20 @@ impl AppService {
                 target: plan.target.clone(),
             });
         }
+        if plan.status == "draft" && plan.automation.approval["by"] == "auto" {
+            ensure!(
+                crate::draft_review::still_independent(&plan.automation.draft_review, &members),
+                "审稿成员已变化"
+            );
+            ensure!(
+                !plan.target.is_empty() && git.command(&["status", "--porcelain"]).await?.is_empty(),
+                "自动批准需要干净的项目分支"
+            );
+            ensure!(
+                self.state.automation(&plan.room)? == (true, true),
+                "自动批准已关闭"
+            );
+        }
         plan.status = "running".into();
         plan.error.clear();
         self.save_plan(&plan)?;
@@ -90,7 +101,7 @@ impl AppService {
             let result = service.build(&mut plan, &members, cancel).await;
             if let Err(error) = result {
                 plan.error = error.to_string();
-                plan.status = if cancel.is_cancelled() {
+                plan.status = if cancel.is_cancelled() || plan.error.starts_with("自动模式已关闭") {
                     "stopped"
                 } else {
                     "blocked"
@@ -115,98 +126,31 @@ impl AppService {
         let git = GitRepo::new(&plan.repo);
         let path = std::env::temp_dir().join(branch.name.replace('/', "-"));
         if !path.exists() {
-            git.create_worktree(&path, &branch.name, &plan.base).await?;
+            let reference = format!("refs/heads/{}", branch.name);
+            if let Ok(commit) = git.command(&["rev-parse", "--verify", &reference]).await {
+                ensure!(commit == branch.commit, "交付分支已变化");
+                git.command(&[
+                    "worktree",
+                    "add",
+                    path.to_str().context("工作树路径无效")?,
+                    &branch.name,
+                ])
+                .await?;
+            } else {
+                ensure!(branch.commit == plan.base, "交付分支不存在");
+                git.create_worktree(&path, &branch.name, &plan.base).await?;
+            }
         }
         let checkout = GitRepo::new(&path);
         ensure!(
             checkout.snapshot_head().await? == branch.commit
                 && checkout.command(&["branch", "--show-current"]).await? == branch.name
-                && checkout
-                    .command(&["status", "--porcelain"])
-                    .await?
-                    .is_empty(),
+                && checkout.command(&["status", "--porcelain"]).await?.is_empty(),
             "工作树已变化"
         );
-        for index in schema::order(&plan.spec)? {
-            let task = &plan.spec.tasks[index];
-            if plan.tasks.iter().any(|item| item["id"] == task.id) {
-                continue;
-            }
-            ensure!(!cancel.is_cancelled(), "计划已停止");
-            let outcome = self
-                .execute_task(
-                    &path,
-                    task,
-                    &plan.runner,
-                    members,
-                    cancel,
-                    plan.notes.get(&task.id),
-                )
-                .await;
-            match outcome {
-                Ok(commit) => {
-                    plan.branch.as_mut().unwrap().commit = commit;
-                    plan.tasks.push(json!({"id":task.id,"state":"integrated"}));
-                    self.save_plan(plan)?;
-                }
-                Err(error) => {
-                    plan.tasks.push(json!({"id":task.id,"state":"blocked","error":error.to_string(),"awaitingDecision":true}));
-                    return Err(error);
-                }
-            }
-        }
+        self.run_tasks(plan, members, &path, cancel).await?;
         git.remove_worktree(&path).await?;
         plan.branch.as_mut().unwrap().state = "open".into();
         Ok(())
-    }
-    async fn execute_task(
-        &self,
-        path: &Path,
-        task: &PlanTaskSpec,
-        runner: &str,
-        members: &[MemberRecord],
-        cancel: &CancellationToken,
-        retry: Option<&runner::TaskRetryContext>,
-    ) -> Result<String> {
-        let quotas = self.quota.read().clone();
-        let worker = worker_for(members, &quotas, task, true).context("执行者额度不足")?;
-        let configs = rt_providers::config::load(&self.data_dir)?;
-        let reviewer = assign_with_config(
-            members,
-            &quotas,
-            TaskKind::Review,
-            Some(worker),
-            true,
-            &configs,
-        )
-        .context("复核者额度不足")?;
-        let commit = runner::run_task_with_context(
-            path,
-            task,
-            runner,
-            cancel,
-            retry,
-            |root, review, prompt| {
-                let member = if review { reviewer } else { worker };
-                let mut call = request(
-                    member,
-                    PathBuf::from(root),
-                    prompt,
-                    WorkloadStage::Implementation,
-                );
-                if !review {
-                    call.permission = WorkspacePermission::Workspace;
-                }
-                self.invoke(member, call, cancel.clone())
-            },
-        )
-        .await?;
-        let mut readings = self.quota.write();
-        for (seat, work) in [(worker, kind(task)), (reviewer, TaskKind::Review)] {
-            if let Some(reading) = readings.get_mut(&seat.who) {
-                reading.remaining_percent -= rt_providers::profile(&seat.runtime).cost[&work];
-            }
-        }
-        Ok(commit)
     }
 }

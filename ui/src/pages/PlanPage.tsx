@@ -3,15 +3,18 @@ import { useIsDrafting, useSnapshot, useStudio } from '../app/studio'
 import { PageFrame } from '../components/PageFrame'
 import { StepText } from '../components/StepText'
 import { hasSteps, splitSteps } from '../components/step-text'
-import { Badge, Button, Card, Disclosure, Hint, Prose, Row, Warning } from '../components/ui'
+import { FailureText } from '../components/FailureText'
+import { Badge, Button, Disclosure, Hint, Prose, Row } from '../components/ui'
 import { PLAN_STATE_LABELS } from '../features/labels'
+import { AutoModeSwitch } from '../features/automation/AutoModeSwitch'
+import { AutomationLine } from '../features/automation/AutomationLine'
+import { ApprovalGate } from '../features/plan/ApprovalGate'
 import { DraftingBanner, RevisionForm } from '../features/plan/DraftForms'
 import { BlockedGate } from '../features/plan/BlockedGate'
 import { PlanDelivery } from '../features/plan/PlanDelivery'
 import { isReplaceable } from '../features/plan/plan-drafting'
 import { needsRecovery } from '../features/plan/plan-recovery'
 import { PlanTasks } from '../features/plan/PlanTasks'
-import { engineText } from '../state/errors'
 import { type PlanView, readPlan, readStudy } from '../state/room-views'
 import { t } from '../i18n'
 
@@ -41,7 +44,7 @@ function PlanConstraints({ constraints }: { constraints: string }) {
   )
 }
 
-function PlanHeader({ plan }: { plan: PlanView }) {
+function PlanHeader({ plan, isDrafting }: { plan: PlanView; isDrafting: boolean }) {
   const { controller, confirm } = useStudio()
   const { room, online } = useSnapshot()
   const askToStop = () =>
@@ -61,15 +64,18 @@ function PlanHeader({ plan }: { plan: PlanView }) {
           {PLAN_STATE_LABELS[plan.status] ?? plan.status}
         </Badge>
         <span className="flex-1" />
+        <AutoModeSwitch />
         {plan.status === 'running' && (
           <Button variant="danger" icon="stop" disabled={!online} onPress={askToStop}>
             {t('停止执行')}
           </Button>
         )}
       </Row>
+      {/* While a plan is drafted, the banner above has the line. */}
+      {!isDrafting && <AutomationLine />}
       {goal && <PlanGoal goal={goal} />}
       {spec?.constraints.trim() && <PlanConstraints constraints={spec.constraints} />}
-      {plan.error && <Warning>{engineText(plan.error)}</Warning>}
+      {plan.error && <FailureText text={plan.error} />}
       {plan.notice && <Hint>{plan.notice}</Hint>}
       {spec && originalIdea && originalIdea !== spec.goal && (
         <Disclosure summary={t('最初的想法')}>
@@ -77,35 +83,6 @@ function PlanHeader({ plan }: { plan: PlanView }) {
         </Disclosure>
       )}
     </header>
-  )
-}
-
-function ApprovalGate({ plan, repo }: { plan: PlanView; repo: string }) {
-  const { controller } = useStudio()
-  const { room, online } = useSnapshot()
-  const isVerifiable = plan.specHash !== ''
-  // The hash ties the approval to exactly the draft shown on this page.
-  const approve = () =>
-    controller.execute({
-      domain: 'plan',
-      payload: { action: 'approve', room, repo, version: plan.version, spec_hash: plan.specHash },
-    })
-  return (
-    <Card attention className="flex flex-col gap-3">
-      <Row className="justify-between">
-        <h3 className="text-[17px]">{t('等你批准')}</h3>
-        {plan.forecast && <span className="font-mono text-xs text-muted">{engineText(plan.forecast)}</span>}
-      </Row>
-      <Hint>
-        {t('批准后，成员会把所列源码、改动和测试日志发送给对应模型，并以你的本机权限运行测试，新代码可访问本机和网络。改动只写入隔离副本，完成后提交到新的本地分支，不会自动推送或合并。')}
-      </Hint>
-      {!isVerifiable && <Warning>{t('草案缺少校验值，暂时不能批准，请重新起草。')}</Warning>}
-      <Row>
-        <Button variant="primary" icon="check" disabled={!online || !isVerifiable} onPress={approve}>
-          {t('批准并执行 v{version}', { version: plan.version })}
-        </Button>
-      </Row>
-    </Card>
   )
 }
 
@@ -124,7 +101,7 @@ function PlanContent({ plan, repo, isDrafting }: { plan: PlanView; repo: string;
   const awaitsApproval = plan.status === 'draft' && !isDrafting
   return (
     <>
-      <PlanHeader plan={plan} />
+      <PlanHeader plan={plan} isDrafting={isDrafting} />
       {awaitsApproval && <ApprovalGate plan={plan} repo={repo} />}
       {needsRecovery(plan) && !isDrafting && <BlockedGate plan={plan} repo={repo} />}
       {plan.status === 'done' && <PlanDelivery plan={plan} />}

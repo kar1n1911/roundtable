@@ -107,23 +107,31 @@ pub enum ResearchCommand {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum PlanCommand {
     GenerateDraft {
+        #[serde(default)]
+        auto: bool,
         room: String,
         repo: String,
         goal: String,
         test_runner: String,
     },
     ReviseDraft {
+        #[serde(default)]
+        auto: bool,
         room: String,
         repo: String,
         change: String,
     },
     Approve {
+        #[serde(default)]
+        auto: bool,
         room: String,
         repo: String,
         version: u32,
         spec_hash: String,
     },
     DecideBlockedTask {
+        #[serde(default)]
+        auto: bool,
         room: String,
         task_id: String,
         choice: PlanTaskDecision,
@@ -197,6 +205,12 @@ pub enum WorkspaceCommand {
     },
     SwitchRoom {
         room: String,
+    },
+    SetAutoMode {
+        room: String,
+        enabled: Option<bool>,
+        #[serde(alias = "allowAutoApprove")]
+        allow_auto_approve: Option<bool>,
     },
     SetPermission {
         room: String,

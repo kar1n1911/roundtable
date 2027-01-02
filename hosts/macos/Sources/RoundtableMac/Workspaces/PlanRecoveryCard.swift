@@ -8,18 +8,30 @@ struct PlanRecoveryCard: View {
 
     var body: some View {
         @Bindable var store = store
+        let approve: @MainActor () async throws -> Void = { try await store.approve(plan) }
+        let resume = plan.canResume ? approve : nil
         RecoveryCard(
-            title: title, detail: Labels.diagnostic(plan.blockedReason), items: plan.blockedTasks,
+            title: title, detail: plan.blockedReason, tried: plan.triedText(store.automation), items: plan.blockedTasks,
             note: $store.draft.blockedNote,
-            placeholder: tr(
-                "备注（可选）：补充修改说明、实现要求或复核边界…", "Optional note: add fix instructions or review constraints…"),
+            placeholder: plan.canResume
+                ? tr(
+                    "备注（可选）：重新写方案时的补充要求，继续执行不使用备注…",
+                    "Optional note for a rewrite. Resuming does not use it…")
+                : tr(
+                    "备注（可选）：补充修改说明、实现要求或复核边界…", "Optional note: add fix instructions or review constraints…"),
             rewriteTitle: tr("重新写整个方案", "Rewrite Entire Plan"),
             isDisabled: store.submitting.contains(store.room),
-            onSelect: onSelect, onFix: store.retryBlockedTasks, onRewrite: store.rewritePlan)
+            onSelect: onSelect, onFix: store.retryBlockedTasks,
+            onResume: resume, onRewrite: store.rewritePlan)
     }
 
     private var title: String {
-        switch plan.status {
+        if plan.canResume {
+            return plan.status == "stopped"
+                ? tr("计划已停止 · 可以继续执行", "Plan stopped · You can resume it")
+                : tr("计划未能继续 · 处理后可以继续执行", "Plan could not go on · Resume it once the cause is fixed")
+        }
+        return switch plan.blockedTasks.isEmpty ? plan.status : "blocked" {
         case "blocked": tr("复核未通过 · 选择处理方式", "Review did not pass · Choose how to proceed")
         case "stopped": tr("计划已停止 · 可以重新写方案", "Plan stopped · You can rewrite it")
         default: tr("计划未能完成 · 可以重新写方案", "Plan did not complete · You can rewrite it")
@@ -30,9 +42,9 @@ struct PlanRecoveryCard: View {
 extension PlanView {
     var needsRecovery: Bool { ["blocked", "failed", "stopped"].contains(status) }
 
-    /// Tasks that wait for the user. None once the plan itself has ended.
+    /// Tasks that wait for the user. A plan can also be stopped while one of its tasks is blocked.
     var blockedTasks: [String] {
-        guard status == "blocked" else { return [] }
+        guard ["blocked", "stopped"].contains(status) else { return [] }
         return tasks.map(\.id).filter { progress[$0]?.state == "blocked" || progress[$0]?.awaitsDecision == true }
     }
 
@@ -43,6 +55,14 @@ extension PlanView {
         guard error.isEmpty else { return "" }
         let first = blockedTasks.compactMap { progress[$0] }.first
         return [first?.question, first?.error].compactMap { $0 }.first { !$0.trimmed.isEmpty } ?? ""
+    }
+
+    /// What the team tried before the plan came to the user. Empty for plans without a record.
+    func triedText(_ automation: AutomationView) -> String {
+        let count = blockedTasks.reduce(0) { $0 + (progress[$1]?.attempts.count ?? 0) }
+        guard count > 0 else { return "" }
+        let used = "\(automation.repairsUsed)/\(automation.repairLimit)"
+        return tr("已尝试 \(count) 稿，本计划返工 \(used) 次。", "Attempts so far: \(count). Repairs in this plan: \(used).")
     }
 
     /// Other tasks build on the result of a task, so only one that nothing needs can be dropped.

@@ -8,6 +8,7 @@ English: [backend-and-providers.md](backend-and-providers.md)
 - [存储](#存储)
 - [并发与锁](#并发与锁)
 - [计划的执行过程](#计划的执行过程)
+- [自动模式](#自动模式)
 - [新增模型入口](#新增模型入口)
 - [环境变量](#环境变量)
 
@@ -76,8 +77,10 @@ English: [backend-and-providers.md](backend-and-providers.md)
 | `schema.rs` | 路径安全检查、拓扑排序、读写冲突检查、`spec_hash` |
 | `scheduler.rs` | 执行者与复核者的选择、时长预估 |
 | `sandbox.rs` | 导出隔离副本，用文件摘要找出改动 |
-| `gates.rs` | 运行验收检查和项目测试 |
-| `runner.rs` | 一个任务从实现、检查、复核到提交的过程 |
+| `gates.rs` | 运行验收检查、项目测试和基线测试 |
+| `baseline.rs` | 对比当前失败的测试与计划开始前已失败的测试 |
+| `failure.rs` | 失败分类、复核结论、日志截断和密钥脱敏 |
+| `runner.rs` | 任务的一稿，从实现、检查、复核到提交 |
 | `delivery.rs` | 交付的 diff 和本地合入 |
 | `collaboration.rs` | 执行者之间的协作请求。有测试，还没有接入执行流程 |
 
@@ -113,8 +116,11 @@ English: [backend-and-providers.md](backend-and-providers.md)
 | `http_rpc.rs` | HTTP、SSE、静态文件、后台租约和退出信号 |
 | `discussion.rs` | 发言、调用被选中的成员、应用成员的动作 |
 | `studies.rs` | 发起研究并保存进度 |
-| `drafting.rs`、`plans.rs` | 起草、修改、审批和合入计划 |
-| `execution.rs` | 执行已批准的计划 |
+| `drafting.rs`、`draft.rs`、`plans.rs` | 起草、修改、审批和合入计划 |
+| `plan_recovery.rs` | 重试或放弃受阻任务，重写失败的计划 |
+| `execution.rs` | 启动和继续已批准的计划 |
+| `repairs.rs`、`attempt.rs` | 任务循环、返工上限，以及每一稿的席位 |
+| `automation.rs`、`draft_review.rs` | 自动模式状态、带重试的模型调用、草案的独立审稿 |
 | `mcp_stdio.rs`、`tools.rs` | MCP 的收发与 11 个工具 |
 | `config.rs` | 检测并写入外部客户端的 MCP 配置 |
 
@@ -149,6 +155,7 @@ English: [backend-and-providers.md](backend-and-providers.md)
   scheduler.db          键值存储
   oauth/session.json    ChatGPT 授权，由 1.x 的登录脚本写入
   scratch/              没有项目的房间用它作为工作目录
+  plan-<房间>.lock      由正在起草或执行计划的进程持有
 ```
 
 两个数据库都使用 WAL 模式，等待锁的上限为 5 秒。
@@ -176,6 +183,9 @@ English: [backend-and-providers.md](backend-and-providers.md)
 | `rust/permission/<房间>` | 项目权限，后台启动时全部删除，即恢复只读 |
 | `rust/study/<房间>` | 最近一轮研究的状态 |
 | `rust/plan/<房间>` | 最近一版计划 |
+| `rust/plan-lease/<房间>` | 计划租约的代次 |
+| `rust/automation/<房间>` | 该房间是否开启自动模式 |
+| `rust/automation/allow_auto_approve` | 是否允许自动批准草案，对所有房间生效 |
 | `rust/workflows/<房间>` | 自定义工作流 |
 | `project/<房间>` | 项目路径 |
 | `recent-projects` | 最近打开的 8 个目录 |
@@ -207,29 +217,72 @@ English: [backend-and-providers.md](backend-and-providers.md)
 
 HTTP 后台每 2 秒续约一次，有效期 6 秒，用来保证同一数据目录只有一个后台，否则启动时报「后台已运行」。收到 `SIGTERM` 或 Ctrl+C 时立即释放，可以马上重新启动。被 `SIGKILL` 强制结束时来不及释放，需要等租约过期。
 
+### 计划租约
+
+起草、执行或合入前，进程先锁住 `plan-<房间>.lock`，并把 `rust/plan-lease/<房间>` 中的代次加一。进程退出时，操作系统会释放这把锁。保存时代次已变则报错「计划执行权已变更」，旧进程因此不会覆盖新进程的结果。
+
 ### 重启之后
 
-研究和计划只在发起它的进程中运行，重启后不会继续。残留状态由命令直接清理：`research.cancel` 把研究改为 `cancelled`，`plan.stop` 把计划改为 `stopped`。停止后的计划需要重新起草。
+研究和计划只在发起它的进程中运行，重启后不会自行继续。残留的研究用 `research.cancel` 清理，状态改为 `cancelled`。
+
+计划标为 `running` 或 `planning` 却没有进程持有租约时，下次读取快照会改为 `stopped`，中断的修订则恢复原草案。停止的计划只要分支仍是 `building` 就能继续：用相同的版本和哈希发送 `approve`，有受阻任务时发送 `decide_blocked_task`。已集成的提交会保留，没做完的一稿重新开始，不占用返工次数。
 
 ## 计划的执行过程
 
 `AppService::start_plan` 先核对 `spec_hash` 和当前提交，再预估消耗，然后在后台执行 `build`：
 
 1. 在系统临时目录创建 worktree 和分支 `roundtable/<uuid>`。
-2. 按拓扑顺序逐个执行任务，调用 `rt_plan::runner::run_task`：
+2. 在未改动的代码上运行项目测试。失败时不调用模型，计划直接停下，除非 `spec.repairBaseline` 为 true 或目标中含 `[修复已有测试]`。此时任务之间只允许保留首次运行中已有的失败，交付前须全部通过。
+3. 按拓扑顺序逐个执行任务，`repairs.rs` 为每一稿调用 `rt_plan::runner::run_attempt`：
    1. 在改动前的副本中运行 `checks`，`new` 应失败，`keep` 应通过。
-   2. 导出只含 `inputs` 和 `files` 的副本，让执行者修改。
+   2. 导出只含 `inputs` 和 `files` 的副本，让执行者修改。返工从上一稿开始，并附上未通过的原因。
    3. 核对改动，超出 `files` 即失败。随后固定这些文件的内容。
    4. 在含全部已跟踪文件的副本中放入改动，运行 `checks` 和项目测试。
-   5. 复核者检查固定的内容，回复须以 `[OK]` 开头。
+   5. 复核者检查固定的内容。`[OK]` 为通过，`[OK_WITH_NOTES]` 为通过并把建议记入 `notes`，`[DISPUTE]` 为本稿未通过。
    6. 把固定的内容写回 worktree 并提交。
-3. 全部完成后删除 worktree，保留分支，状态改为 `done`。
+4. 全部完成后删除 worktree，保留分支，状态改为 `done`。
 
-任一步出错，计划变为 `blocked`，保留 worktree，等用户重试或放弃该任务。
+### 返工
 
-草案的限制：1 到 24 个任务，每个任务最多 4 个检查，单个脚本不超过 4000 字符。路径不能指向 `.git`、`.env*` 或 `.roundtable-checks`，也不能经过符号链接。起草时，读写冲突的任务会自动补上依赖；批准时再次校验，有冲突即拒绝。
+| 失败类型 | 处理 |
+|---|---|
+| `implementation`、`check`、`test`、`review` | 带着日志在原任务内返工，直到上限 |
+| `temporary` | 最多再调用两次，仍失败则计划停下。不计入返工 |
+| `format`（复核没有给出结论） | 最多再问复核者两次，仍没有则计划停下 |
+| `defect`、`environment`、`quota`、`login`、`safety` | 计划停下，等待用户 |
+
+- 每项任务在手动模式下返工 1 次，自动模式下 3 次，整个计划最多 8 次。用户在界面中重试后，两个计数都重新开始。
+- 连续三稿的错误相同或内容相同，视为没有进展，提前结束返工。
+- 某项任务用完返工次数后，引擎继续执行不依赖它的任务，依赖它的标为 `waiting_dependency`。最后计划变为 `blocked`。
+- 日志保留末尾 8 KiB，保存或发给模型前先去掉已配置的密钥。
+
+计划为 `blocked` 或 `stopped` 时保留 worktree。
+
+草案的限制：1 到 24 个任务，每个任务最多 8 个检查，单个脚本不超过 4000 字符。起草提示词要求每项任务最多写 4 个检查。路径不能指向 `.git`、`.env*` 或 `.roundtable-checks`，也不能经过符号链接。起草时，读写冲突的任务会自动补上依赖；批准时再次校验，有冲突即拒绝。
 
 执行者只能是 `codex`、`claude` 或 `agy`（见 `scheduler.rs` 的 `assign`）。复核者不能是执行者本人，不同公司的成员优先。
+
+## 自动模式
+
+由两项设置控制，默认都关闭。`enabled` 属于房间。`allowAutoApprove` 对所有房间生效，在设置中开启时需要确认。命令还须带上 `auto: true`，两套界面在开关打开时会带上，MCP 从不带。
+
+开启自动模式后：
+
+- 收敛运行只读，每项任务最多四稿，原为两稿。
+- 草案未通过校验时退回作者，最多两次。手动模式同样如此。
+- 由第二个模型审阅草案。它必须与作者的模型不同，优先选其他公司。`opus` 这类别名或空模型无法证明独立，不符合条件。每次 `[DISPUTE]` 都把草案退回，最多两次。
+- 之后计划停在 `draft` 等用户批准，除非开启了 `allowAutoApprove`。
+
+以下条件全部满足时，引擎才会自行批准草案：
+
+- 两项设置仍然开启，草案仍是引擎刚写出的那一版。
+- 审稿结论为 `OK` 或 `OK_WITH_NOTES`，且其 `specHash` 与草案一致。
+- 作者和审稿者仍在启用，模型没有变化。
+- `files` 和 `inputs` 中没有疑似 CI、发布或部署配置的路径（见 `draft_review.rs` 的 `sensitive`）。
+- 来源收敛运行已完成，每项任务的最后一次复核都是 `OK`。
+- 项目仍在起草时的分支和提交上，工作区没有未提交的修改。
+
+关闭自动模式后，当前这一稿会做完，然后计划变为 `stopped`。用户在手动模式下批准的计划不受影响。合入始终由用户操作。
 
 ## 新增模型入口
 

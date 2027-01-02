@@ -12,6 +12,7 @@ pub(super) struct DraftReservation<'a> {
     pub cancel: CancellationToken,
     pub version: u32,
     finished: bool,
+    transferred: bool,
 }
 
 impl<'a> DraftReservation<'a> {
@@ -21,16 +22,24 @@ impl<'a> DraftReservation<'a> {
         goal: &str,
         repo: &str,
         runner: &str,
+        authorized: bool,
     ) -> Result<Self> {
         let previous = service.state.load_plan_state::<Value>(room)?;
-        let last = previous.as_ref().and_then(|plan| plan["version"].as_u64()).unwrap_or(0);
+        let last = previous
+            .as_ref()
+            .and_then(|plan| plan["version"].as_u64())
+            .unwrap_or(0);
         let version = u32::try_from(last)?.checked_add(1).context("计划版本过大")?;
         let mut pending = json!({
             "room": room, "status": "planning", "version": version, "goal": goal,
             "repo": repo, "testRunner": runner, "runner": runner,
+            "automation":{"authorized":authorized,"phase":"planning"},
             "requestId": uuid::Uuid::new_v4()
         });
-        if let Some(old) = previous.as_ref().filter(|plan| plan["status"] == "draft") {
+        if let Some(old) = previous.as_ref().filter(|plan| {
+            matches!(plan["status"].as_str(), Some("draft" | "blocked" | "stopped"))
+                && plan["spec"].is_object()
+        }) {
             pending["previous"] = old.clone();
             pending["spec"] = old["spec"].clone();
         }
@@ -41,7 +50,16 @@ impl<'a> DraftReservation<'a> {
             return Err(error);
         }
         service.notify(room);
-        Ok(Self { service, room, previous, pending, cancel, version, finished: false })
+        Ok(Self {
+            service,
+            room,
+            previous,
+            pending,
+            cancel,
+            version,
+            finished: false,
+            transferred: false,
+        })
     }
 
     fn owns_snapshot(&self) -> Result<bool> {
@@ -51,7 +69,7 @@ impl<'a> DraftReservation<'a> {
         }))
     }
 
-    pub fn finish(mut self, result: Result<Plan>) -> Result<()> {
+    pub fn finish(&mut self, result: Result<Plan>) -> Result<()> {
         ensure!(self.owns_snapshot()?, "起草已停止或被替换");
         if self.cancel.is_cancelled() {
             anyhow::bail!("起草已停止");
@@ -67,6 +85,11 @@ impl<'a> DraftReservation<'a> {
         Ok(())
     }
 
+    // Execution inherits the same cancellation token without an unowned interval.
+    pub fn transfer(mut self) {
+        self.transferred = true;
+    }
+
     fn interrupt(&mut self, status: &str, error: &str) -> Result<()> {
         let mut record = match self.previous.as_ref() {
             Some(old) if old["status"] == "draft" => old.clone(),
@@ -78,6 +101,9 @@ impl<'a> DraftReservation<'a> {
                 return Ok(());
             }
             _ => {
+                if let Some(current) = self.service.state.load_plan_state::<Value>(self.room)? {
+                    self.pending["automation"] = current["automation"].clone();
+                }
                 self.pending["status"] = json!(status);
                 self.pending.clone()
             }
@@ -96,7 +122,9 @@ impl Drop for DraftReservation<'_> {
         if !self.finished && self.owns_snapshot().unwrap_or(false) {
             let _ = self.interrupt("cancelled", "起草已停止");
         }
-        self.service.plans.lock().remove(self.room);
+        if !self.transferred {
+            self.service.plans.lock().remove(self.room);
+        }
     }
 }
 
@@ -107,9 +135,10 @@ mod tests {
     fn failed_and_dropped_drafts_are_terminal() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let app = AppService::open(dir.path())?;
-        let begin = || DraftReservation::begin(&app, "main", "想法", "repo", "node");
-        let draft = begin()?;
+        let begin = || DraftReservation::begin(&app, "main", "想法", "repo", "node", false);
+        let mut draft = begin()?;
         assert!(draft.finish(Err(anyhow::anyhow!("模型不可用"))).is_err());
+        drop(draft);
         let plan = &app.snapshot("main", 0)?.metadata["plan"];
         assert_eq!(plan["status"], "failed");
         assert_eq!(plan["error"], "模型不可用");

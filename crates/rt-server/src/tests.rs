@@ -120,6 +120,7 @@ async fn approval_and_delivery() -> Result<()> {
     let output = dir.path().join("repo/result.txt");
     let approve = |hash| {
         StudioCommand::Plan(PlanCommand::Approve {
+            auto: false,
             room: room.clone(),
             repo: repo.clone(),
             version: 1,
@@ -166,6 +167,7 @@ async fn drafting_does_not_block_reads_or_other_rooms() -> Result<()> {
     let room = app.state.register_project(&repo)?;
     app.command(StudioCommand::Member(MemberCommand::AutoFormTeam { room: room.clone() })).await?;
     let generate = StudioCommand::Plan(PlanCommand::GenerateDraft {
+        auto: false,
         room: room.clone(),
         repo,
         goal: "新增文件".into(),
@@ -202,6 +204,7 @@ async fn stop_slow_revision(app: &AppService, room: &str, gate: &DraftGate) -> R
     let service = app.clone();
     let draft = app.load_plan(room)?;
     let revise = StudioCommand::Plan(PlanCommand::ReviseDraft {
+        auto: false,
         room: room.into(),
         repo: draft.repo,
         change: "修改标题".into(),

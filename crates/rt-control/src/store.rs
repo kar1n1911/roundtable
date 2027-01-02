@@ -31,6 +31,7 @@ pub struct ControlPlane {
     pub(crate) data_dir: PathBuf,
     pub(crate) room: String,
     pub(crate) notify: Notify,
+    pub auto_enabled: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     pub settings: RoomSettings,
     pub(crate) executor: Arc<dyn PeerExecutor>,
     active: Mutex<Option<Active>>,
@@ -49,6 +50,7 @@ impl ControlPlane {
             data_dir: dir,
             room: "main".into(),
             notify: Arc::new(|_| {}),
+            auto_enabled: None,
             settings: Default::default(),
             executor,
             active: Mutex::new(None),
@@ -164,7 +166,8 @@ impl ControlPlane {
         });
         let mut engine = Engine {
             revision,
-            permission,
+            auto_mode: settings.auto_mode,
+            permission: if settings.auto_mode { rt_protocol::WorkspacePermission::Read } else { permission },
             ports: settings
                 .members
                 .iter()

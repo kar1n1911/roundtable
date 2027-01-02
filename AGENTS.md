@@ -38,7 +38,10 @@ Both versions use `~/.orca-roundtable`. Changes to tables in `rooms.db` or to th
 
 ## Product boundaries
 
-- Only the user in the UI can approve plans, decide blocked tasks and perform final merges. Keep these actions unavailable to members and MCP tools, including new tools.
+- Only the user in the UI can perform final merges. Auto mode never changes this.
+- By default, only the user in the UI approves plans and decides blocked tasks. The engine may approve a draft itself only after the user has turned on auto mode for the room and confirmed automatic approval in Settings. Both are off by default. The draft must also meet every condition in [Auto mode](docs/backend-and-providers.md#auto-mode). Otherwise it waits for the user.
+- Approval covers bounded repairs inside each task, one in manual mode and three in auto mode, with eight per plan. Repairs must not widen `files`, lower the acceptance criteria or change the approved checks.
+- Members and MCP tools cannot turn on auto mode, inherit it, approve plans, decide blocked tasks or merge. Keep this true for new tools.
 - Approval authorizes writes only to that plan's isolated copy. Project permissions stay unchanged.
 - Reset project permissions to read-only at daemon startup. Full access requires separate confirmation.
 - Use a fresh session for every blind review call. Exclude discussion history, notes and author identities. Keep unpublished drafts out of subsequent rounds.

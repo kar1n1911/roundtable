@@ -2,13 +2,17 @@
 import { useRoomForm, useSnapshot, useStudio, useStudioState } from '../../app/studio'
 import { TextArea } from '../../components/fields'
 import { Button, Card, Disclosure, Hint, Row, Warning } from '../../components/ui'
+import { isAdvancing, readAutomation } from '../../state/automation'
 import type { PlanView } from '../../state/room-views'
+import { AutomationLine } from '../automation/AutomationLine'
+import { isAutomatic } from '../automation/automation-controls'
 import { runDraft, stopDraft } from './plan-drafting'
 import { t } from '../../i18n'
 
 export function DraftingBanner() {
   const studio = useStudio()
-  const { room, online } = useSnapshot()
+  const snapshot = useSnapshot()
+  const { room, online } = snapshot
   const answerLost = useStudioState((state) => state.drafting.get(room)?.answerLost === true)
   const askToStop = () =>
     studio.confirm({
@@ -33,6 +37,7 @@ export function DraftingBanner() {
           ? t('等待已超过 Orca 的单次请求时限，草案完成后会自动显示。长时间没有结果时，请停止后重试。')
           : t('通常需要几分钟，期间可以切换到其他项目。')}
       </Hint>
+      {isAdvancing(readAutomation(snapshot)) && <AutomationLine />}
     </Card>
   )
 }
@@ -45,7 +50,7 @@ export function RevisionForm({ plan, repo }: { plan: PlanView; repo: string }) {
   const revise = async () => {
     const text = change.trim()
     if (!text) throw new Error(t('请写下想怎么改'))
-    const isRevised = await runDraft(studio, { action: 'revise_draft', room, repo, change: text })
+    const isRevised = await runDraft(studio, { action: 'revise_draft', room, repo, change: text, auto: isAutomatic(studio) })
     if (isRevised) studio.store.clearSentText(room, 'plan-change', text)
   }
   const fields = (

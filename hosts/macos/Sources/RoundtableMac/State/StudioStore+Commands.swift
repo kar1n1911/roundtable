@@ -12,7 +12,7 @@ extension StudioStore {
         let loaded = try await rpc.command(command)
         guard room == self.room else { return }
         // Something else was read or changed meanwhile, so this answer may already be old.
-        if version == snapshotVersion { accept(loaded) } else { try? await loadSnapshot() }
+        if version == snapshotVersion && loaded.room == room { accept(loaded) } else { try? await loadSnapshot() }
     }
 
     func selectRoom(_ room: String) async throws {
@@ -121,13 +121,15 @@ extension StudioStore {
 
     // MARK: Plan
 
-    func generateDraft() async throws {
+    /// `source` is the converged run behind the goal.
+    func generateDraft(from source: String? = nil) async throws {
         guard let project else { throw UserError(tr("计划需要一个 Git 项目", "Plans require a Git project.")) }
         let room = room
         let goal = draft.goal.trimmed
         guard !goal.isEmpty else { throw UserError(tr("请先写下想改善什么", "Describe what you want to improve.")) }
         let command = PlanCommand.generateDraft(
-            room: room, repo: project.path, goal: goal, testRunner: "")
+            room: room, repo: project.path, goal: goal, testRunner: "", sourceRunID: source,
+            auto: automation.isEnabled)
         if try await runDraft(command, in: room) { clearSent(\.goal, goal, in: room) }
     }
 
@@ -136,7 +138,8 @@ extension StudioStore {
         let room = room
         let change = draft.change.trimmed
         guard !change.isEmpty else { throw UserError(tr("请写下想怎么改", "Describe your changes.")) }
-        let command = PlanCommand.reviseDraft(room: room, repo: project.path, change: change)
+        let command = PlanCommand.reviseDraft(
+            room: room, repo: project.path, change: change, auto: automation.isEnabled)
         if try await runDraft(command, in: room) { clearSent(\.change, change, in: room) }
     }
 
@@ -163,7 +166,8 @@ extension StudioStore {
             notify(addressed(tr("已停止起草", "Drafting stopped")))
             return false
         }
-        if room != self.room { notify(addressed(tr("草案已生成，等你批准", "Draft ready for approval"))) }
+        // With automatic mode the draft may be running by now.
+        if room != self.room { notify(addressed(tr("草案已生成", "Draft ready"))) }
         return true
     }
 

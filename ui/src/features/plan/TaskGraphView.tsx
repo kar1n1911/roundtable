@@ -1,8 +1,8 @@
 /** The plan as a graph. Choosing a node marks its dependencies and scrolls to the task's card. */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PlanView } from '../../state/room-views'
-import { PLAN_STATE_LABELS } from '../labels'
-import { NODE_HEIGHT, NODE_WIDTH, layoutTasks, type GraphEdge } from './task-graph'
+import { taskStateLabel } from '../automation/automation-text'
+import { IDLE_STATES, NODE_HEIGHT, NODE_WIDTH, layoutTasks, type GraphEdge } from './task-graph'
 import { t } from '../../i18n'
 
 export function taskCardId(taskId: string): string {
@@ -12,7 +12,7 @@ export function taskCardId(taskId: string): string {
 function stateColor(state: string | undefined): string {
   if (state === 'integrated' || state === 'approved') return 'bg-good'
   if (state === 'blocked') return 'bg-warn'
-  if (!state || state === 'dropped' || state === 'replaced') return 'bg-line'
+  if (!state || IDLE_STATES.has(state)) return 'bg-line'
   return 'bg-accent pulse'
 }
 
@@ -63,7 +63,8 @@ export function TaskGraphView({ plan, selectedId, onSelect }: TaskGraphProps) {
           ))}
         </svg>
         {graph.nodes.map(({ task, x, y }) => {
-          const state = plan.progress.get(task.id)?.state
+          const progress = plan.progress.get(task.id)
+          const state = progress?.state
           const isSelected = task.id === selectedId
           return (
             <button
@@ -86,7 +87,7 @@ export function TaskGraphView({ plan, selectedId, onSelect }: TaskGraphProps) {
               <span className="flex w-full items-center gap-1.5 font-mono text-[11px] text-muted">
                 <span className={`size-1.5 rounded-full ${stateColor(state)}`} />
                 <span className="truncate">{task.id}</span>
-                {state && <span className="ml-auto shrink-0">{PLAN_STATE_LABELS[state] ?? state}</span>}
+                {progress && state && <span className="ml-auto shrink-0">{taskStateLabel(progress)}</span>}
               </span>
               <span className="w-full truncate">{task.title}</span>
             </button>

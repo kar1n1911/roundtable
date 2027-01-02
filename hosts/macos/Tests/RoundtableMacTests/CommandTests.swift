@@ -11,7 +11,7 @@ import Testing
         #expect(approve == .object([
             "domain": "plan",
             "payload": .object([
-                "action": "approve", "room": "r", "repo": "/w", "version": 3, "spec_hash": "abc",
+                "action": "approve", "room": "r", "repo": "/w", "version": 3, "spec_hash": "abc", "auto": false,
             ]),
         ]))
         let task = try wire(.discussion(.transitionTask(room: "r", id: 7, operation: .reject, note: "改")))

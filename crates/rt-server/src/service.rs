@@ -118,8 +118,7 @@ impl AppService {
         });
         for member in &mut members {
             if member.model.is_empty() {
-                member.model =
-                    configs.get(&member.runtime).cloned().unwrap_or_default().model(&member.runtime);
+                member.model = configs.get(&member.runtime).cloned().unwrap_or_default().model(&member.runtime);
             }
         }
         Ok(members)
@@ -136,7 +135,22 @@ impl AppService {
         if let Some(value) = study {
             metadata.insert("study".into(), value);
         }
-        if let Some(plan) = self.state.load_plan_state(room)? {
+        let mut plan = self.state.load_plan_state::<Value>(room)?;
+        if plan.as_ref().is_some_and(|p| matches!(p["status"].as_str(), Some("running" | "planning")))
+            && let Ok(_lease) = self.state.plan_lease(room)
+        {
+            let _ = self.state.stop_active_plan(room);
+            plan = self.state.load_plan_state(room)?;
+        }
+        metadata.insert(
+            "automation".into(),
+            crate::automation::snapshot(
+                self.state.automation(room)?,
+                plan.as_ref(),
+                self.plans.lock().contains_key(room),
+            ),
+        );
+        if let Some(plan) = plan {
             metadata.insert("plan".into(), plan);
         }
         Ok(RoomSnapshot {
@@ -164,6 +178,9 @@ impl AppService {
     }
 
     pub async fn command(&self, command: StudioCommand) -> Result<RoomSnapshot> {
+        self.ui_command(command, None).await
+    }
+    pub(crate) async fn ui_command(&self, command: StudioCommand, source: Option<&str>) -> Result<RoomSnapshot> {
         if let StudioCommand::Discussion(DiscussionCommand::Read { room, after }) = command {
             return self.snapshot(&room, after);
         }
@@ -195,23 +212,31 @@ impl AppService {
                 self.notify(room);
                 return self.snapshot(room, 0);
             }
-            StudioCommand::Member(MemberCommand::AutoFormTeam { .. }) => {
-                self.providers.discover().await
-            }
+            StudioCommand::Member(MemberCommand::AutoFormTeam { .. }) => self.providers.discover().await,
             _ => Vec::new(),
         };
         let lock = self.room_lock(room);
         let guard = lock.lock().await;
         match command {
+            StudioCommand::Workspace(WorkspaceCommand::SetAutoMode { enabled, allow_auto_approve, .. }) => {
+                self.state.set_automation(room, enabled, allow_auto_approve)?;
+                if allow_auto_approve.is_some() {
+                    let mut rooms: BTreeSet<_> = self.state.rooms()?.into_iter().chain(self.board.rooms()?).collect();
+                    rooms.insert("main".into());
+                    rooms.insert(self.current());
+                    for other in rooms {
+                        if other != room {
+                            self.notify(&other);
+                        }
+                    }
+                }
+            }
             StudioCommand::Workspace(WorkspaceCommand::SetPermission { permission, .. }) => {
                 self.state.set_room_permission(room, permission)?
             }
             StudioCommand::Workspace(_) => unreachable!(),
             StudioCommand::Member(action) => {
-                ensure!(
-                    !self.studies.lock().contains_key(room) && !self.plans.lock().contains_key(room),
-                    "房间忙"
-                );
+                ensure!(!self.studies.lock().contains_key(room) && !self.plans.lock().contains_key(room), "房间忙");
                 if let MemberCommand::ClearNotes { who, .. } | MemberCommand::Remove { who, .. } = &action {
                     self.state.set_note(room, who, "")?;
                 }
@@ -221,7 +246,7 @@ impl AppService {
             }
             StudioCommand::Discussion(action) => self.discuss(room, action)?,
             StudioCommand::Research(action) => self.research(room, action).await?,
-            StudioCommand::Plan(action) => self.plan(room, action, guard).await?,
+            StudioCommand::Plan(action) => self.plan(room, action, guard, source).await?,
         }
         self.notify(room);
         self.snapshot(room, 0)
@@ -235,12 +260,7 @@ impl AppService {
         self.providers.get(&member.provider).context("供应商不可用")?.invoke(request, cancel).await
     }
 }
-pub(crate) fn request(
-    member: &MemberRecord,
-    cwd: PathBuf,
-    prompt: String,
-    stage: effort::WorkloadStage,
-) -> Request {
+pub(crate) fn request(member: &MemberRecord, cwd: PathBuf, prompt: String, stage: effort::WorkloadStage) -> Request {
     let effort = match member.effort {
         EffortMode::Auto => Some(auto_effort_for_stage(stage)),
         EffortMode::Fixed(level) => Some(level),

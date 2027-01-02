@@ -22,12 +22,29 @@ struct PlanView: Hashable, Sendable {
         var checks: [Check] = []
     }
 
+    /// One draft of a task, as `repairs.rs` records it.
+    struct Attempt: Hashable, Sendable {
+        var number: Int
+        /// `integrated`, `failed` or `interrupted`.
+        var state: String
+        /// What kind of failure it was, such as `test` or `review`.
+        var kind: String
+        var error: String
+        var calls: Int
+        var seconds: Double
+    }
+
     struct Progress: Hashable, Sendable {
         var state: String
         var worker: String
         var reviewer: String
         var error: String
         var feedback: String
+        /// Number of the latest draft, counted from 1. Starts again when the user decides to go on.
+        var attempt: Int
+        var attempts: [Attempt]
+        /// Suggestions of the reviewer that did not keep the task from passing.
+        var notes: [String]
         /// The user has to choose between retrying and dropping the task.
         var awaitsDecision: Bool
         var question: String
@@ -56,6 +73,8 @@ struct PlanView: Hashable, Sendable {
     var tasks: [Task]
     var progress: [String: Progress]
     var branch: Branch?
+    /// The converged run the draft was made from.
+    var sourceRunID: String
 
     var canMerge: Bool { status == "done" && branch?.state == "open" }
     /// A draft is revised instead of replaced.
@@ -90,6 +109,7 @@ struct PlanView: Hashable, Sendable {
         let rows = (plan["tasks"]?.items ?? []).map { ($0["id"]?.text ?? "", Progress($0)) }
         progress = Dictionary(rows, uniquingKeysWith: { _, last in last })
         branch = plan["branch"].flatMap(Branch.init)
+        sourceRunID = plan["automation"]?["sourceRunId"]?.text ?? ""
     }
 }
 
@@ -117,8 +137,22 @@ extension PlanView.Progress {
         reviewer = value["reviewer"]?.text ?? ""
         error = value["error"]?.text ?? ""
         feedback = value["feedback"]?.text ?? ""
+        attempt = value["attempt"]?.int ?? 0
+        attempts = (value["attempts"]?.items ?? []).map(PlanView.Attempt.init)
+        notes = value["notes"]?.texts ?? []
         awaitsDecision = value.first("decide", "awaitingDecision")?.isTrue ?? false
         question = value["question"]?.text ?? ""
+    }
+}
+
+extension PlanView.Attempt {
+    init(_ value: JSONValue) {
+        number = value["attempt"]?.int ?? 0
+        state = value["state"]?.text ?? ""
+        kind = value["kind"]?.text ?? ""
+        error = value["error"]?.text ?? ""
+        calls = value["calls"]?.int ?? 0
+        seconds = (value["elapsedMs"]?.double ?? 0) / 1000
     }
 }
 
@@ -158,7 +192,8 @@ enum RoomStatus: String, Sendable {
         let plan = PlanView(snapshot)
         if StudyView(snapshot)?.isActive == true {
             self = .studying
-        } else if plan?.status == "planning" {
+        } else if plan?.status == "planning" || AutomationView(snapshot).state == "planning" {
+            // A draft the engine is about to approve by itself does not wait for the user.
             self = .drafting
         } else if plan?.status == "running" {
             self = .running

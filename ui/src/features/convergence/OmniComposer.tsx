@@ -3,6 +3,7 @@ import { useRoomForm, useSnapshot, useStudio, useStudioState } from '../../app/s
 import { Icon } from '../../components/icons'
 import { Button, Card, Hint, Row } from '../../components/ui'
 import type { RunSnapshot } from '../../protocol/types'
+import { AutoModeSwitch } from '../automation/AutoModeSwitch'
 import { shorten } from '../labels'
 import { shortName } from '../settings/provider-view'
 import { type Attachment, withAttachments } from './attachments'
@@ -81,7 +82,12 @@ export function ProjectComposer({ isFirst = false }: { isFirst?: boolean }) {
       onFilesChange={setFiles}
       // An empty Enter must not spend quota.
       onSubmit={() => (disabled || !text.trim() ? undefined : submit())}
-      tools={<SeatPicker seats={seats} />}
+      tools={
+        <>
+          <SeatPicker seats={seats} />
+          <AutoModeSwitch />
+        </>
+      }
       actions={
         <>
           {isUntouched && text.trim() && (

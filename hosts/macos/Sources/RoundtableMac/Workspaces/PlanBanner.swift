@@ -7,13 +7,18 @@ struct PlanBanner: View {
 
     var body: some View {
         if let state = PlanBannerState(plan: store.plan, isDrafting: store.isDrafting) {
-            HStack(spacing: 10) {
-                if state.isWorking { WorkingDot() } else { Image(systemName: Workspace.plan.symbol) }
-                Text(state.title).fontWeight(.medium).lineLimit(1)
-                Badge(state.status, state.needsUser ? \.warn : \.good)
-                Spacer(minLength: 6)
-                Button(state.action, systemImage: "arrow.right") { store.workspace = .plan }
-                    .rtButton(state.needsUser ? .primary : .secondary)
+            let automation = store.automation
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) {
+                    if state.isWorking { WorkingDot() } else { Image(systemName: Workspace.plan.symbol) }
+                    Text(state.title).fontWeight(.medium).lineLimit(1)
+                    Badge(state.status, state.needsUser ? \.warn : state.isWorking ? \.good : \.neutral)
+                    Spacer(minLength: 6)
+                    Button(state.action, systemImage: "arrow.right") { store.workspace = .plan }
+                        .rtButton(state.needsUser ? .primary : .secondary)
+                }
+                // Right after a click, the engine may not have reported the new draft yet.
+                if !store.isDrafting || automation.isAdvancing { AutomationLine(automation: automation) }
             }
             .card(needsAttention: state.needsUser, padding: 10)
         }
@@ -31,7 +36,7 @@ struct PlanBannerState: Equatable {
     init?(plan: PlanView?, isDrafting: Bool) {
         let status = isDrafting ? "planning" : plan?.status ?? ""
         let attention = isDrafting ? nil : plan?.attention
-        guard attention != nil || ["planning", "running", "failed"].contains(status) else { return nil }
+        guard attention != nil || (!isDrafting && plan?.isHalfway == true) || ["planning", "running", "failed"].contains(status) else { return nil }
         let name = tr("代码执行计划", "Code plan")
         title = plan.map { $0.version > 0 ? "\(name) v\($0.version)" : name } ?? name
         self.status = attention == .awaitsMerge ? RoomStatus.awaitsMerge.label : Labels.planState(status)
@@ -46,13 +51,17 @@ struct DraftingCard: View {
     @Environment(StudioStore.self) private var store
 
     var body: some View {
-        HStack(spacing: 10) {
-            WorkingDot()
-            Text(tr("正在起草计划", "Drafting plan")).fontWeight(.medium)
-            Hint(tr("可以先切换到其他项目", "You can switch projects"))
-            Spacer(minLength: 6)
-            ActionButton(tr("停止起草", "Stop Drafting"), symbol: "stop.fill", kind: .danger, action: requestStop)
-                .disabled(!store.isOnline)
+        let automation = store.automation
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                WorkingDot()
+                Text(tr("正在起草计划", "Drafting plan")).fontWeight(.medium)
+                Hint(tr("可以先切换到其他项目", "You can switch projects"))
+                Spacer(minLength: 6)
+                ActionButton(tr("停止起草", "Stop Drafting"), symbol: "stop.fill", kind: .danger, action: requestStop)
+                    .disabled(!store.isOnline)
+            }
+            if automation.isAdvancing { AutomationLine(automation: automation) }
         }
         .card(padding: 10)
     }

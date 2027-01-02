@@ -36,7 +36,7 @@ export async function runDraft(studio: Studio, payload: DraftCommand): Promise<b
   } finally {
     stopping.delete(room)
   }
-  if (room !== store.state.room) notify(addressed(studio, room, t('草案已生成，等待批准')))
+  if (room !== store.state.room) notify(addressed(studio, room, payload.auto ? t('草案已生成') : t('草案已生成，等待批准')))
   return true
 }
 

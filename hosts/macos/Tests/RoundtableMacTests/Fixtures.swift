@@ -47,8 +47,10 @@ enum Fixtures {
             """
     }
 
-    static func snapshot(room: String = "main", study: String? = nil, plan: String? = nil) throws -> RoomSnapshot {
-        let metadata = [study.map { "\"study\":\($0)" }, plan.map { "\"plan\":\($0)" }]
+    static func snapshot(
+        room: String = "main", study: String? = nil, plan: String? = nil, automation: String? = nil
+    ) throws -> RoomSnapshot {
+        let metadata = [study.map { "\"study\":\($0)" }, plan.map { "\"plan\":\($0)" }, automation.map { "\"automation\":\($0)" }]
             .compactMap { $0 }.joined(separator: ",")
         let json = """
             {"room":"\(room)","online":true,"permission":"workspace","project":{"name":"app","path":"/w/app"},

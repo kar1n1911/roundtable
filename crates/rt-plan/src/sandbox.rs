@@ -65,12 +65,23 @@ impl Sandbox {
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
         builder.create(&root)?;
-        let mut copy = Self { root, before: Snapshot::new() };
+        let mut copy = Self {
+            root,
+            before: Snapshot::new(),
+        };
         for path in paths {
             copy_file(source, &copy.root, path)?;
         }
         scan(&copy.root, &copy.root, &mut copy.before)?;
         Ok(copy)
+    }
+    pub fn digest(&self) -> String {
+        let mut hash = Sha256::new();
+        for (path, value) in &self.before {
+            hash.update(path);
+            hash.update(value);
+        }
+        hex::encode(hash.finalize())
     }
     pub fn verify(&self, allowed: &[String]) -> Result<Vec<String>> {
         let mut after = Snapshot::new();

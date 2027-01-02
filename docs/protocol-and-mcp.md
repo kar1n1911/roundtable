@@ -250,14 +250,16 @@ Wrap each command in `{"domain", "payload"}`. Set `payload.action` to the comman
 
 | `action` | Other fields | Behavior |
 |---|---|---|
-| `generate_draft` | `repo`, `goal`, `test_runner` | Wait for the draft, which may take several minutes. An empty `test_runner` string enables automatic detection |
-| `revise_draft` | `repo`, `change` | Wait for the revised draft. A `draft` requires a nonempty `change`. For a `blocked`, `failed` or `stopped` plan it is an optional note, and the engine writes a new draft even if the old one has no `spec` |
-| `approve` | `repo`, `version`, `spec_hash` | Run only if the supplied values match the current draft exactly |
-| `decide_blocked_task` | `task_id`, `choice` (`retry` or `drop`), optional `note` | `retry` resumes the blocked tasks, keeps integrated commits and passes the last failure and `note` to the worker and the reviewer. Use `*` as `task_id` to retry all of them. `drop` needs the ID of a task that no other task depends on |
+| `generate_draft` | `repo`, `goal`, `test_runner`, optional `auto`, `source_run_id` | Wait for the draft, which may take several minutes. An empty `test_runner` string enables automatic detection. `source_run_id` names the convergence run the goal came from |
+| `revise_draft` | `repo`, `change`, optional `auto` | Wait for the revised draft. A `draft` requires a nonempty `change`. For a `blocked`, `failed` or `stopped` plan it is an optional note, and the engine writes a new draft even if the old one has no `spec` |
+| `approve` | `repo`, `version`, `spec_hash`, optional `auto` | Run only if the supplied values match the current draft exactly. Also resumes a `stopped` or `blocked` plan whose branch is still `building` and which has no blocked task |
+| `decide_blocked_task` | `task_id`, `choice` (`retry` or `drop`), optional `note`, `auto` | The plan must be `blocked` or `stopped`. `retry` restores the repair budget, resumes the blocked tasks, keeps integrated commits and passes the last failure and `note` to the worker and the reviewer. Use `*` as `task_id` to retry all of them. `drop` needs the ID of a task that no other task depends on |
 | `stop` |  | Stop drafting or execution |
 | `fast_forward_merge` | `version` | Merge locally by fast-forward |
 
 `repo` must match the room's project path.
+
+`auto` defaults to false and takes effect only while auto mode is on for the room. It lets the engine review the draft and use the larger repair budget. See [Auto mode](backend-and-providers.md#auto-mode).
 
 ### member
 
@@ -284,6 +286,7 @@ Member commands return “房间忙” (room busy) during research, drafting or 
 | `open_directory` | `path`, `create_mode` | Set `create_mode` to `existing`, `create_empty_folder` or `init_git_repo`. Returns the project room |
 | `switch_room` | `room` | The daemon keeps the current room in memory and resets it to `main` on restart |
 | `set_permission` | `permission` | Choose `read`, `workspace` or `full` |
+| `set_auto_mode` | Optional `enabled`, `allow_auto_approve` | `enabled` applies to the room. `allow_auto_approve` applies to every room. An omitted field stays unchanged. Both default to false and persist across restarts |
 
 ## RoomSnapshot
 
@@ -297,16 +300,34 @@ Snapshot fields use camelCase.
 }
 ```
 
-`rt-server` writes `metadata.study` and `metadata.plan` directly. Neither has a dedicated Rust entity type.
+`rt-server` writes `metadata.study`, `metadata.plan` and `metadata.automation` directly. None has a dedicated Rust entity type. `automation` is always present.
 
 | Field | Contents |
 |---|---|
 | `study` | `round`, `question`, `phase`, `mode`, `participants`, `editor`, `budget`, `source`, `failed`, `incomplete`, `staffing` (selection rationale), `published` (published phases), `seats[]` (`who`, `state`) |
-| `plan` | `version`, `status`, `goal` (the user's original words), `spec`, `specHash`, `repo`, `runner`, `base`, `target`, `branch`, `tasks[]`, `error`, `forecast` |
+| `plan` | `version`, `status`, `goal` (the user's original words), `spec`, `specHash`, `repo`, `runner`, `base`, `target`, `branch`, `tasks[]`, `error`, `forecast`, `automation` (stored state, including `sourceRunId`) |
+| `automation` | `enabled`, `allowAutoApprove`, `state`, `phase`, `taskId`, `attempt`, `attemptLimit`, `repairsUsed`, `repairLimit`, `callsUsed`, `elapsedMs`, `draftReview`, `log[]`, `needsUser`, `approval` |
 
 - Research phases are `answer`, `review`, `verify`, `summary`, `done` and `cancelled`.
 - Plan states are `planning`, `draft`, `running`, `blocked`, `done`, `stopped`, `failed` and `cancelled`.
 - Delivery branch states are `building`, `open` and `merged`.
+
+### Plan tasks
+
+Each entry in `plan.tasks[]` has `id`, `state`, `attempt`, `attempts[]` and `notes[]`, plus `feedback`, `error` and `awaitingDecision` when they apply. A task the engine has not reached has no entry.
+
+- Task states are `pending`, `working`, `interrupted`, `blocked`, `waiting_dependency`, `integrated` and `dropped`.
+- An `attempts[]` entry has `attempt`, `state` (`integrated`, `failed` or `interrupted`), `calls`, `elapsedMs` and `digest`. Unsuccessful ones add `kind`, `error` and `fingerprint`.
+- `kind` is `temporary`, `format`, `implementation`, `check`, `test`, `review`, `defect`, `environment`, `quota`, `login` or `safety`.
+- `notes[]` holds review suggestions that did not block the task.
+
+### Automation fields
+
+- `state` is the plan status. It is `idle` without a plan and `awaiting_user` for `draft`, `blocked`, `failed` and `stopped`.
+- While a plan is active, `phase` is `planning`, `draft_review`, `baseline`, `implementing`, `repairing` or `reviewing`. During the checks before an automatic approval the plan is still a `draft`, but `state` is `planning` and `phase` is `preflight`.
+- `draftReview` has `author`, `authorModel`, `authorProvider`, `reviewer`, `model`, `reviewerProvider`, `verdict` (`OK`, `OK_WITH_NOTES` or `DISPUTE`), `notes`, `sensitive` and `specHash`. It is null if no independent review took place.
+- `approval` has `by` (`user` or `auto`), `specHash` and `base`, plus `reviewer` for an automatic approval.
+- `attemptLimit` counts drafts per task, including the first. `repairsUsed` and `repairLimit` count repairs across the plan.
 
 ## Protocol sync checklist
 
@@ -318,7 +339,8 @@ The project maintains all three implementations by hand. Update the correspondin
 | Entities | `crates/rt-protocol/src/entities.rs` | `ui/src/protocol/types.ts` | `Models/Entities.swift`, `Research.swift`, `Catalog.swift` |
 | Commands | `crates/rt-protocol/src/rpc.rs` | `ui/src/protocol/commands.ts` | `Models/StudioCommand.swift` |
 | RPC methods | `crates/rt-server/src/rpc.rs` | `ui/src/protocol/rpc.ts` | `Engine/RpcMethods.swift` |
-| `metadata.study`, `metadata.plan` | `crates/rt-server/src/studies.rs`, `plans.rs`, `drafting.rs` | `ui/src/state/room-views.ts` | `Models/StudyView.swift`, `PlanView.swift` |
+| `metadata.study`, `metadata.plan` | `crates/rt-server/src/studies.rs`, `plans.rs`, `drafting.rs`, `repairs.rs` | `ui/src/state/room-views.ts` | `Models/StudyView.swift`, `PlanView.swift` |
+| `metadata.automation` | `crates/rt-server/src/automation.rs`, `draft_review.rs` | `ui/src/state/automation.ts` | `Models/AutomationView.swift` |
 
 macOS paths are relative to `hosts/macos/Sources/RoundtableMac/`.
 
@@ -367,7 +389,7 @@ For `roundtable`, choose a `who` other than 用户 (user) or an existing member 
 
 ### Permission boundaries
 
-- Only the user in the UI can approve plans, decide blocked tasks or merge branches. Keep these operations out of MCP when adding tools. The `mcp_boundary` test in `crates/rt-server/src/tests/transport.rs` checks this restriction.
+- MCP tools cannot approve plans, decide blocked tasks, merge branches or turn on auto mode. Drafts started through MCP always wait for the user, even in a room with auto mode on. A call that passes `auto` returns an error. Keep these operations out of MCP when adding tools. The `mcp_boundary` test in `crates/rt-server/src/tests/transport.rs` checks this restriction.
 - `permission` checks the room's current setting. A mismatch returns an error. The argument never changes access.
 
 The MCP process opens the database directly and works while the daemon is offline. Research it starts runs in that process alone. The UI can display progress. Use `research_control` to retry or skip seats. Research stops when the client terminates the MCP process.

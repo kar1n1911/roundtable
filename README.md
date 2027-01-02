@@ -2,7 +2,7 @@
 
 中文文档: [README.zh.md](README.zh.md)
 
-Roundtable asks models to answer independently, review each other's work anonymously and summarize the evidence and disagreements. You decide what to conclude, which plans to approve and what to merge.
+Roundtable asks models to answer independently, review each other's work anonymously and summarize the evidence and disagreements. You decide what to conclude and what to merge. Plans wait for your approval unless you allow automatic approval.
 
 Type a goal into the [studio](#convergence). Several models propose solutions, settle their disagreements and divide the work. You read one reviewed document and can trace every section to the proposals, decisions and revisions behind it.
 
@@ -15,7 +15,7 @@ Roundtable runs locally and uses the model accounts you've already signed into. 
 3. **Verification.** If anyone disputes a finding or omits an explicit `[OK]`, all seats check the evidence again.
 4. **Synthesis.** One seat summarizes agreement, disagreements and gaps in the evidence.
 
-You can turn a converged result into a code plan. Once you approve the plan, Roundtable runs it in isolated copies and delivers the result on a local branch. You choose whether to merge it.
+You can turn a converged result into a code plan. Once the plan is approved, Roundtable runs it in isolated copies and delivers the result on a local branch. You choose whether to merge it.
 
 ![Demo report comparing two experimental conditions with four follow-up options](listing/report.png)
 
@@ -284,9 +284,9 @@ Open a Git project with at least one commit and at least two enabled members, or
 
 1. **Draft.** Choose Turn into Code Plan (转为代码实施计划) below a finished result. The member with the strongest design skills proposes a goal, tasks and acceptance criteria. Drafting takes a few minutes. You can switch projects or stop drafting in the meantime. A banner above the studio links to the plan while it needs you or work continues.
 2. **Revise.** Describe the change in a sentence. Roundtable requests a new version that preserves everything you left unspecified.
-3. **Approve.** Inspect the dependency graph. Each task lists read-only `inputs`, writable `files`, dependencies and acceptance checks. Approval covers only the current version. If the repository gains a commit before approval, draft again.
+3. **Approve.** Inspect the dependency graph and, in auto mode, the independent review of the draft. Each task lists read-only `inputs`, writable `files`, dependencies and acceptance checks. Approval covers only the current version. If the repository gains a commit before approval, draft again.
 4. **Execute.** Tasks run one at a time in dependency order. The implementer works in a copy containing only `inputs` and `files`. Changes outside `files` fail the task.
-5. **Check and review.** Acceptance checks and project tests run first. Another member reviews the changes, preferably using a model from a different company. Each passing task gets one commit.
+5. **Check and review.** Acceptance checks and project tests run first. Another member reviews the changes, preferably using a model from a different company. If a check, test or review fails, the implementer gets the log and repairs the same task once, or up to three times in auto mode. Each passing task gets one commit.
 6. **Deliver.** Inspect the side-by-side or unified diff on the local `roundtable/<id>` branch. Choose Merge into Current Branch (合入当前分支) when ready.
 
 You approve up to four Node acceptance scripts per task as part of the plan. A `new` check must fail before the change and pass afterward. A `keep` check must pass both times.
@@ -303,7 +303,11 @@ Let Roundtable detect the test runner or choose one explicitly.
 
 Tests have a ten-minute timeout and run in a temporary copy containing only tracked files. Untracked dependencies such as `node_modules` are absent. The project must support testing directly from a clean checkout.
 
-A failed task pauses the plan. Retry it or drop it if no other task depends on it. Merging performs a local fast-forward without pushing. The current branch and commit must match those at draft time, and the working tree must be clean.
+Project tests must pass before the first task starts, unless the plan is meant to fix them. When a task runs out of repairs, independent tasks still finish and the plan then waits for you. Retry the task, or drop it if no other task depends on it. Problems with quota, sign-in or the environment stop the plan at once. A stopped plan keeps its finished tasks and can continue.
+
+**Auto mode** (自动模式). The switch is in the input toolbar and beside the plan title, and applies to one project. A second model reviews each draft, and tasks get more repairs. The plan still stops once for your approval. To skip that stop, check Let auto mode approve code plans without me (自动模式下免人工批准代码计划) in **Settings → Advanced Seats**. Drafts that touch CI, release or deployment files, or that lack an independent review, still wait for you. Model-written checks then run with your local privileges before you have read them.
+
+You always merge yourself. Merging performs a local fast-forward without pushing. The current branch and commit must match those at draft time, and the working tree must be clean.
 
 ## Permissions and trust boundaries
 
@@ -315,7 +319,7 @@ Set permissions per project. Each daemon startup restores read-only access.
 | Workspace read/write | Claude, Codex and Gemini can edit the project directly during discussion and convergence |
 | Full access | Codex disables its sandbox. Gemini can access files outside the project. Claude retains workspace read/write behavior. Requires separate confirmation |
 
-Research, drafting and review always run read-only. Plan approval grants write access to that plan's isolated copy alone. Project permissions stay unchanged.
+Research, drafting and review always run read-only. Plan approval, whether yours or automatic, grants write access to that plan's isolated copy alone. Project permissions stay unchanged.
 
 - Isolated copies and worktrees limit file changes. They provide no OS-level sandbox. Tests and check scripts run with your local privileges and can access the network. Run untrusted projects in a virtual machine.
 - The daemon binds only to `127.0.0.1` and rejects cross-origin browser requests. Other local programs can access it without authentication.

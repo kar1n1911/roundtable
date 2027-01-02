@@ -2,6 +2,7 @@
 import type { Studio } from '../../app/create-studio'
 import type { RoomSnapshot, RunSnapshot } from '../../protocol/types'
 import { isPlanning, readPlan, readStudy } from '../../state/room-views'
+import { isAutomatic } from '../automation/automation-controls'
 import { isReplaceable, runDraft } from '../plan/plan-drafting'
 import { formTeam } from '../members/member-info'
 import { splitAttachments } from './attachments'
@@ -28,7 +29,7 @@ export function planIdea({ charter, delivery }: RunSnapshot): string {
   return characters.slice(0, MAX_IDEA_LENGTH - note.length).join('') + note
 }
 
-/** Starts the draft and shows it. Nothing is written to the project before the user approves it. */
+/** Starts the draft and shows it. It runs once the user, or automatic mode if allowed, approves it. */
 export function draftPlanFrom(studio: Studio, run: RunSnapshot, repo: string): void {
   const { store, navigate } = studio
   const goal = planIdea(run)
@@ -39,6 +40,14 @@ export function draftPlanFrom(studio: Studio, run: RunSnapshot, repo: string): v
     if (!store.state.snapshot?.peers.some(({ paused }) => !paused)) await formTeam(studio)
     // The user may have moved on while the team was formed.
     if (store.state.room !== room) return
-    await runDraft(studio, { action: 'generate_draft', room, repo, goal, test_runner: '' })
+    await runDraft(studio, {
+      action: 'generate_draft',
+      room,
+      repo,
+      goal,
+      test_runner: '',
+      auto: isAutomatic(studio),
+      source_run_id: run.runId,
+    })
   })
 }

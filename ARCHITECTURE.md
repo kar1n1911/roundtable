@@ -48,7 +48,7 @@ React routes all external access through `HostBridge` (`ui/src/bridge/types.ts`)
 
 Maintain the Rust, TypeScript and Swift protocol types manually using the [protocol sync checklist](docs/protocol-and-mcp.md#protocol-sync-checklist). Entity fields use camelCase. Command fields retain snake_case, including `task_id` and `spec_hash`. A fixed effort level looks like `{"fixed": "high"}`.
 
-`RoomSnapshot.metadata` has no static schema. Parse `study` and `plan` only in `ui/src/state/room-views.ts` on the web and in `StudyView.swift` and `PlanView.swift` on macOS.
+`RoomSnapshot.metadata` has no static schema. Parse `study` and `plan` only in `ui/src/state/room-views.ts` on the web and in `StudyView.swift` and `PlanView.swift` on macOS. Parse `automation` only in `ui/src/state/automation.ts` and `AutomationView.swift`.
 
 ## Adding a provider
 
@@ -158,7 +158,7 @@ A lease allows one HTTP daemon per data directory. Normal shutdown, including `S
 
 The process that starts a study or plan runs and controls it. The UI can display progress for MCP research. Use MCP's `research_control` to retry, skip or cancel it.
 
-Only the user in the UI can approve and merge plans. MCP tools can submit ideas, relay revisions and read results. Keep approval and merge operations out of MCP when adding tools or hosts.
+Only the user in the UI can merge plans. The user also approves them, unless they have turned on auto mode and confirmed automatic approval. The engine then approves drafts that meet the conditions in [Auto mode](docs/backend-and-providers.md#auto-mode). MCP tools can submit ideas, relay revisions and read results. They cannot approve, merge or turn on auto mode. Keep these operations out of MCP when adding tools or hosts.
 
 ### macOS app
 

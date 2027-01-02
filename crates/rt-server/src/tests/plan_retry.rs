@@ -1,3 +1,4 @@
+mod automation;
 use super::*;
 use crate::plans::Plan;
 use rt_infra::git::GitRepo;
@@ -75,6 +76,7 @@ async fn settled(app: &AppService, room: &str) -> Result<Plan> {
 
 async fn block(app: &AppService, room: &str, repo: &str) -> Result<Plan> {
     app.command(StudioCommand::Plan(PlanCommand::GenerateDraft {
+        auto: false,
         room: room.into(),
         repo: repo.into(),
         goal: "两个文件".into(),
@@ -83,6 +85,7 @@ async fn block(app: &AppService, room: &str, repo: &str) -> Result<Plan> {
     .await?;
     let draft = app.load_plan(room)?;
     app.command(StudioCommand::Plan(PlanCommand::Approve {
+        auto: false,
         room: room.into(),
         repo: repo.into(),
         version: draft.version,
@@ -100,6 +103,8 @@ async fn retry_preserves_commit_and_passes_feedback_to_both_peers() -> Result<()
     let dir = tempfile::tempdir()?;
     let (app, log, room, repo) = setup_project(dir.path()).await?;
     let blocked = block(&app, &room, &repo).await?;
+    assert_eq!(blocked.tasks[1]["attempt"],2);
+    assert_eq!(blocked.automation.repairs_used,1);
     let first = blocked.branch.as_ref().unwrap();
     let git = GitRepo::new(&repo);
     assert_eq!(
@@ -110,6 +115,7 @@ async fn retry_preserves_commit_and_passes_feedback_to_both_peers() -> Result<()
     log.lock().clear();
     let decide = |note: &str| {
         StudioCommand::Plan(PlanCommand::DecideBlockedTask {
+            auto: false,
             room: room.clone(),
             task_id: "*".into(),
             choice: PlanTaskDecision::Retry,
@@ -163,6 +169,7 @@ async fn rewrite_with_or_without_notes_recovers_partial_records() -> Result<()> 
             };
             let revise = |change: &str| {
                 StudioCommand::Plan(PlanCommand::ReviseDraft {
+                    auto: false,
                     room: room.clone(),
                     repo: repo.clone(),
                     change: change.into(),

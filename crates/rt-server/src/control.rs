@@ -5,14 +5,14 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 impl AppService {
-    fn control_plane(&self, room: &str) -> Result<Arc<ControlPlane>> {
+    pub(crate) fn control_plane(&self, room: &str) -> Result<Arc<ControlPlane>> {
         ensure!(rt_infra::storage::valid_name(room), "无效房间");
         let mut rooms = self.controls.lock();
         if let Some(plane) = rooms.get(room) {
             return Ok(plane.clone());
         }
         let app = Arc::downgrade(&self.0);
-        let plane = ControlPlane::new(self.data_dir.clone(), self.executor.clone()).for_room(
+        let mut plane = ControlPlane::new(self.data_dir.clone(), self.executor.clone()).for_room(
             room,
             Arc::new(move |room| {
                 if let Some(inner) = app.upgrade() {
@@ -20,6 +20,13 @@ impl AppService {
                 }
             }),
         )?;
+        let owner = Arc::downgrade(&self.0);
+        let id = room.to_string();
+        plane.auto_enabled = Some(Arc::new(move || {
+            owner
+                .upgrade()
+                .is_some_and(|app| app.state.automation(&id).is_ok_and(|p| p.0))
+        }));
         Ok(rooms.entry(room.into()).or_insert(Arc::new(plane)).clone())
     }
 
@@ -27,6 +34,7 @@ impl AppService {
         let mut members = self.state.load_members(room)?;
         members.retain(|m| self.providers.get(&m.runtime).is_some());
         Ok(RoomSettings {
+            auto_mode: self.state.automation(room)?.0,
             members,
             permission: self.state.get_room_permission(room)?,
             project: self.state.get_project_path(room)?.map(Into::into),
@@ -54,6 +62,7 @@ impl AppService {
         &self,
         room: &str,
         method: &str,
+        ui: bool,
         params: &Value,
     ) -> Result<Value> {
         if method == "control.materialize_project" {
@@ -79,9 +88,7 @@ impl AppService {
                     nodes: serde_json::from_value(params["nodes"].clone())?,
                     cwd: None,
                 };
-                Ok(json!(
-                    plane.start_with(request, &self.control_settings(room)?)?
-                ))
+                Ok(json!(plane.start_with(request, &self.control_settings(room)?)?))
             }
             "control.explain" | "control.revise_stage" => {
                 let settings = self.control_settings(room)?;
@@ -101,11 +108,8 @@ impl AppService {
                     };
                     ensure!(!parent.is_empty(), "请选择已结束的运行");
                     let run_id = Some(parent.as_str());
-                    let mut nodes: Option<Vec<String>> =
-                        serde_json::from_value(params["nodes"].clone())?;
-                    if nodes.is_none()
-                        && plane.revision_nodes(&settings, run_id, None)?.is_empty()
-                    {
+                    let mut nodes: Option<Vec<String>> = serde_json::from_value(params["nodes"].clone())?;
+                    if nodes.is_none() && plane.revision_nodes(&settings, run_id, None)?.is_empty() {
                         nodes = Some(self.connected_nodes().await?);
                     }
                     let instruction = params["instruction"].as_str().unwrap_or_default();
@@ -135,7 +139,12 @@ impl AppService {
                     nodes: serde_json::from_value(params["nodes"].clone())?,
                     cwd: None,
                 };
-                Ok(json!(plane.start_with(req, &self.control_settings(room)?)?))
+                let mut settings = self.control_settings(room)?;
+                if !ui {
+                    settings.auto_mode = false;
+                    settings.permission = rt_protocol::WorkspacePermission::Read;
+                }
+                Ok(json!(plane.start_with(req, &settings)?))
             }
             "control.cancel" => Ok(json!(plane.cancel().await?)),
             _ => bail!("未知收敛操作"),
@@ -163,8 +172,7 @@ impl AppService {
             "蓝图尚未完成"
         );
         let path = Path::new(field(params, "path")?);
-        let canonical =
-            workspace::open_directory(path, rt_protocol::DirectoryOpenMode::InitGitRepo).await?;
+        let canonical = workspace::open_directory(path, rt_protocol::DirectoryOpenMode::InitGitRepo).await?;
         File::create_new(Path::new(&canonical).join("BLUEPRINT.md"))?.write_all(text.as_bytes())?;
         let git = GitRepo::new(&canonical);
         git.command(&["add", "--", "BLUEPRINT.md"]).await?;
@@ -184,8 +192,7 @@ impl AppService {
         let _guard = self.room_lock(&target).lock_owned().await;
         let room = self.state.register_project(&canonical)?;
         *self.current.write() = room.clone();
-        self.control_plane(&room)?
-            .import_blueprint(run, &canonical)?;
+        self.control_plane(&room)?.import_blueprint(run, &canonical)?;
         Ok(json!({"room":room,"project":self.project(&room)?,"runId":id}))
     }
 }

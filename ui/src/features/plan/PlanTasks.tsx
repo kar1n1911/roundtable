@@ -3,18 +3,28 @@ import { useState } from 'react'
 import { useSnapshot, useStudio } from '../../app/studio'
 import { Icon } from '../../components/icons'
 import { StepText } from '../../components/StepText'
-import { Badge, Button, Card, CodeBlock, Disclosure, Row, Warning } from '../../components/ui'
+import { FailureText } from '../../components/FailureText'
+import { Badge, Button, Card, CodeBlock, Disclosure, Row } from '../../components/ui'
 import type { PlanTaskSpec } from '../../protocol/types'
 import { engineText } from '../../state/errors'
 import type { PlanTaskProgress, PlanView } from '../../state/room-views'
-import { PLAN_STATE_LABELS, joinParts } from '../labels'
+import { joinParts } from '../labels'
+import { isAutomatic } from '../automation/automation-controls'
+import { taskStateLabel } from '../automation/automation-text'
+import { IDLE_STATES } from './task-graph'
 import { canDrop } from './plan-recovery'
+import { TaskAttempts } from './TaskAttempts'
 import { TaskGraphView, taskCardId } from './TaskGraphView'
 import { t } from '../../i18n'
 
 const FINISHED_STATES = new Set(['integrated', 'approved', 'dropped'])
 /** Tasks that no longer count towards the total. */
 const UNCOUNTED_STATES = new Set(['replaced', 'dropped'])
+
+function taskTone(state: string): 'warn' | 'neutral' | 'good' {
+  if (state === 'blocked') return 'warn'
+  return IDLE_STATES.has(state) ? 'neutral' : 'good'
+}
 
 interface FileChipsProps {
   label: string
@@ -73,7 +83,8 @@ function TaskDetails({ task }: { task: PlanTaskSpec }) {
 
 /** How to go on is chosen once at the top of the page. Here a task can only be given up. */
 function DropTask({ task }: { task: PlanTaskSpec }) {
-  const { controller, confirm } = useStudio()
+  const studio = useStudio()
+  const { controller, confirm } = studio
   const { room, online } = useSnapshot()
   const askToDrop = () =>
     confirm({
@@ -83,7 +94,8 @@ function DropTask({ task }: { task: PlanTaskSpec }) {
       onConfirm: () =>
         controller.execute({
           domain: 'plan',
-          payload: { action: 'decide_blocked_task', room, task_id: task.id, choice: 'drop' },
+          // Without `auto` the remaining tasks would lose the authorization they had.
+          payload: { action: 'decide_blocked_task', room, task_id: task.id, choice: 'drop', auto: isAutomatic(studio) },
         }),
     })
   return (
@@ -129,12 +141,12 @@ function TaskCard({ task, progress, canBeDropped, isSelected, onSelect }: TaskCa
         </h4>
         {people && <span className="text-xs text-muted">{people}</span>}
         {progress?.state && (
-          <Badge tone={progress.state === 'blocked' ? 'warn' : 'good'}>
-            {PLAN_STATE_LABELS[progress.state] ?? progress.state}
+          <Badge tone={taskTone(progress.state)}>
+            {taskStateLabel(progress)}
           </Badge>
         )}
       </Row>
-      {progress?.error && <Warning>{engineText(progress.error)}</Warning>}
+      {progress?.error && <FailureText text={progress.error} />}
       {progress?.awaitingDecision && progress.decisionQuestion.trim() && <StepText source={progress.decisionQuestion} />}
       {isFinished ? (
         <Disclosure summary={t('查看要求')}>
@@ -148,6 +160,7 @@ function TaskCard({ task, progress, canBeDropped, isSelected, onSelect }: TaskCa
           <CodeBlock>{progress.feedback}</CodeBlock>
         </Disclosure>
       )}
+      {progress && <TaskAttempts progress={progress} />}
       {canBeDropped && <DropTask task={task} />}
     </Card>
   )

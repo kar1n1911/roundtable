@@ -238,6 +238,8 @@ pub struct PlanTaskSpec {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanGraphSpec {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub repair_baseline: bool,
     pub goal: String,
     #[serde(default)]
     pub constraints: String,

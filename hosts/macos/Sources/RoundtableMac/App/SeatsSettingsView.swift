@@ -25,6 +25,7 @@ private struct SeatsPage: View {
                     "这里的设置只用于「\(store.roomTitle(snapshot.room))」。不设席位时，运行由已连接的模型完成。启用两个以上席位后，改由它们完成。",
                     "These settings only apply to \(store.roomTitle(snapshot.room)). Without seats, the connected models do the work. Two or more active seats take their place."
                 ))
+            AutoApproveCard()
             if snapshot.project != nil { PermissionPicker(snapshot: snapshot) }
             if store.isRoomLocked {
                 Hint(tr("研究或计划进行中，成员配置暂不可改。", "Member settings are locked during research and plans."))

@@ -8,6 +8,7 @@ The Rust engine consists of nine crates in the Cargo workspace under `crates/`. 
 - [Storage](#storage)
 - [Concurrency and locking](#concurrency-and-locking)
 - [Plan execution](#plan-execution)
+- [Auto mode](#auto-mode)
 - [Adding a provider](#adding-a-provider)
 - [Environment variables](#environment-variables)
 
@@ -76,8 +77,10 @@ This crate defines entities, roles, reasoning effort and commands. It performs n
 | `schema.rs` | Path safety, topological sorting, read/write conflicts and `spec_hash` |
 | `scheduler.rs` | Implementer and reviewer selection and duration estimates |
 | `sandbox.rs` | Exporting isolated copies and detecting changes by file digest |
-| `gates.rs` | Acceptance checks and project tests |
-| `runner.rs` | Implementation, checks, review and commit for a single task |
+| `gates.rs` | Acceptance checks, project tests and the baseline test run |
+| `baseline.rs` | Comparing failed tests with those that failed before the plan |
+| `failure.rs` | Failure kinds, review verdicts, log truncation and key redaction |
+| `runner.rs` | One attempt at a task, from implementation through checks and review to the commit |
 | `delivery.rs` | Delivery diff and local merge |
 | `collaboration.rs` | Requests between implementers. Tests cover these requests, but the runner does not use them yet |
 
@@ -113,8 +116,11 @@ If none is connected, the request fails with “没有已连接的模型” (no 
 | `http_rpc.rs` | HTTP, SSE, static assets, daemon lease and shutdown signals |
 | `discussion.rs` | Posting messages, calling selected members and applying their actions |
 | `studies.rs` | Starting research and saving progress |
-| `drafting.rs`, `plans.rs` | Plan drafting, revision, approval and merge |
-| `execution.rs` | Running approved plans |
+| `drafting.rs`, `draft.rs`, `plans.rs` | Plan drafting, revision, approval and merge |
+| `plan_recovery.rs` | Retrying or dropping blocked tasks and rewriting failed plans |
+| `execution.rs` | Starting and resuming approved plans |
+| `repairs.rs`, `attempt.rs` | The task loop, repair limits and seats for one attempt |
+| `automation.rs`, `draft_review.rs` | Auto mode state, model calls with retries and the independent draft review |
 | `mcp_stdio.rs`, `tools.rs` | MCP transport and 11 tools |
 | `config.rs` | Detecting and writing MCP configuration for external clients |
 
@@ -149,6 +155,7 @@ The data directory defaults to `~/.orca-roundtable`. Override it with `--data-di
   scheduler.db          Key-value store
   oauth/session.json    ChatGPT credentials written by the 1.x login script
   scratch/              Working directory for rooms without a project
+  plan-<room>.lock      Held by the process that drafts or runs the plan
 ```
 
 Both SQLite databases use WAL mode and wait up to five seconds for a lock.
@@ -176,6 +183,9 @@ The only table, `kv(k, v)`, stores JSON values.
 | `rust/permission/<room>` | Project permissions. The daemon deletes all these keys on startup to restore read-only access |
 | `rust/study/<room>` | Latest research round |
 | `rust/plan/<room>` | Latest plan version |
+| `rust/plan-lease/<room>` | Generation number of the plan lease |
+| `rust/automation/<room>` | Whether auto mode is on for the room |
+| `rust/automation/allow_auto_approve` | Whether drafts may be approved automatically, for all rooms |
 | `rust/workflows/<room>` | Custom workflows |
 | `project/<room>` | Project path |
 | `recent-projects` | Eight most recently opened directories |
@@ -205,29 +215,72 @@ A project room ID consists of `proj_` followed by the first 24 hexadecimal digit
 
 Only one HTTP daemon can hold the lease for a data directory. It renews every two seconds and the lease expires after six seconds. A second daemon fails at startup with “后台已运行” (daemon already running). `SIGTERM` and Ctrl+C release the lease immediately so the daemon can restart at once. After `SIGKILL`, wait for expiry.
 
+### Plan lease
+
+Before drafting, running or merging, a process locks `plan-<room>.lock` and increments the generation number in `rust/plan-lease/<room>`. The operating system releases the lock if the process dies. A save fails with “计划执行权已变更” (plan ownership changed) if the generation has moved on, so an old process cannot overwrite a newer one.
+
 ### Recovery after restart
 
-Studies and plans run only in the process that started them. They do not resume after restart. Clear stale state with `research.cancel` to mark a study `cancelled` or `plan.stop` to mark a plan `stopped`. Draft a stopped plan again before running it.
+Studies and plans run only in the process that started them. They do not resume by themselves after a restart. Clear a stale study with `research.cancel`, which marks it `cancelled`.
+
+A plan marked `running` or `planning` without a lease holder becomes `stopped` at the next snapshot. An interrupted revision restores the previous draft. A stopped plan with a `building` branch can continue. Send `approve` with the same version and hash, or `decide_blocked_task` if a task is blocked. Integrated commits are kept. The unfinished attempt starts again without using up a repair.
 
 ## Plan execution
 
 `AppService::start_plan` verifies `spec_hash` and the current commit, estimates usage and runs `build` in the background.
 
 1. Create a worktree in the system temporary directory and a branch named `roundtable/<uuid>`.
-2. Run tasks one at a time in topological order using `rt_plan::runner::run_task`.
+2. Run the project tests on the unchanged code. If they fail, the plan stops before any model call, unless `spec.repairBaseline` is true or the goal contains `[修复已有测试]`. Then only failures named in that first run may remain between tasks, and all tests must pass before delivery.
+3. Run tasks one at a time in topological order. `repairs.rs` calls `rt_plan::runner::run_attempt` for each attempt.
    1. Run `checks` on an unchanged copy. Each `new` check must fail and each `keep` check must pass.
-   2. Export only `inputs` and `files` for the implementer to work on.
+   2. Export only `inputs` and `files` for the implementer to work on. A repair starts from the previous attempt and includes the reason it failed.
    3. Reject changes outside `files`. Freeze the resulting file contents.
    4. Apply the changes to a copy containing all tracked files. Run `checks` and the project tests.
-   5. Have the reviewer inspect the frozen contents. The reply must start with `[OK]`.
+   5. Have the reviewer inspect the frozen contents. `[OK]` passes. `[OK_WITH_NOTES]` passes and stores the suggestions in `notes`. `[DISPUTE]` fails the attempt.
    6. Write those exact contents to the worktree and commit.
-3. After all tasks finish, remove the worktree, keep the branch and set the status to `done`.
+4. After all tasks finish, remove the worktree, keep the branch and set the status to `done`.
 
-A failure at any step sets the plan to `blocked`. The worktree remains available while the user decides whether to retry or drop the task.
+### Repairs
 
-Each draft has 1 to 24 tasks, up to four checks per task and at most 4,000 characters per script. Paths must avoid `.git`, `.env*` and `.roundtable-checks` and cannot traverse symlinks. Drafting adds dependencies to resolve read/write conflicts. Approval checks again and rejects unresolved conflicts.
+| Failure | Handling |
+|---|---|
+| `implementation`, `check`, `test`, `review` | Repair the same task with the log, up to the limit |
+| `temporary` | Repeat the call up to two more times, then stop the plan. Does not count as a repair |
+| `format` (no review verdict) | Ask the reviewer again up to two more times, then stop the plan |
+| `defect`, `environment`, `quota`, `login`, `safety` | Stop the plan and wait for the user |
+
+- Each task gets one repair in manual mode and three in auto mode. The whole plan gets eight. Retrying from the UI resets both counts.
+- Three attempts in a row with the same error or the same content count as no progress and end the repairs early.
+- When a task runs out of repairs, the engine continues with tasks that do not depend on it and marks its dependents `waiting_dependency`. The plan then becomes `blocked`.
+- Logs keep the last 8 KiB. Configured keys are removed before a log is stored or sent to a model.
+
+The worktree remains available while the plan is `blocked` or `stopped`.
+
+Each draft has 1 to 24 tasks, up to eight checks per task and at most 4,000 characters per script. The drafting prompt asks for at most four checks per task. Paths must avoid `.git`, `.env*` and `.roundtable-checks` and cannot traverse symlinks. Drafting adds dependencies to resolve read/write conflicts. Approval checks again and rejects unresolved conflicts.
 
 Only `codex`, `claude` and `agy` can implement tasks (see `assign` in `scheduler.rs`). The reviewer must be a different member, preferably from another company.
+
+## Auto mode
+
+Two settings control it, both off by default. `enabled` belongs to a room. `allowAutoApprove` applies to all rooms and requires a confirmation in Settings. Commands must also send `auto: true`, which both clients do while the switch is on. MCP never does.
+
+With auto mode on:
+
+- Convergence runs use read-only access and allow up to four drafts per work item instead of two.
+- A draft that fails validation goes back to its author up to two times. This also applies in manual mode.
+- A second model reviews the draft. It must differ from the author's model, and another company is preferred. Model aliases such as `opus` or an empty model cannot prove independence, so they do not qualify. Each `[DISPUTE]` sends the draft back, up to two times.
+- The plan then stops at `draft` for the user unless `allowAutoApprove` is on.
+
+The engine approves a draft itself only if all of these hold.
+
+- Both settings are still on, and the draft is still the version the engine just wrote.
+- The review verdict is `OK` or `OK_WITH_NOTES`, and its `specHash` matches the draft.
+- Author and reviewer are still enabled with the same models.
+- No `files` or `inputs` path looks like CI, release or deployment configuration (`sensitive` in `draft_review.rs`).
+- The source convergence run is completed and the last review of every work item is `OK`.
+- The project is on the branch and commit the draft was written for, with a clean working tree.
+
+Turning auto mode off lets the current attempt finish, then the plan becomes `stopped`. A plan the user approved in manual mode keeps running. Merging always waits for the user.
 
 ## Adding a provider
 

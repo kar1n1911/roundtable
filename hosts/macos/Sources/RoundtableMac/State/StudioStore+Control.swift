@@ -137,7 +137,7 @@ extension StudioStore {
     /// Stops waiting for the answer. The engine finishes a question it has begun, and the answer then appears in the run.
     func cancelExplain() { explainTasks[room]?.cancel() }
 
-    /// Turns the result into a code plan. Nothing runs before the user approves it.
+    /// Turns the result into a code plan. It runs once the user, or automatic mode if allowed, approves it.
     func draftPlan(from run: RunSnapshot) async throws {
         let room = room
         workspace = .plan
@@ -145,12 +145,13 @@ extension StudioStore {
         if snapshot?.enabledMembers.isEmpty != false { try await formTeam() }
         // The user may have moved on while the team was formed.
         guard room == self.room else { return }
-        if plan?.status == "draft" {
+        // The engine ties a revision to the run of the old draft, so another run needs a draft of its own.
+        if let plan, plan.status == "draft", plan.sourceRunID == run.runId {
             draft.change = run.planIdea
             try await reviseDraft()
         } else {
             draft.goal = run.planIdea
-            try await generateDraft()
+            try await generateDraft(from: run.runId)
         }
     }
 

@@ -1,4 +1,5 @@
 /** English texts by their Chinese original. The names in braces are filled in by `t`. */
+import { AUTOMATION } from './automation'
 import { COMMON } from './common'
 import { CONVERGENCE } from './convergence'
 import { CUSTOM_PROVIDER } from './custom-provider'
@@ -14,6 +15,7 @@ export const EN = {
   ...CONVERGENCE,
   ...RESEARCH,
   ...PLAN,
+  ...AUTOMATION,
   ...MEMBERS,
   ...SETTINGS,
   ...CUSTOM_PROVIDER,

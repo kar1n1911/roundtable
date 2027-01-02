@@ -8,6 +8,7 @@ import type {
   RoomListEntry,
   WorkspacePermission,
 } from '../protocol/types'
+import type { ReviewVerdict } from '../state/automation'
 import { IDEA_ROOM, type RoomStatus } from '../state/room-views'
 import { getActiveLocale, localizedLabels, t } from '../i18n'
 
@@ -82,6 +83,40 @@ export const PLAN_STATE_LABELS: Readonly<Record<string, string>> = localizedLabe
   integrated: '已集成',
   replaced: '已拆分',
   dropped: '已放弃',
+  waiting_dependency: '等待前置',
+  interrupted: '已中断',
+})
+
+/** What the engine does by itself at the moment. */
+export const AUTOMATION_PHASE_LABELS: Readonly<Record<string, string>> = localizedLabels({
+  planning: '正在起草',
+  draft_review: '正在独立审稿',
+  preflight: '正在核对批准条件',
+  baseline: '正在检查改动前的测试',
+  implementing: '正在实现',
+  repairing: '正在修复',
+  reviewing: '正在复核',
+})
+
+export const VERDICT_LABELS = localizedLabels<ReviewVerdict>({
+  OK: '审稿通过',
+  OK_WITH_NOTES: '通过并附建议',
+  DISPUTE: '建议修改',
+})
+
+/** Kinds of failure, as `rt-plan/src/failure.rs` names them. */
+export const FAILURE_LABELS: Readonly<Record<string, string>> = localizedLabels({
+  temporary: '临时故障',
+  format: '输出格式无效',
+  implementation: '没有有效改动',
+  check: '检查未通过',
+  test: '测试未通过',
+  review: '复核未通过',
+  defect: '检查脚本有误',
+  environment: '环境无法运行',
+  quota: '额度不足',
+  login: '登录失效',
+  safety: '安全检查未通过',
 })
 
 const EFFORT_LABELS = localizedLabels<EffortTier | 'auto' | 'default'>({

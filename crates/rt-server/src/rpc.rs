@@ -3,16 +3,23 @@ use anyhow::{Context, Result, bail};
 use rt_research::workflows;
 use serde_json::{Value, json};
 pub(crate) fn field<'a>(params: &'a Value, name: &str) -> Result<&'a str> {
-    params[name].as_str().filter(|value| !value.trim().is_empty()).with_context(|| format!("缺少 {name}"))
+    params[name]
+        .as_str()
+        .filter(|value| !value.trim().is_empty())
+        .with_context(|| format!("缺少 {name}"))
 }
 impl AppService {
     pub async fn rpc(&self, method: &str, params: Value) -> Result<Value> {
         let room = params["room"].as_str().unwrap_or("main");
         match method {
-            method if method.starts_with("control.") => {
-                self.control_rpc(room, method, &params).await
+            method if method.starts_with("control.") => self.control_rpc(room, method, true, &params).await,
+            "studio.command" => {
+                let source = params["payload"]["source_run_id"].as_str().map(str::to_owned);
+                Ok(json!(
+                    self.ui_command(serde_json::from_value(params)?, source.as_deref())
+                        .await?
+                ))
             }
-            "studio.command" => Ok(json!(self.command(serde_json::from_value(params)?).await?)),
             "materials.extract" => {
                 let paths = serde_json::from_value(params["paths"].clone())?;
                 tokio::task::spawn_blocking(move || extract_materials(paths)).await?
@@ -35,13 +42,15 @@ impl AppService {
                 Ok(json!({"provider":status}))
             }
             "providers.remove" => {
-                rt_providers::config::remove(&self.data_dir,field(&params,"id")?)?;
-                let providers=rt_providers::diagnostics::statuses(&self.data_dir).await?;
+                rt_providers::config::remove(&self.data_dir, field(&params, "id")?)?;
+                let providers = rt_providers::diagnostics::statuses(&self.data_dir).await?;
                 Ok(json!({"ok":true,"providers":providers}))
             }
             "providers.test" => {
                 let id = field(&params, "id")?;
-                Ok(json!(rt_providers::live_test::test(&self.providers, id, params["model"].as_str()).await))
+                Ok(json!(
+                    rt_providers::live_test::test(&self.providers, id, params["model"].as_str()).await
+                ))
             }
             "providers.list" => Ok(self.provider_list()),
             "providers.models" => {
@@ -49,7 +58,11 @@ impl AppService {
                 let adapter = self.providers.get(id).context("未知供应商")?;
                 let port = serde_json::from_value(params["port"].clone())?;
                 let ids = adapter.list_models(port).await?;
-                let source = if ids.is_empty() { "使用 CLI 默认模型或手动输入" } else { id };
+                let source = if ids.is_empty() {
+                    "使用 CLI 默认模型或手动输入"
+                } else {
+                    id
+                };
                 Ok(json!({"ids":ids,"source":source,"efforts":{}}))
             }
             "workflows.list" => Ok(json!({"items":workflows::list(&self.state,room)?})),
@@ -70,8 +83,16 @@ impl AppService {
             }
             "plan.diff" => self.diff(room).await,
             "mcp.targets" | "mcp.install" => {
-                let _lock = if method == "mcp.install" { Some(self.installs.lock().await) } else { None };
-                let target = if method == "mcp.install" { Some(field(&params, "target")?) } else { None };
+                let _lock = if method == "mcp.install" {
+                    Some(self.installs.lock().await)
+                } else {
+                    None
+                };
+                let target = if method == "mcp.install" {
+                    Some(field(&params, "target")?)
+                } else {
+                    None
+                };
                 let binary = if target.is_some() {
                     serde_json::from_value(params["binaryPath"].clone())?
                 } else {
@@ -144,6 +165,9 @@ fn extract_materials(paths: Vec<std::path::PathBuf>) -> Result<Value> {
     for material in &materials {
         anyhow::ensure!(files.insert(&material.name, &material.text).is_none(), "材料重名");
     }
-    anyhow::ensure!(serde_json::to_vec(&files)?.len() <= 192 * 1024, "材料合计超过 192 KiB");
+    anyhow::ensure!(
+        serde_json::to_vec(&files)?.len() <= 192 * 1024,
+        "材料合计超过 192 KiB"
+    );
     Ok(json!({"materials": materials}))
 }

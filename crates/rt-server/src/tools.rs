@@ -24,9 +24,7 @@ impl AppService {
         }
         if let Some(project) = args["project"].as_str() {
             if std::path::Path::new(project).is_absolute() {
-                let path =
-                    rt_infra::workspace::open_directory(project.as_ref(), DirectoryOpenMode::Existing)
-                        .await?;
+                let path = rt_infra::workspace::open_directory(project.as_ref(), DirectoryOpenMode::Existing).await?;
                 return Ok((rt_infra::workspace::project_room_id(&path), Some(path)));
             }
             let projects = self.rooms()?;
@@ -42,6 +40,7 @@ impl AppService {
         Ok((self.current(), None))
     }
     pub(crate) async fn tool(&self, name: &str, args: &Value) -> Result<Value> {
+        ensure!(args.get("auto").is_none() && name != "set_auto_mode", "工具不可授权自动执行");
         if name == "converge" {
             let method = match field(args, "action")? {
                 "start" => "control.start",
@@ -50,13 +49,13 @@ impl AppService {
                 "cancel" => "control.cancel",
                 _ => bail!("未知收敛操作"),
             };
-            let mut params = args.clone();
+            let mut params = json!({"room":args["room"],"nodes":args["nodes"],"goal":args["goal"]});
             if params["room"].is_null() {
                 params["room"] = json!("main");
             }
             params["runId"] = args["run_id"].clone();
             let room = self.tool_room(&params).await?;
-            return self.control_rpc(&room, method, &params).await;
+            return self.control_rpc(&room, method, false, &params).await;
         }
         let room = self.tool_room(args).await?;
         if name == "roundtable" {
@@ -113,26 +112,27 @@ impl AppService {
             .any(|word| text.to_lowercase().contains(word));
         let planning = name == "plan_revise"
             || name == "goal"
-                && (args["kind"] == "plan"
-                    || args["kind"].is_null() && modify && self.project(room)?.is_some());
+                && (args["kind"] == "plan" || args["kind"].is_null() && modify && self.project(room)?.is_some());
         if planning {
             let repo = self.state.get_project_path(room)?.context("计划需要关联项目")?;
             let command = if name == "plan_revise" {
-                PlanCommand::ReviseDraft { room: room.into(), repo, change: text.into() }
+                PlanCommand::ReviseDraft { auto: false, room: room.into(), repo, change: text.into() }
             } else {
                 ensure!(
-                    args["replace"] == true
-                        || self.load_plan(room).map_or(true, |plan| plan.status != "draft"),
+                    args["replace"] == true || self.load_plan(room).map_or(true, |plan| plan.status != "draft"),
                     "已有待批准草案"
                 );
                 PlanCommand::GenerateDraft {
+                    auto: false,
                     room: room.into(),
                     repo,
                     goal: text.into(),
                     test_runner: String::new(),
                 }
             };
-            self.command(StudioCommand::Plan(command)).await?;
+            // Only this closed pair of draft commands is available to MCP.
+            let lock = self.room_lock(room);
+            self.plan(room, command, lock.lock().await, None).await?;
             let version = self.load_plan(room)?.version;
             return Ok(json!({"room":room,"round":format!("plan-{version}"),"status":"needs_approval"}));
         }
@@ -189,6 +189,7 @@ impl AppService {
                 "计划已变化"
             );
             let status = match plan["status"].as_str() {
+                Some("draft") if self.plans.lock().contains_key(room) => "pending",
                 Some("draft") => "needs_approval",
                 Some("running" | "planning") => "pending",
                 _ => plan["status"].as_str().unwrap_or("unknown"),
@@ -238,13 +239,7 @@ impl AppService {
             }
             op => {
                 let action: TaskBoardOp = serde_json::from_value(op.into())?;
-                self.board.transition_task(
-                    room,
-                    who,
-                    args["id"].as_i64().context("缺少任务编号")?,
-                    action,
-                    body,
-                )?;
+                self.board.transition_task(room, who, args["id"].as_i64().context("缺少任务编号")?, action, body)?;
             }
         }
         if !matches!(args["op"].as_str(), Some("read" | "wait")) {

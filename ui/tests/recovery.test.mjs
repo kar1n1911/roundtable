@@ -86,7 +86,7 @@ for (const note of ['', '保留接口']) {
     const { engine, store, studio } = await open()
     if (note) store.setForm('shop', ui.BLOCKED_NOTE, ` ${note} `)
     await ui.retryBlockedTasks(studio, 'shop')
-    assert.deepEqual(engine.sent, [{ action: 'decide_blocked_task', room: 'shop', task_id: '*', choice: 'retry', note }])
+    assert.deepEqual(engine.sent, [{ action: 'decide_blocked_task', room: 'shop', task_id: '*', choice: 'retry', note, auto: false }])
     assert.equal(store.form('shop', ui.BLOCKED_NOTE), undefined)
   })
 
@@ -94,7 +94,7 @@ for (const note of ['', '保留接口']) {
     const { engine, store, studio } = await open()
     if (note) store.setForm('shop', ui.BLOCKED_NOTE, note)
     await ui.rewritePlan(studio, 'shop', '/w/shop')
-    assert.deepEqual(engine.sent, [{ action: 'revise_draft', room: 'shop', repo: '/w/shop', change: note }])
+    assert.deepEqual(engine.sent, [{ action: 'revise_draft', room: 'shop', repo: '/w/shop', change: note, auto: false }])
     assert.equal(store.form('shop', ui.BLOCKED_NOTE), undefined)
   })
 
@@ -125,7 +125,9 @@ test('only a blocked task that nothing needs can be dropped', { skip }, () => {
   assert.deepEqual(ui.blockedTasks(plan), ['a', 'b'])
   assert.equal(ui.blockedReason(plan), '测试失败')
   assert.deepEqual(['a', 'b', 'c'].map((id) => ui.canDrop(plan, id)), [false, true, false])
-  assert.equal(ui.canDrop(planOf({ ...blocked, status: 'stopped' }), 'b'), false)
+  // Turning automatic mode off can stop a plan that already has a blocked task.
+  assert.equal(ui.canDrop(planOf({ ...blocked, status: 'stopped' }), 'b'), true)
+  assert.equal(ui.canDrop(planOf({ ...blocked, status: 'running' }), 'b'), false)
   const statuses = ['blocked', 'failed', 'stopped', 'draft', 'running', 'done']
   const recoverable = statuses.filter((status) => ui.needsRecovery(planOf({ version: 1, status })))
   assert.deepEqual(recoverable, ['blocked', 'failed', 'stopped'])

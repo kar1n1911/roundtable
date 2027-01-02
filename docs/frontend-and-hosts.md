@@ -30,14 +30,15 @@ Every state has one input. `OmniComposer.tsx` and `OmniComposerView.swift` choos
 - **Models.** Connected providers appear as chips. `seat-choice.ts` and `SeatChoice.swift` turn them into `nodes`. A single model becomes `:architect` and `:skeptic`. Two or more active seats in the room replace the chips.
 - **Attachments.** Up to five UTF-8 text or code files, each smaller than 32 KiB, travel inside the goal, question or change. Both clients write and read the same markers, so keep `attachments.ts` and `Attachments.swift` identical.
 - **Stage target.** Selecting a stage in the graph opens its evidence in a drawer and points the input at it. Explain calls `control.explain`. Modify & Re-run calls `control.revise_stage`. The hint about what will be recomputed only explains the engine's rules. Clicking the stage again, the close button or `Esc` clears the selection.
-- **Plan banner.** While a plan drafts, runs or needs the user, a banner above the studio opens it.
-- **Recovery card.** When review does not pass, one card offers two ways on with one optional note. Fix Unpassed Items Only keeps what has passed. Rewrite starts over. Blocked plans send `decide_blocked_task` with `*` or `revise_draft`. Finished runs send `control.revise_stage` with `unpassed` or `charter`. Failed and stopped plans, and failed runs without unpassed items, offer only the rewrite. Unsent notes survive room switches and clear after a successful submission. See `RecoveryCard.tsx` and `RecoveryCard.swift`.
+- **Auto mode switch.** It sits in the input toolbar for a new goal and beside the plan title. Both send `workspace.set_auto_mode` for the room. While it is on, plan commands carry `auto: true`. See `features/automation/` and `AutomationControls.swift`.
+- **Plan banner.** While a plan drafts, runs, needs the user or has stopped halfway, a banner above the studio opens it. One line shows the current step, repairs and calls. It expands to the log and the grounds for approval.
+- **Recovery card.** When review does not pass, one card offers two ways on with one optional note. Fix Unpassed Items Only keeps what has passed. Rewrite starts over. The card states how many drafts and repairs were used. Blocked plans send `decide_blocked_task` with `*` or `revise_draft`. Stopped plans with a `building` branch, and blocked plans without a blocked task, offer Continue, which sends `approve` with the same version and hash. Finished runs send `control.revise_stage` with `unpassed` or `charter`. Other failed or stopped plans, and failed runs without unpassed items, offer only the rewrite. Unsent notes survive room switches and clear after a successful submission. See `RecoveryCard.tsx` and `RecoveryCard.swift`.
 
 During a run, the graph and the evidence follow the current stage until the user selects another. After it finishes, the unified document takes the page and disagreements stay collapsed. The drawer sits beside the document when the studio is at least 780 points wide and stacks otherwise.
 
 Both clients follow `room.updated` and load saved runs through the control RPCs. The picker lets you inspect earlier results while a new run continues.
 
-React draws SVG edges in [FlowGraph.tsx](../ui/src/features/convergence/FlowGraph.tsx). SwiftUI draws the graph in [ConvergenceFlowCanvas.swift](../hosts/macos/Sources/RoundtableMac/Components/ConvergenceFlowCanvas.swift). Solid lines show dependencies and dashed lines show consultations. The evidence includes each revision and review. The disagreement table pairs competing positions with decisions. Section lineage links the unified Markdown back to tasks and verifiers. Turn into Code Plan forms a team if the room has none, then drafts a plan from the goal and result. Execution still requires approval.
+React draws SVG edges in [FlowGraph.tsx](../ui/src/features/convergence/FlowGraph.tsx). SwiftUI draws the graph in [ConvergenceFlowCanvas.swift](../hosts/macos/Sources/RoundtableMac/Components/ConvergenceFlowCanvas.swift). Solid lines show dependencies and dashed lines show consultations. The evidence includes each revision and review. The disagreement table pairs competing positions with decisions. Section lineage links the unified Markdown back to tasks and verifiers. Turn into Code Plan forms a team if the room has none, then drafts a plan from the goal and result. Execution requires the user's approval unless [automatic approval](backend-and-providers.md#auto-mode) applies. Merging always requires the user.
 
 ## Provider settings
 
@@ -48,7 +49,7 @@ Click the top-bar connection pill to open **Settings → Providers**. Both clien
 
 [AddCustomProvider](../ui/src/features/settings/AddCustomProvider.tsx) and [AddCustomProviderView](../hosts/macos/Sources/RoundtableMac/App/AddCustomProviderView.swift) offer HTTP presets for OpenRouter, DeepSeek, SiliconFlow, Ollama and vLLM / LiteLLM, plus OpenCode, Aider and generic stdin templates. Switching presets clears the key. Both editors preserve quoted arguments, including spaces, and pass `{model}` and `{prompt}` through to the engine. CLI fields select `stdin` or `arg` and name the key variable (`apiKeyEnv`). Manual Models edits `customModels`. Vendor Group controls cross-company review. After a save or confirmed removal (`providers.remove`), the member picker reflects the updated provider list.
 
-Advanced Seats is another settings tab for adding, pausing and editing seats, applying presets and setting project permissions. React implements it in [SeatsSettings.tsx](../ui/src/features/members/SeatsSettings.tsx) and SwiftUI in [SeatsSettingsView.swift](../hosts/macos/Sources/RoundtableMac/App/SeatsSettingsView.swift). The top bar shows a badge only when access goes beyond read-only. Clicking it opens this tab.
+Advanced Seats is another settings tab for adding, pausing and editing seats, applying presets and setting project permissions. React implements it in [SeatsSettings.tsx](../ui/src/features/members/SeatsSettings.tsx) and SwiftUI in [SeatsSettingsView.swift](../hosts/macos/Sources/RoundtableMac/App/SeatsSettingsView.swift). The top bar shows a badge only when access goes beyond read-only. Clicking it opens this tab. The automatic approval checkbox comes first and is available without a project. Checking it asks for confirmation. Clearing it takes effect at once.
 
 ## macOS app
 
@@ -241,10 +242,12 @@ Components call `controller.execute`. Results flow into `StudioStore` and update
 
 ### Plan page components
 
+- `ApprovalGate.tsx` shows the draft review, the sensitive path warning, the repair limit and a shortcut to the automatic approval setting. `TaskAttempts.tsx` lists the earlier drafts of a task. Task cards and graph nodes show the number of the current draft.
+- Parse `metadata.automation` only in `state/automation.ts`. `automation-text.ts` turns phases and log entries into text. Show the engine's findings as they are and do not repeat its approval checks.
 - `DiffViewer.tsx` lists files and offers side-by-side and unified views. `diff-parser.ts` and `split-diff.ts` parse changes. `DiffTables.tsx` renders the tables.
 - `TaskGraphView.tsx` draws dependencies in SVG. Pure functions in `task-graph.ts` compute layers and coordinates. `PlanTasks.tsx` holds the selected task. Selecting a node or a card title highlights both and the edges between the task and its direct neighbors. The graph scrolls only sideways, so a vertical wheel still scrolls the page.
 
-The Swift equivalents are `DiffParser.swift`, `NativeDiffViewer.swift`, `TaskGraphLayout.swift` and `TaskDAGCanvasView.swift`. macOS also has buttons that move the graph one column at a time.
+The Swift equivalents are `ApprovalGate.swift`, `TaskAttemptsView.swift`, `AutomationView.swift`, `DiffParser.swift`, `NativeDiffViewer.swift`, `TaskGraphLayout.swift` and `TaskDAGCanvasView.swift`. macOS also has buttons that move the graph one column at a time.
 
 ### Steps in dense text
 
