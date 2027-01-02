@@ -30,6 +30,14 @@ pub fn verdict(v: &Value) -> Result<&str> {
 
 pub fn proposal(s: &mut RunSnapshot, i: usize, raw: String, ms: u64) -> Accepted {
     let v = value(&raw);
+    if raw.trim_start().starts_with('{') || raw.trim_start().starts_with("```json") {
+        ensure!(
+            ["thesis", "markdown"]
+                .iter()
+                .any(|key| v[*key].as_str().is_some_and(|s| !s.trim().is_empty())),
+            "缺少提案内容"
+        );
+    }
     let status = s.proposals[i].update();
     status.phase = "Submitted".into();
     status.thesis = v["thesis"]
@@ -82,8 +90,7 @@ pub fn rfc(s: &mut RunSnapshot, j: usize, raw: &str, ms: u64) -> Accepted {
         "需要统一契约和 2 到 3 个任务"
     );
     ensure!(
-        !contract.disputes_resolved.is_empty()
-            || s.rfc.status.critiques.iter().all(|c| c.disputes.is_empty()),
+        !contract.disputes_resolved.is_empty() || s.rfc.status.critiques.iter().all(|c| c.disputes.is_empty()),
         "缺少争议裁决"
     );
     let mut tasks = contract.work_items;
@@ -91,12 +98,7 @@ pub fn rfc(s: &mut RunSnapshot, j: usize, raw: &str, ms: u64) -> Accepted {
     while !tasks.is_empty() {
         let index = tasks
             .iter()
-            .position(|t| {
-                t.spec
-                    .deps
-                    .iter()
-                    .all(|d| items.iter().any(|w| &w.meta.name == d))
-            })
+            .position(|t| t.spec.deps.iter().all(|d| items.iter().any(|w| &w.meta.name == d)))
             .context("依赖成环或引用了未知任务")?;
         let task = tasks.remove(index);
         ensure!(

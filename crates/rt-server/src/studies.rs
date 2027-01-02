@@ -103,6 +103,7 @@ impl AppService {
             source: continuation,
             rationale: selection.rationale,
             failed: vec![],
+            reasons: Default::default(),
             incomplete: false,
             materials: inputs,
             published: vec![],
@@ -199,7 +200,7 @@ impl AppService {
                     study.phase.as_str()
                 };
                 let reset = resting.and_then(|seat| seat.limit.reset_at_ms);
-                json!({"who":name,"state":state,"submitted":study.answers.contains_key(&name),"resetAtMs":reset})
+                json!({"who":name,"state":state,"submitted":study.answers.contains_key(&name),"resetAtMs":reset,"reason":study.reasons.get(&name)})
             })
             .collect::<Vec<_>>();
         if active {
@@ -229,6 +230,8 @@ impl AppService {
         };
         let mut call = request(&member, self.cwd(room)?, prompt, stage);
         call.blind = true;
+        call.workspace_bound = self.state.get_project_path(room)?.is_some();
+        call.reply = rt_providers::ReplyContract::Final;
         self.invoke(&member, call, cancel).await
     }
 }

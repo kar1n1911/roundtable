@@ -32,6 +32,7 @@ struct PlanView: Hashable, Sendable {
         var error: String
         var calls: Int
         var seconds: Double
+        var work: PlanAttemptWork
     }
 
     struct Progress: Hashable, Sendable {
@@ -70,6 +71,7 @@ struct PlanView: Hashable, Sendable {
     var notice: String
     var summary: String
     var forecast: String
+    var workload: PlanWorkload
     var tasks: [Task]
     var progress: [String: Progress]
     var branch: Branch?
@@ -105,6 +107,7 @@ struct PlanView: Hashable, Sendable {
         notice = plan["notice"]?.text ?? ""
         summary = plan["summary"]?.text ?? ""
         forecast = plan["forecast"]?["text"]?.text ?? plan["forecast"]?.text ?? ""
+        workload = PlanWorkload(plan["workload"])
         tasks = (spec?["tasks"]?.items ?? []).map(Task.init)
         let rows = (plan["tasks"]?.items ?? []).map { ($0["id"]?.text ?? "", Progress($0)) }
         progress = Dictionary(rows, uniquingKeysWith: { _, last in last })
@@ -153,6 +156,7 @@ extension PlanView.Attempt {
         error = value["error"]?.text ?? ""
         calls = value["calls"]?.int ?? 0
         seconds = (value["elapsedMs"]?.double ?? 0) / 1000
+        work = PlanAttemptWork(value["work"])
     }
 }
 

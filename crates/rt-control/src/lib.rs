@@ -1,7 +1,9 @@
+mod balance;
+pub use balance::independently_reviewed;
 mod controllers;
-mod stages;
-mod revision;
 mod project;
+mod revision;
+mod stages;
 pub use project::ProjectBrief;
 pub mod crd;
 mod executor;

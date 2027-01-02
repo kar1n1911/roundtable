@@ -50,9 +50,11 @@ This crate defines entities, roles, reasoning effort and commands. It performs n
 | File | Contents |
 |---|---|
 | `trait_def.rs` | `ProviderAdapter`, `Request`, `SessionMode`, capability `profile` and provider `company` |
+| `final_reply.rs` | `ReplyContract`, which decides whether a reply is complete, and the reasons when it is not |
 | `registry.rs` | `ProviderRegistry` registration for all providers |
 | `adapters/` | One file per provider (six in total). `Builtin` in `mod.rs` dispatches by ID |
 | `reply_parser.rs` | Extraction of a JSON object or a final answer inside `<roundtable-final>` tags |
+| `adapters/agy_output.rs` | Private log of an `agy` call: limits and denied tools that the output does not mention |
 | `adapters/limits.rs` | Reading limits from CLI output and HTTP responses |
 | `quota/` | `detect.rs` classifies limits, `reset.rs` and `clock.rs` read reset times, `guard.rs` stops calls to resting accounts |
 
@@ -81,6 +83,9 @@ This crate defines entities, roles, reasoning effort and commands. It performs n
 |---|---|
 | `schema.rs` | Path safety, topological sorting, read/write conflicts and `spec_hash` |
 | `scheduler.rs` | Implementer and reviewer selection and duration estimates |
+| `task_profile.rs` | Kind, size and weight of a task, and paths that need more care |
+| `balance.rs` | Work per account and member, derived from the recorded calls |
+| `granularity.rs` | Finding tasks that are too large or too small, and checking a resized draft |
 | `sandbox.rs` | Exporting isolated copies and detecting changes by file digest |
 | `gates.rs` | Acceptance checks, project tests and the baseline test run |
 | `baseline.rs` | Comparing failed tests with those that failed before the plan |
@@ -96,7 +101,8 @@ Each resource has `meta` (kind, name, generation and resource version), `spec` a
 
 - `room.rs` and `seats.rs` resolve explicit nodes first, including role aliases such as `claude-skeptic`. Otherwise the service uses all available room members except paused or excluded seats. With fewer than two it defaults to Claude (`claude-opus-5-6`) and Codex (`gpt-6.3-astra`). Empty model fields use these defaults. Roles on one runtime retain their provider affiliation. Each call uses a fresh session, room permissions and the project directory or current directory.
 - `controllers.rs` leases ready peers for independent proposals and anonymous critiques. A synthesizer resolves disputes and produces a contract. `parse.rs` rejects missing dependencies and cycles in the two or three tasks.
-- `work.rs` schedules independent tasks concurrently. A dependent worker can consult an upstream owner. Review waits for another company while one is healthy. Once all others have failed for good, another seat of the same company reviews, or a fresh session if only one seat survives. A second dispute records `ReviewLimit` and the output proceeds without a passing verification credit. An ordinary failure releases the lease and marks the node `Degraded`. An exhausted quota marks it `CoolingDown`. Such a seat still counts as a company, so it never causes reviews within one company. See [Waiting for quota](#waiting-for-quota). Final synthesis preserves section lineage.
+- `work.rs` schedules independent tasks concurrently. A dependent worker can consult an upstream owner. Review waits for another company while one is healthy. Once all others have failed for good, another seat of the same company reviews, or a fresh session if only one seat survives. A second dispute records `ReviewLimit` and the output proceeds without a passing verification credit. A reply without a final text or in the wrong format goes to another seat first. A seat becomes `Degraded` after two such replies in a row, or at once after any other failure. An exhausted quota marks it `CoolingDown`. Such a seat still counts as a company, so it never causes reviews within one company. See [Waiting for quota](#waiting-for-quota). Final synthesis preserves section lineage.
+- `balance.rs` counts the steps of each account, including those in flight. Among suitable seats, critiques and reviews go to the one with the least work. Work items also avoid the authors of their inputs. Synthesis weighs design skill against load, and the unified document goes to a different seat when one is ready.
 - `store.rs` atomically replaces `control-runs/<room>/<runId>.json` under the data directory before each notification. A file lock limits each room to one active run across processes. Different rooms can run concurrently. `main` also reads legacy `control-runs/<runId>.json` files. An interrupted run without an owner appears as failed.
 
 - `launch.rs` runs the engine in the background. `waiting.rs` decides whether a run has to wait. `resume.rs` continues or ends a waiting run and replaces its seats.
@@ -123,7 +129,7 @@ If none is connected, the request fails with “没有已连接的模型” (no 
 | `http_rpc.rs` | HTTP, SSE, static assets, daemon lease and shutdown signals |
 | `discussion.rs` | Posting messages, calling selected members and applying their actions |
 | `studies.rs` | Starting research, saving progress and stopping its calls |
-| `drafting.rs`, `draft.rs`, `plans.rs` | Plan drafting, revision, approval and merge |
+| `drafting.rs`, `draft.rs`, `draft_prompt.rs`, `plans.rs` | Plan drafting, revision, approval and merge |
 | `quota/` | `policy.rs` sets the time to go on, `pause.rs` saves waiting work, `waker.rs` and `resume.rs` continue it, `rpc.rs` has the commands |
 | `plan_recovery.rs` | Retrying or dropping blocked tasks and rewriting failed plans |
 | `execution.rs`, `worktree.rs` | Starting and resuming approved plans, rebuilding a lost worktree |
@@ -261,7 +267,7 @@ A plan marked `running` or `planning` without a lease holder becomes `stopped` a
 |---|---|
 | `implementation`, `check`, `test`, `review` | Repair the same task with the log, up to the limit |
 | `temporary` | Repeat the call up to two more times, then stop the plan. Does not count as a repair |
-| `format` (no review verdict) | Ask the reviewer again up to two more times, then stop the plan |
+| `format` (no review verdict) | Ask the reviewer again up to two more times, then another suitable member once, then stop the plan. Does not count as a repair |
 | `quota` with a recognized limit | [Wait for quota](#waiting-for-quota). Does not count as a repair |
 | `defect`, `environment`, `login`, `safety`, other `quota` errors | Stop the plan and wait for the user |
 
@@ -274,7 +280,48 @@ The worktree remains available while the plan is `blocked` or `stopped`.
 
 Each draft has 1 to 24 tasks, up to eight checks per task and at most 4,000 characters per script. The drafting prompt asks for at most four checks per task. Paths must avoid `.git`, `.env*` and `.roundtable-checks` and cannot traverse symlinks. Drafting adds dependencies to resolve read/write conflicts. Approval checks again and rejects unresolved conflicts.
 
-Only `codex`, `claude` and `agy` can implement tasks (see `assign` in `scheduler.rs`). The reviewer must be a different member, preferably from another company. If the only member of another company is resting, the plan waits for it instead of using a colleague of the author. A room without a second suitable member gets an error and never waits.
+The prompt also asks for tasks of one to four closely related files. `granularity.rs` reports tasks of size L, tasks that weigh more than 2.5 times the median, and drafts of more than 12 tasks where more than half are of size S. The author then resizes the draft once. The new draft must keep the goal, constraints, files, owners, acceptance criteria and checks, and must not read additional files. If it does not, or if the call fails or runs out of quota, the earlier draft stays. Drafts with 20 or more tasks are resized only to merge small ones, because splitting could exceed the limit of 24.
+
+### Assigning members
+
+`Terms::pick` in `scheduler.rs` chooses the members for the forecast and for every attempt.
+
+1. Only `codex`, `claude` and `agy` can implement tasks. The reviewer must be a different member. While another company has a suitable member, even a resting one, only such members can review.
+2. `task_profile.rs` derives class, size and weight of a task from its `files` and the total length of its check scripts.
+3. Members too far behind the most skilled one are left out. The allowed gap is 15 points for size L and critical paths, 25 for size M and the class `Integration`, and 40 otherwise. A reviewer more than 15 points behind gets at most half of the reviews.
+4. The highest score wins. Ties go to the account with less work, then less work of the same role, then the one used longest ago, then by name.
+
+```
+weight = clamp(0.6 + 0.2 × files + characters / 2500, 0.75, 3)
+load   = max(profile cost, 3) × weight, or × (1 + weight) / 2 for reviews
+score  = skill − 0.5 × work − 0.2 × work in the same role − min(extra minutes, 15)
+```
+
+Skill is on a scale of 100. Work includes this task, and work in the same role means implementing or reviewing. All three deductions are relative to the lowest value among the candidates. `balance.rs` adds up the work by account, so two seats on one login share it.
+
+| Size | Rule |
+|---|---|
+| L | At least 5 files or more than 1,600 characters |
+| S | At most 2 files and 800 characters |
+| M | Everything else |
+
+| Class | Files | Skill for implementing |
+|---|---|---|
+| `Design` | None | Design |
+| `Docs` | Only text documents | Docs |
+| `Tests` | Test folders and test file names | 50% implement, 30% review, 20% design |
+| `Configuration` | Data formats, `i18n` and `locales` | 50% implement, 25% design, 25% docs |
+| `Interface` | Styles, components and `*View.swift` | 60% implement, 20% design, 20% docs |
+| `Integration` | Adapters, bridges and protocols, or a mix of the classes above | 70% implement, 30% design |
+| `Core` | Everything else, and every task with a critical path | Implement |
+
+Critical paths are CI and deployment files, dependency manifests, lock files and names such as `auth` or `security`. Documents beside other files do not change the class.
+
+The work comes only from `attempts[].work` and the calls for drafting, both stored with the plan. It does not cover other plans or rooms and is not the quota of the account. A chosen `owner` or replacement is only checked for eligibility and independence, and the plan waits while the account of that member rests. A started task keeps its implementer, and its reviewer while that member is available.
+
+The forecast goes through the tasks in the same order, adds the same work and sums the minutes, because tasks run one at a time. Spreading the work can make this estimate longer. The expected split is saved as `planned` and shown until the plan starts.
+
+If the only member of another company is resting, the plan waits for it instead of using a colleague of the author. A room without a second suitable member gets an error and never waits.
 
 ## Auto mode
 
@@ -292,8 +339,8 @@ The engine approves a draft itself only if all of these hold.
 - Both settings are still on, and the draft is still the version the engine just wrote.
 - The review verdict is `OK` or `OK_WITH_NOTES`, and its `specHash` matches the draft.
 - Author and reviewer are still enabled with the same models.
-- No `files` or `inputs` path looks like CI, release or deployment configuration (`sensitive` in `draft_review.rs`).
-- The source convergence run is completed and the last review of every work item is `OK`.
+- No `files` or `inputs` path looks like CI, release or deployment configuration (`sensitive` in `task_profile.rs`).
+- The source convergence run is completed, and the last review of every work item is `OK` and came from a different member of a different company. A seat that reviewed itself, or a second role of the same company, does not count. The draft then waits for the user, who can still approve it.
 - The project is on the branch and commit the draft was written for, with a clean working tree.
 
 Turning auto mode off lets the current attempt finish, then the plan becomes `stopped`. A plan the user approved in manual mode keeps running. Merging always waits for the user.
@@ -396,6 +443,8 @@ Handle these `Request` fields explicitly.
 
 - `blind` requires `SessionMode::Ephemeral`. Return an error for any other mode.
 - `session` selects `Ephemeral` for a disposable session or `Persistent { session_id, resume }` for discussion. Start a session when `resume` is false and continue it when true.
+- `reply` is the [reply contract](#complete-replies). `Builtin` applies it for the three CLIs.
+- `workspace_bound` is true when `cwd` is the project or its isolated copy. Only then may an adapter write a sandbox rule for that folder.
 - Enforce `permission` through the CLI's own restrictions. Prompt instructions alone cannot enforce permissions.
 - When `effort` is `None`, omit the option so the model can decide.
 
@@ -403,14 +452,39 @@ Handle these `Request` fields explicitly.
 
 | Permission | Claude | Codex | agy |
 |---|---|---|---|
-| Read-only | `--permission-mode plan --tools Read,Glob,Grep` | `read-only` | `--mode plan`, deny commands and file writes |
+| Read-only | `--permission-mode plan --tools Read,Glob,Grep` | `read-only` | `--mode plan`. On macOS, commands run in the sandbox and writes to the project are denied. Elsewhere, commands and file writes are denied |
 | Workspace read/write | `--permission-mode acceptEdits` | `workspace-write` | `--mode accept-edits` |
 | Full access | Same as workspace read/write | `danger-full-access` | Also allow files outside the project |
 
-- Claude uses `-p --strict-mcp-config` and `--output-format text`. It selects `--no-session-persistence`, `--session-id` or `--resume`. Blind calls extract only the complete tagged final answer.
+- Claude uses `-p --strict-mcp-config` and `--output-format text`. It selects `--no-session-persistence`, `--session-id` or `--resume`.
 - Codex uses `exec`, `--skip-git-repo-check` and `-` for stdin. Disposable calls add `--ephemeral`. New sessions use `-s` for the sandbox, resumed ones use `resume <id> -c sandbox_mode=...`. For persistent sessions, `--json` produces one event per line. `parse_events` saves the thread ID from `thread.started`, takes the last `agent_message` from `item.completed` and rejects `turn.failed` or a missing answer.
+- In print mode, a tool that `agy` has to confirm ends the whole reply, often with exit code 0 and a sentence such as “I will read the files first”. On macOS the read-only settings are therefore `proceed-in-sandbox` with a deny rule `write_file(<project path>)`. Without a project, on other systems, or if the path cannot be resolved is the file system root, or contains `(`, `)`, `*` or a line break, they are `request-review` with `command(*)` and `write_file(*)` denied. `allowNonWorkspaceAccess` is false in both cases. Each call writes a private temporary log. The adapter reads its end and deletes it.
 - agy uses `--sandbox`, `--disable-slash-commands`, `--output-format text` and JSON `--settings`. It passes the prompt with `-p`. The shared options helper adds `--model` when specified and sets effort with `--effort` or Codex's `-c model_reasoning_effort=...`.
 - Local HTTP sets `stream` to false. ChatGPT OAuth reads SSE `data:` lines, concatenates `response.output_text.delta` values and requires nonempty text at `response.completed`. A lone `[DONE]` cannot complete the response.
+
+### Complete replies
+
+A reply can end early without an error. `Request.reply` states what the caller needs.
+
+| Contract | Used for | Rule |
+|---|---|---|
+| `Final` | Every phase of studies and convergence | Needs a complete `<roundtable-final>` block. Only its content is used |
+| `Verdict` | Task reviews and draft reviews | Uses the content of the block if there is one, and the whole text if it has no tags. A broken block is incomplete. The text must then start with `[OK]`, `[OK_WITH_NOTES]` or `[DISPUTE]` |
+| `Plain` | Drafting, implementation, discussion and connection tests | Any text. A draft proves itself by being valid JSON |
+
+The tags have to stand on lines of their own, so a reply can mention them. Without a complete block, a denied tool in the log of `agy` makes any reply incomplete, even under `Plain`. The error is `IncompleteReply` with one of four reasons: no final text, or a denied request to read, to run a command or to use another tool. Length and wording are never used to judge a reply.
+
+Every retry is a new session with the original prompt and one sentence of correction. It never contains the incomplete text and never gets more permissions.
+
+| Caller | Retries |
+|---|---|
+| Study | One, or up to two with automatic retries on. The seat then becomes `failed` with the reason in `seats[].reason` |
+| Convergence | Another seat if one is suitable. Proposals are only repeated by their own seat |
+| Review | Counts as a `format` failure |
+| Drafting | One |
+| Implementation | None here. It counts as an `implementation` failure and is repaired |
+
+HTTP providers and custom CLIs do not enforce the contract yet.
 
 ### 1. Write the adapter
 

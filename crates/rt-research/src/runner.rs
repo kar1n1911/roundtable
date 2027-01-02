@@ -70,20 +70,32 @@ where
     Reply: Future<Output = Result<String>> + Send + 'static,
 {
     let prompt = study.prompt(&name)?;
+    let budget = study.budget;
     let phase = study.phase;
     let recover = study.recover;
     let cancel = cancel.clone();
     Ok(jobs.spawn(async move {
         let mut result = call(name.clone(), prompt.clone(), phase).await;
         for seconds in [2, 8] {
-            if !recover
-                || cancel.is_cancelled()
-                || result.as_ref().map_or_else(|error| quota_error(&error.to_string()), |_| true)
-            {
+            let Err(error) = &result else { break };
+            if cancel.is_cancelled() || error.is::<QuotaExhausted>() || quota_error(&error.to_string()) {
                 break;
             }
-            sleep(Duration::from_secs(seconds)).await;
-            result = call(name.clone(), prompt.clone(), phase).await;
+            let next = if let Some(rt_providers::IncompleteReply(gap)) = error.downcast_ref() {
+                if !recover && seconds > 2 {
+                    break;
+                }
+                let Some(next) = correction(&prompt, budget, *gap) else {
+                    break;
+                };
+                next
+            } else if recover {
+                tokio::select! {_=cancel.cancelled()=>break,_=sleep(Duration::from_secs(seconds))=>{}}
+                prompt.clone()
+            } else {
+                break;
+            };
+            result = call(name.clone(), next, phase).await;
         }
         (name, result)
     }))
@@ -157,7 +169,22 @@ fn record(
             let limit = error.downcast_ref::<QuotaExhausted>().context("额度记录丢失")?;
             study.resting.push(Resting::new(name, limit));
         }
+        Err(error) if error.is::<rt_providers::IncompleteReply>() => {
+            study.reasons.insert(
+                name.clone(),
+                error.downcast::<rt_providers::IncompleteReply>()?.to_string(),
+            );
+            study.failed.push(name);
+        }
         _ => study.failed.push(name),
     }
     Ok(())
+}
+
+// Only re-fit material on the exceptional path. Never append text outside the study JSON.
+fn correction(prompt: &str, budget: usize, gap: rt_providers::Gap) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(prompt).ok()?;
+    let question = value["question"].as_str()?;
+    let inputs = serde_json::from_value(value["materials"].clone()).ok()?;
+    crate::prompt_budget::fit(&format!("{question}\n{}", gap.correction()), &inputs, budget).ok()
 }

@@ -39,7 +39,7 @@ Both versions use `~/.orca-roundtable`. Changes to tables in `rooms.db` or to th
 ## Product boundaries
 
 - Only the user in the UI can perform final merges. Auto mode never changes this.
-- By default, only the user in the UI approves plans and decides blocked tasks. The engine may approve a draft itself only after the user has turned on auto mode for the room and confirmed automatic approval in Settings. Both are off by default. The draft must also meet every condition in [Auto mode](docs/backend-and-providers.md#auto-mode). Otherwise it waits for the user.
+- By default, only the user in the UI approves plans and decides blocked tasks. The engine may approve a draft itself only after the user has turned on auto mode for the room and confirmed automatic approval in Settings. Both are off by default. The draft must also meet every condition in [Auto mode](docs/backend-and-providers.md#auto-mode). Otherwise it waits for the user. In its source convergence run, a review by the same seat or the same company never counts.
 - Approval covers bounded repairs inside each task, one in manual mode and three in auto mode, with eight per plan. Repairs must not widen `files`, lower the acceptance criteria or change the approved checks.
 - Members and MCP tools cannot turn on auto mode, inherit it, approve plans, decide blocked tasks, resume or reassign waiting work, or merge. Keep this true for new tools.
 - Approval also covers continuing the same plan version after a quota interruption. If the project, plan, members or models changed, the plan waits for the user.
@@ -57,7 +57,7 @@ Maintain documentation in both languages. Each English primary file (`*.md`) has
 Rust, TypeScript and Swift each define the protocol by hand. When changing one implementation, check the other two against the [protocol sync checklist](docs/protocol-and-mcp.md#protocol-sync-checklist).
 
 - Rust uses `crates/rt-protocol/src/` and `crates/rt-server/src/rpc.rs`.
-- TypeScript uses `ui/src/protocol/` and `ui/src/state/room-views.ts`.
+- TypeScript uses `ui/src/protocol/`, `ui/src/state/room-views.ts` and `ui/src/state/plan-workload.ts`.
 - Swift uses `hosts/macos/Sources/RoundtableMac/Models/` and `Engine/RpcMethods.swift`.
 
 Most UI features need implementations in both `ui/` and `hosts/macos/`. Mention any single-client change in your report.
@@ -72,7 +72,7 @@ Run the checks for each affected directory and confirm they pass before reportin
 | `crates/rt-protocol`, `crates/rt-server` | Build the web UI first, then also run `cargo test --manifest-path hosts/desktop/Cargo.toml` |
 | `hosts/macos/` | `swift build --package-path hosts/macos`, `swift test --package-path hosts/macos`. Require zero warnings |
 | `ui/` | `npm run typecheck:ui`, `npx tsc -p tsconfig.json`, `npm run build:ui` |
-| `hosts/orca/`, `ui/src/features/labels.ts` or `ui/src/state/room-views.ts` | `npx tsc -p tsconfig.json`, `npm run build:ui`, `node hosts/orca/build.mjs` |
+| `hosts/orca/`, `ui/src/features/labels.ts`, `ui/src/state/room-views.ts` or `ui/src/state/plan-workload.ts` | `npx tsc -p tsconfig.json`, `npm run build:ui`, `node hosts/orca/build.mjs` |
 | `hosts/desktop/` | `npm run build:ui`, `cargo test --manifest-path hosts/desktop/Cargo.toml` |
 | `src/`, `tests/`, `mcp.mjs`, `orca-plugin.json` | `node --test` |
 | `templates/` | `cargo test -p rt-team`, `npm run typecheck:ui`, `node --test` |

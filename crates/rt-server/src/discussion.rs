@@ -57,6 +57,7 @@ impl AppService {
             WorkloadStage::Discussion,
         );
         if self.project(room)?.is_some() {
+            call.workspace_bound = true;
             call.permission = self.state.get_room_permission(room)?;
         }
         let thread = std::sync::Arc::new(std::sync::OnceLock::new());

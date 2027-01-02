@@ -127,6 +127,11 @@ impl AppService {
             };
             let author = author.context("执行者已变化")?;
             ensure!(independent(configs, author, member), "执行者不能复核自己的修改，请选择其他模型");
+            let pool = rt_plan::scheduler::Terms {
+                quotas: &quotas, configs, ledger: &Default::default(), features: None, started: true,
+            };
+            let pick = pool.pick(members, TaskKind::Review, Some(author), Some(&member.who));
+            ensure!(matches!(pick, Choice::Ready(m) if m.who == member.who), "请选择符合独立性和额度要求的复核者");
             row["replacement"]["reviewer"] = json!(member.who);
             paused.seats = vec![Seat::from(member), Seat::from(author)];
         } else {

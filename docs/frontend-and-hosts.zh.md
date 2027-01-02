@@ -269,12 +269,14 @@ Orca 的 `panel.tsx` 初始值为 `system`。面板和 Worker 都使用 `sidebar
 
 ### 计划页的部件
 
-- `ApprovalGate.tsx`：显示审稿结果、敏感路径提示、返工上限，以及免人工批准设置的入口。`TaskAttempts.tsx` 列出任务之前的各稿。任务卡片和依赖图节点显示当前是第几稿。
+- `ApprovalGate.tsx`：显示审稿结果、敏感路径提示、返工上限，以及免人工批准设置的入口。`TaskAttempts.tsx` 列出任务之前的各稿，以及每稿由谁参与。任务卡片和依赖图节点显示当前是第几稿。
 - `metadata.automation` 只由 `state/automation.ts` 解析，`automation-text.ts` 把阶段和记录转成文字。界面如实显示引擎的结论，不重复判断批准条件。
 - `DiffViewer.tsx`：文件列表，以及双栏、单栏两种显示。解析在 `diff-parser.ts` 和 `split-diff.ts`，表格在 `DiffTables.tsx`。
 - `TaskGraphView.tsx`：用 SVG 绘制依赖图。分层和坐标由 `task-graph.ts` 的纯函数计算。选中的任务保存在 `PlanTasks.tsx`：点节点或卡片标题，两处会一起高亮，与直接上下游之间的连线也会高亮。依赖图只横向滚动，纵向滚轮仍然滚动页面。
+- `WorkloadLine.tsx`：在任务标题和依赖图之间显示分工。草案标为「预计分工」，参与的成员不足两位时不显示。悬停提示列出百分比，并说明它不是账号额度。
+- `state/plan-workload.ts` 生成分工和每稿的文字。有 `verdict` 才算复核过，否则写「复核未完成」或「未到复核」。`PlanWorkload.swift` 的规则相同，两端测试使用相同的数据。
 
-对应的 Swift 实现是 `ApprovalGate.swift`、`TaskAttemptsView.swift`、`AutomationView.swift`、`DiffParser.swift`、`NativeDiffViewer.swift`、`TaskGraphLayout.swift` 和 `TaskDAGCanvasView.swift`。macOS 端另有逐列移动依赖图的按钮。
+对应的 Swift 实现是 `ApprovalGate.swift`、`WorkloadLine.swift`、`TaskAttemptsView.swift`、`AutomationView.swift`、`DiffParser.swift`、`NativeDiffViewer.swift`、`TaskGraphLayout.swift` 和 `TaskDAGCanvasView.swift`。macOS 端另有逐列移动依赖图的按钮。
 
 ### 密集文字中的步骤
 

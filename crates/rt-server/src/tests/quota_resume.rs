@@ -1,5 +1,6 @@
 //! Work that ran out of quota, with scripted members and an injected clock.
 mod blind;
+mod balance;
 mod converge;
 mod draft;
 mod plan;
@@ -24,6 +25,7 @@ type Limits = HashMap<(&'static str, &'static str), VecDeque<Option<Option<i64>>
 #[derive(Default)]
 struct Script {
     tasks: Value,
+    resize: parking_lot::Mutex<Option<String>>,
     /// What the next calls of a member run into, by member and stage. `None` lets one pass.
     limits: parking_lot::Mutex<Limits>,
     /// Files that a worker writes before its quota runs out.
@@ -76,6 +78,12 @@ impl ProviderAdapter for Scripted {
                 text if text.starts_with("实现以下任务") => "work",
                 _ => "review",
             };
+            let expected = match stage {
+                _ if r.blind => ReplyContract::Final,
+                "audit" | "review" => ReplyContract::Verdict,
+                _ => ReplyContract::Plain,
+            };
+            assert_eq!(r.reply, expected);
             script.log.lock().push((format!("{} {stage}", self.0), r.prompt.clone()));
             let limit = script.limits.lock().get_mut(&(self.0, stage)).and_then(VecDeque::pop_front);
             if let Some(Some(reset)) = limit {
@@ -97,6 +105,9 @@ impl ProviderAdapter for Scripted {
                     anyhow::bail!("已取消");
                 }
                 return Ok(blind::reply(self.0, stage));
+            }
+            if stage == "draft" && r.prompt.contains("只重拆一次") && let Some(raw) = script.resize.lock().take() {
+                return Ok(raw);
             }
             Ok(match stage {
                 "draft" => json!({"goal":"文件","tasks":script.tasks}).to_string(),

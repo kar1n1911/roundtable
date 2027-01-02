@@ -39,7 +39,7 @@ English: [AGENTS.md](AGENTS.md)
 ## 不能破坏的产品边界
 
 - 最终合入只能由用户在界面中操作，自动模式也不例外。
-- 计划的批准和受阻任务的决定默认由用户在界面中操作。只有用户为房间开启了自动模式，并在设置中确认了免人工批准，引擎才可以自行批准草案。两项默认都关闭。草案还须满足[自动模式](docs/backend-and-providers.zh.md#自动模式)列出的全部条件，否则等待用户。
+- 计划的批准和受阻任务的决定默认由用户在界面中操作。只有用户为房间开启了自动模式，并在设置中确认了免人工批准，引擎才可以自行批准草案。两项默认都关闭。草案还须满足[自动模式](docs/backend-and-providers.zh.md#自动模式)列出的全部条件，否则等待用户。来源收敛运行中，同一席位或同一家公司的复核不算数。
 - 批准包含任务内的有限返工：手动模式每项 1 次，自动模式每项 3 次，整个计划最多 8 次。返工不能扩大 `files`、降低验收标准或改动已批准的检查。
 - 成员和 MCP 工具不能开启或继承自动模式，也不能批准计划、决定受阻任务、续跑或更换等待中的工作，或合并。新增工具时保持这条边界。
 - 批准也覆盖同一计划版本因额度中断后的续跑。项目、计划、成员或模型有变化时，须重新交给用户。
@@ -57,7 +57,7 @@ English: [AGENTS.md](AGENTS.md)
 协议在 Rust、TypeScript 和 Swift 中各有一份，没有代码生成。改动任何一处，都要按[同步清单](docs/protocol-and-mcp.zh.md#修改协议时的同步清单)检查其余两处：
 
 - Rust：`crates/rt-protocol/src/`、`crates/rt-server/src/rpc.rs`
-- TypeScript：`ui/src/protocol/`、`ui/src/state/room-views.ts`
+- TypeScript：`ui/src/protocol/`、`ui/src/state/room-views.ts`、`ui/src/state/plan-workload.ts`
 - Swift：`hosts/macos/Sources/RoundtableMac/Models/`、`Engine/RpcMethods.swift`
 
 同一项界面功能通常要在 `ui/` 和 `hosts/macos/` 中各做一次。只做一边时，在汇报中说明。
@@ -72,7 +72,7 @@ English: [AGENTS.md](AGENTS.md)
 | `crates/rt-protocol`、`crates/rt-server` | 另加 `cargo test --manifest-path hosts/desktop/Cargo.toml`，需要先构建网页 |
 | `hosts/macos/` | `swift build --package-path hosts/macos`、`swift test --package-path hosts/macos`，要求没有警告 |
 | `ui/` | `npm run typecheck:ui`、`npx tsc -p tsconfig.json`、`npm run build:ui` |
-| `hosts/orca/`，或 `ui/src/features/labels.ts`、`ui/src/state/room-views.ts` | `npx tsc -p tsconfig.json`、`npm run build:ui`、`node hosts/orca/build.mjs` |
+| `hosts/orca/`，或 `ui/src/features/labels.ts`、`ui/src/state/room-views.ts`、`ui/src/state/plan-workload.ts` | `npx tsc -p tsconfig.json`、`npm run build:ui`、`node hosts/orca/build.mjs` |
 | `hosts/desktop/` | `npm run build:ui`、`cargo test --manifest-path hosts/desktop/Cargo.toml` |
 | `src/`、`tests/`、`mcp.mjs`、`orca-plugin.json` | `node --test` |
 | `templates/` | `cargo test -p rt-team`、`npm run typecheck:ui`、`node --test` |

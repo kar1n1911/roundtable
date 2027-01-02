@@ -36,6 +36,7 @@ struct TaskAttemptsView: View {
                 if attempt.calls > 0 { Hint(tr("调用 \(attempt.calls) 次", "Model calls: \(attempt.calls)")) }
                 if attempt.seconds >= 1 { Hint(Labels.clock(attempt.seconds)) }
             }
+            if !attempt.work.text.isEmpty { Hint(attempt.work.text) }
             if !attempt.error.isEmpty { FailureText(attempt.error) }
         }
     }

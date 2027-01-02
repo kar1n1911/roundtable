@@ -4,6 +4,7 @@ mod config;
 mod control;
 mod discussion;
 mod draft;
+mod draft_prompt;
 mod draft_review;
 mod drafting;
 mod execution;

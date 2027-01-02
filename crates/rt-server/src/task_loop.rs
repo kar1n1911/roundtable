@@ -113,11 +113,23 @@ impl AppService {
                 bail!("本次授权的返工预算已耗尽")
             }
             let before = row.clone();
-            let calls = Calls::new(self, cancel)?;
+            let mut calls = Calls::new(self, cancel)?;
+            calls.features = Some(rt_plan::task_profile::Features::new(task));
             repair.store = Some(self.task_store(plan, id, attempt)?);
-            let staff = self.staff(task, (&row, interrupted || attempt > 1), members, &mut repair, &calls);
+            let staff = self.staff(
+                task,
+                (
+                    &row,
+                    interrupted || attempt > 1 || row["attempts"].as_array().is_some_and(|a| !a.is_empty()),
+                ),
+                members,
+                &mut repair,
+                &calls,
+                plan,
+            );
             if let Ok(staff) = &staff {
                 row["worker"] = json!(staff.worker.who);
+                row["reviewer"] = json!(staff.reviewer.who);
             }
             row["attempt"] = json!(attempt);
             row["state"] = json!("working");
@@ -127,21 +139,28 @@ impl AppService {
             plan.progress(&row);
             self.save_plan(plan)?;
             let start = Instant::now();
-            let result = match &staff {
+            let result = match staff {
                 Ok(staff) => {
-                    self.attempt(root, (task, &plan.runner), staff, (&retry, &mut repair), &calls)
+                    self.attempt(root, (task, &plan.runner), &staff, (&retry, &mut repair), &calls)
                         .await
                 }
-                Err(_) => Err(staff.err().unwrap()),
+                Err(error) => Err(error),
             };
             let elapsed = start.elapsed().as_millis() as u64;
             plan.automation.calls_used += calls.used();
             plan.automation.elapsed_ms += elapsed;
             plan.automation.progressed |= calls.answered();
-            plan.automation
-                .log
-                .extend(repair.remarks.drain(..).map(|text| format!("{id}：{}", clean(configs, text))));
-            let mut record = json!({"attempt":attempt,"calls":calls.used(),"elapsedMs":elapsed,"digest":repair.digest});
+            plan.automation.log.extend(
+                repair
+                    .remarks
+                    .drain(..)
+                    .map(|text| format!("{id}：{}", clean(configs, text))),
+            );
+            let spent = std::mem::take(&mut *calls.spent.lock());
+            if let Some(review) = spent.iter().rev().find(|w| w.kind == "review") {
+                row["reviewer"] = json!(review.who);
+            }
+            let mut record = json!({"work":spent,"attempt":attempt,"calls":calls.used(),"elapsedMs":elapsed,"digest":repair.digest});
             let error = match result {
                 Ok(commit) => {
                     plan.automation.remaining.clone_from(&repair.baseline);
@@ -178,7 +197,13 @@ impl AppService {
                     row["state"] = json!(if started { "interrupted" } else { "pending" });
                     row["attempt"] = json!(attempt - 1);
                     if !started {
-                        row["worker"] = before["worker"].clone();
+                        for key in ["worker", "reviewer"] {
+                            if let Some(value) = before.get(key) {
+                                row[key] = value.clone();
+                            } else if let Some(map) = row.as_object_mut() {
+                                map.remove(key);
+                            }
+                        }
                     }
                     plan.progress(&row);
                     plan.automation.log.push(format!("{id} 第 {attempt} 稿等待额度"));
@@ -235,7 +260,14 @@ impl AppService {
                 if saved.stamp.author != seats[0] {
                     seats.push(saved.stamp.author.clone());
                 }
-                vec![if saved.is_frozen() { "task_frozen" } else { "task_partial" }.to_string()]
+                vec![
+                    if saved.is_frozen() {
+                        "task_frozen"
+                    } else {
+                        "task_partial"
+                    }
+                    .to_string(),
+                ]
             }
             None => vec![],
         };

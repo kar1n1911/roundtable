@@ -44,7 +44,13 @@ function SeatRow({ seat, study }: { seat: StudySeatView; study: StudyView }) {
         <Badge tone={seat.needsRetry ? 'warn' : 'neutral'}>
           {seatLabel(seat)}
         </Badge>
-        <span className="flex-1 text-xs text-muted">{joinParts(returns, engineText(seat.reason), attempts)}</span>
+        <span className="min-w-48 flex-1 text-xs break-words text-muted">
+          {seat.reason && (
+            <span className={seat.needsRetry ? 'text-warn' : ''}>{engineText(seat.reason)}</span>
+          )}
+          {seat.reason && (returns || attempts) && ' · '}
+          {joinParts(returns, attempts)}
+        </span>
         {seat.needsRetry && (
           <Button icon="refresh" onPress={() => send('retry_seat')}>
             {t('重试')}

@@ -286,7 +286,7 @@ Open a Git project with at least one commit and at least two enabled members, or
 2. **Revise.** Describe the change in a sentence. Roundtable requests a new version that preserves everything you left unspecified.
 3. **Approve.** Inspect the dependency graph and, in auto mode, the independent review of the draft. Each task lists read-only `inputs`, writable `files`, dependencies and acceptance checks. Approval covers only the current version. If the repository gains a commit before approval, draft again.
 4. **Execute.** Tasks run one at a time in dependency order. The implementer works in a copy containing only `inputs` and `files`. Changes outside `files` fail the task.
-5. **Check and review.** Acceptance checks and project tests run first. Another member reviews the changes, preferably using a model from a different company. If a check, test or review fails, the implementer gets the log and repairs the same task once, or up to three times in auto mode. Each passing task gets one commit.
+5. **Check and review.** Acceptance checks and project tests run first. Another member reviews the changes, from a different company whenever the project has one. Roundtable spreads the work by skill, task size and what each account has already done. The line above the dependency graph shows the split. If a check, test or review fails, the implementer gets the log and repairs the same task once, or up to three times in auto mode. Each passing task gets one commit.
 6. **Deliver.** Inspect the side-by-side or unified diff on the local `roundtable/<id>` branch. Choose Merge into Current Branch (合入当前分支) when ready.
 
 You approve up to four Node acceptance scripts per task as part of the plan. A `new` check must fail before the change and pass afterward. A `keep` check must pass both times.
@@ -305,7 +305,7 @@ Tests have a ten-minute timeout and run in a temporary copy containing only trac
 
 Project tests must pass before the first task starts, unless the plan is meant to fix them. When a task runs out of repairs, independent tasks still finish and the plan then waits for you. Retry the task, or drop it if no other task depends on it. If a member runs out of quota, independent tasks still finish and the plan then waits for the quota. You can also hand the step to another member. Problems with sign-in or the environment stop the plan at once. A stopped plan keeps its finished tasks and can continue.
 
-**Auto mode** (自动模式). The switch is in the input toolbar and beside the plan title, and applies to one project. A second model reviews each draft, and tasks get more repairs. The plan still stops once for your approval. To skip that stop, check Let auto mode approve code plans without me (自动模式下免人工批准代码计划) in **Settings → Advanced Seats**. Drafts that touch CI, release or deployment files, or that lack an independent review, still wait for you. Model-written checks then run with your local privileges before you have read them.
+**Auto mode** (自动模式). The switch is in the input toolbar and beside the plan title, and applies to one project. A second model reviews each draft, and tasks get more repairs. The plan still stops once for your approval. To skip that stop, check Let auto mode approve code plans without me (自动模式下免人工批准代码计划) in **Settings → Advanced Seats**. Drafts that touch CI, release or deployment files, or that lack an independent review, still wait for you. So do drafts made from a result that only one company worked on. Model-written checks then run with your local privileges before you have read them.
 
 You always merge yourself. Merging performs a local fast-forward without pushing. The current branch and commit must match those at draft time, and the working tree must be clean.
 
@@ -321,6 +321,8 @@ Set permissions per project. Each daemon startup restores read-only access.
 
 Research, drafting and review always run read-only. Plan approval, whether yours or automatic, grants write access to that plan's isolated copy alone. Project permissions stay unchanged.
 
+Read-only means something different for each CLI. Claude gets reading tools only. Codex, and Gemini on macOS, can also run commands in a sandbox that blocks writes to the project.
+
 - Isolated copies and worktrees limit file changes. They provide no OS-level sandbox. Tests and check scripts run with your local privileges and can access the network. Run untrusted projects in a virtual machine.
 - The daemon binds only to `127.0.0.1` and rejects cross-origin browser requests. Other local programs can access it without authentication.
 - Before launching provider CLIs, Roundtable strips API keys and tokens from the environment and passes only the key you explicitly saved for that CLI. Without a key, the CLI uses its own login.
@@ -331,7 +333,7 @@ Research, drafting and review always run read-only. Plan approval, whether yours
 
 Version 2.0 is a preview. The following capabilities from 1.x are still missing.
 
-- The engine cannot read how much quota is left. Staffing and scheduling assume each member has 50% remaining, and the engine learns of a limit only when a call fails.
+- The engine cannot read how much quota is left. Staffing assumes each member has 50% remaining and balances the work it has assigned itself, and the engine learns of a limit only when a call fails.
 - Tasks run sequentially.
 - Research and plans do not resume after a daemon restart, unless they were waiting for quota.
 - Materials cannot include PDFs or legacy `.doc` files.

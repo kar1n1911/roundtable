@@ -50,6 +50,8 @@ pub(crate) struct DraftProgress {
     /// A valid answer that only lacks its review.
     pub unreviewed: Option<String>,
     pub corrections: u32,
+    pub resized: bool,
+    pub fallback: Option<String>,
     pub objections: u32,
 }
 /// A pause without a plan waits for the author, one with a plan for the reviewer.
@@ -77,9 +79,12 @@ impl AppService {
             goal: &job.goal,
             room: &job.room,
         };
-        let result = draft.generate(&mut job.automation, &mut job.progress, job.revision.as_ref()).await;
+        let result = draft
+            .generate(&mut job.automation, &mut job.progress, job.revision.as_ref())
+            .await;
         job.automation.elapsed_ms += started.elapsed().as_millis() as u64;
         job.automation.calls_used += draft.calls.used();
+        job.automation.drafting.append(&mut draft.calls.spent.lock());
         job.automation.progressed |= draft.calls.answered();
         let resting = draft.calls.resting.lock().take();
         let pause = |error: QuotaExhausted, job: &DraftJob, kept: bool| -> Result<Pause> {
@@ -99,16 +104,25 @@ impl AppService {
             Err(error) => {
                 let limit = error.downcast::<QuotaExhausted>()?;
                 let begun = job.progress.corrections + job.progress.objections > 0;
-                return Ok(Drafted { plan: None, pause: Some(pause(limit, job, begun)?) });
+                return Ok(Drafted {
+                    plan: None,
+                    pause: Some(pause(limit, job, begun)?),
+                });
             }
         };
         let pause = limit.map(|limit| pause(limit, job, true)).transpose()?;
         let spec_hash = schema::spec_hash(&spec, &job.base, &job.runner)?;
         let configs = rt_providers::config::load(&self.data_dir)?;
         let members = self.configured_members(&job.room)?;
-        let forecast = scheduler::forecast_with_config(&spec, &members, &self.quota.read(), &configs)
-            .map(|cost| format!("预计 {} 分钟", cost.minutes))
-            .unwrap_or_else(|error| error.to_string());
+        let (forecast, planned) = scheduler::forecast_with_history(
+            &spec,
+            &members,
+            &self.quota.read(),
+            &configs,
+            &job.automation.drafting,
+        )
+        .map(|cost| (format!("预计 {} 分钟", cost.minutes.ceil()), cost.planned))
+        .unwrap_or_else(|error| (error.to_string(), vec![]));
         if job.automation.draft_review.is_object() {
             job.automation.draft_review["specHash"] = json!(spec_hash);
         }
@@ -129,8 +143,12 @@ impl AppService {
             notes: Default::default(),
             error: String::new(),
             forecast,
+            planned,
         };
-        Ok(Drafted { plan: Some(plan), pause })
+        Ok(Drafted {
+            plan: Some(plan),
+            pause,
+        })
     }
 
     /// Drafts without holding the room, then publishes the draft or puts the job aside.
@@ -150,7 +168,10 @@ impl AppService {
         };
         let guard = self.room_lock(&room).lock_owned().await;
         let draft = match draft {
-            Ok(Drafted { plan, pause: Some(pause) }) => {
+            Ok(Drafted {
+                plan,
+                pause: Some(pause),
+            }) => {
                 let revision = lease.revision;
                 let plan = plan.map(|mut plan| {
                     plan.automation.lease_revision = revision;
@@ -208,7 +229,8 @@ impl AppService {
             && !crate::draft_review::sensitive(&plan.spec)
             && self.clear_for_code(room, job.source_run_id.as_deref())?
         {
-            plan.automation.approval = json!({"by":"auto","specHash":plan.spec_hash,"base":plan.base,"reviewer":review["reviewer"]});
+            plan.automation.approval =
+                json!({"by":"auto","specHash":plan.spec_hash,"base":plan.base,"reviewer":review["reviewer"]});
             plan.automation.waits = 0;
             reservation.transfer();
             self.start_plan(plan, guard, lease).await?;

@@ -3,9 +3,9 @@ use crate::{
     Stage::{self, *},
     crd::RunSnapshot,
     parse, prompts, seats,
-    waiting::{Limit, Terms, rests},
+    waiting::{Limit, Terms},
 };
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use rt_providers::quota::QuotaExhausted;
 use std::{
     collections::HashMap,
@@ -18,6 +18,7 @@ use tokio_util::sync::CancellationToken;
 const CALL_LIMIT: Duration = Duration::from_secs(300);
 
 pub(crate) struct Engine {
+    pub leases: HashMap<usize, Stage>,
     pub terms: Terms,
     pub ports: HashMap<String, Option<u16>>,
     /// Seats that ran out of quota since this process started or resumed the run.
@@ -62,7 +63,7 @@ impl Engine {
             ensure!(!jobs.is_empty(), "没有可调度的任务");
             let (job, result, ms) = tokio::select! {
             _=self.cancel.cancelled()=>bail!("用户取消"),
-            result=jobs.join_next()=>result.unwrap()?,
+            result=jobs.join_next()=>result.context("任务丢失")??,
             };
             self.complete(job, result, ms)?;
         }
@@ -70,30 +71,22 @@ impl Engine {
 
     fn next(&mut self, idle: bool) -> Result<Option<Job>> {
         let s = &mut self.run;
-        let ready = |i: usize| s.nodes[i].status.state == "Ready";
-        let Some(peer) = (0..s.nodes.len()).find(|&i| ready(i)) else {
+        if !s.nodes.iter().any(|n| n.status.state == "Ready") {
             return Ok(None);
-        };
+        }
+        let load = crate::balance::Load::new(s, &self.ports, &self.leases);
         match s.charter.status.phase.as_str() {
             "Proposing" => {
                 // Nobody else may write under the name of a resting seat.
-                if let Some(i) = s.proposals.iter().position(|p| {
-                    p.status.phase == "Pending" && !rests(&s.nodes, &p.spec.peer)
-                }) {
-                    let author = s
-                        .nodes
-                        .iter()
-                        .position(|n| {
-                            n.meta.name == s.proposals[i].spec.peer && n.status.state == "Ready"
-                        })
-                        .or_else(|| {
-                            s.nodes.iter().position(|n| {
-                                n.spec.company == s.proposals[i].spec.company
-                                    && n.status.state == "Ready"
-                            })
-                        })
-                        .unwrap_or(peer);
-                    return Ok(Some(Job(Proposal, author, i)));
+                for (i, p) in s.proposals.iter().enumerate() {
+                    if p.status.phase == "Pending"
+                        && let Some(author) = s
+                            .nodes
+                            .iter()
+                            .position(|n| n.meta.name == p.spec.peer && n.status.state == "Ready")
+                    {
+                        return Ok(Some(Job(Proposal, author, i)));
+                    }
                 }
                 if !idle {
                     return Ok(None);
@@ -101,10 +94,7 @@ impl Engine {
                 if let Some(change) = &self.terms.revision
                     && change.kind == "proposal"
                 {
-                    ensure!(
-                        s.proposals[change.index].status.phase == "Submitted",
-                        "提案修订失败"
-                    );
+                    ensure!(s.proposals[change.index].status.phase == "Submitted", "提案修订失败");
                 }
                 for p in s.proposals.iter_mut().filter(|p| p.status.phase == "Pending") {
                     p.update().phase = "Failed".into();
@@ -117,20 +107,14 @@ impl Engine {
                 if s.rfc.status.phase == "Critiquing" {
                     for (i, p) in s.proposals.iter().enumerate() {
                         if p.status.phase != "Submitted"
-                            || s.rfc
-                                .status
-                                .critiques
-                                .iter()
-                                .any(|c| c.target_peer == p.spec.peer)
+                            || s.rfc.status.critiques.iter().any(|c| c.target_peer == p.spec.peer)
                             || s.nodes
                                 .iter()
                                 .any(|n| n.status.active_lease.as_ref() == Some(&p.meta.name))
                         {
                             continue;
                         }
-                        if let Some(j) =
-                            seats::reviewer(&s.nodes, &p.spec.peer, &p.spec.company, i + 1)
-                        {
+                        if let Some(j) = seats::reviewer(&s.nodes, &p.spec.peer, &p.spec.company, &load) {
                             return Ok(Some(Job(Critique, j, i)));
                         }
                     }
@@ -140,20 +124,20 @@ impl Engine {
                     s.rfc.update().phase = "Synthesizing".into();
                     self.event("Synthesizing", "Rfc", "shared", "综合提案及分歧")?;
                 } else if idle {
-                    return Ok(Some(Job(Rfc, peer, 0)));
+                    return Ok(load.synth(s, false).map(|peer| Job(Rfc, peer, 0)));
                 } else {
                     return Ok(None);
                 }
             }
             "ExecutingWork" => {
                 if !s.work_items.iter().all(|w| w.status.phase == "Integrated") {
-                    return self.next_work();
+                    return self.next_work(&load);
                 }
                 s.charter.update().phase = "Unifying".into();
                 s.delivery.update().phase = "Unifying".into();
                 self.event("Unifying", "Delivery", "result", "整合全部已复核成果")?;
             }
-            "Unifying" => return Ok(idle.then_some(Job(Delivery, peer, 0))),
+            "Unifying" => return Ok(load.synth(s, true).filter(|_| idle).map(|peer| Job(Delivery, peer, 0))),
             _ => bail!("未知阶段"),
         }
         self.next(idle)
@@ -161,6 +145,7 @@ impl Engine {
 
     fn launch(&mut self, job: Job, jobs: &mut Jobs) -> Result<()> {
         let Job(stage, peer, i) = job;
+        self.leases.insert(peer, stage);
         if stage != Proposal {
             self.note_absences()?;
         }
@@ -183,6 +168,12 @@ impl Engine {
             _ => {}
         }
         let call = Call {
+            workspace_bound: self
+                .terms
+                .project
+                .as_ref()
+                .and_then(|p| p.canonicalize().ok())
+                .is_some_and(|p| p == std::path::Path::new(&s.charter.spec.cwd)),
             permission: self.terms.permission,
             port: self.ports.get(&name).copied().flatten(),
             stage,
@@ -213,14 +204,16 @@ impl Engine {
         let s = &mut self.run;
         let name = s.nodes[peer].meta.name.clone();
         let node = s.nodes[peer].update();
-        let object = node.active_lease.take().unwrap();
+        self.leases.remove(&peer);
+        let object = node.active_lease.take().context("步骤租约丢失")?;
         node.state = "Ready".into();
         let limit = result.as_ref().err().and_then(|e| e.downcast_ref::<QuotaExhausted>());
         if let Some(limit) = limit.cloned() {
             return self.cool(peer, (stage, i, &object), limit);
         }
         // A failed call takes the node out at once. An unusable answer is asked for once more.
-        let degrade = result.is_err() || node.last_error.is_some();
+        let degrade =
+            result.as_ref().is_err_and(|e| !e.is::<rt_providers::IncompleteReply>()) || node.last_error.is_some();
         if self.terms.auto_mode && self.plane.auto_enabled.as_ref().is_some_and(|active| !active()) {
             self.terms.auto_mode = false;
         }
@@ -253,11 +246,7 @@ impl Engine {
                 }
                 self.release(stage, i, if degrade { "Failed" } else { "Pending" });
                 self.event(
-                    if degrade {
-                        "NodeFailover"
-                    } else {
-                        "InvalidResponse"
-                    },
+                    if degrade { "NodeFailover" } else { "InvalidResponse" },
                     "PeerNode",
                     &name,
                     &format!("{stage:?} {object}: {err}"),

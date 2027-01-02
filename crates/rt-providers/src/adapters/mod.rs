@@ -1,8 +1,9 @@
 pub mod agy_cli;
-pub(crate) mod custom;
+mod agy_output;
 pub mod chatgpt_oauth;
 mod claude_cli;
 pub(crate) mod codex_cli;
+pub(crate) mod custom;
 pub(crate) mod limits;
 pub(crate) mod local_http;
 mod orca_session;
@@ -43,10 +44,7 @@ impl ProviderAdapter for Builtin {
                 return Ok(false);
             }
             Ok(match self.id {
-                "local" => self
-                    .list_models(None)
-                    .await
-                    .is_ok_and(|models| !models.is_empty()),
+                "local" => self.list_models(None).await.is_ok_and(|models| !models.is_empty()),
                 "chatgpt" => chatgpt_oauth::signed_in(&self.dir),
                 "orca-session" => orca_session::available(),
                 name => cfg.binary(name).is_some(),
@@ -89,9 +87,7 @@ impl ProviderAdapter for Builtin {
 
 pub(crate) fn catalog(id: &str) -> Vec<String> {
     let mut ids = match id {
-        "claude" => ["opus", "sonnet", "haiku", "fable"]
-            .map(String::from)
-            .to_vec(),
+        "claude" => ["opus", "sonnet", "haiku", "fable"].map(String::from).to_vec(),
         "codex" => codex_cli::models().unwrap_or_default(),
         _ => return vec![],
     };
@@ -121,6 +117,7 @@ impl Builtin {
             stdin: request.prompt.clone(),
         };
         if self.metadata().is_native_cli {
+            request.reply.instruct(&mut invocation.stdin);
             if let Some(path) = cfg.binary(self.id) {
                 invocation.program = path.to_string_lossy().into_owned()
             } else {
@@ -133,9 +130,7 @@ impl Builtin {
             "agy" => agy_cli::build(request, &mut invocation),
             "orca-session" => orca_session::build(request, &mut invocation)?,
             "chatgpt" => invocation.program = chatgpt_oauth::RESPONSES.into(),
-            "local" => {
-                invocation.program = local_http::endpoint(cfg, request.port, "chat/completions")?
-            }
+            "local" => invocation.program = local_http::endpoint(cfg, request.port, "chat/completions")?,
             _ => bail!("未知供应商"),
         }
         Ok(invocation)
@@ -152,7 +147,10 @@ impl Builtin {
             "chatgpt" => return chatgpt_oauth::invoke(&self.dir, request).await,
             _ => {}
         }
-        let call = self.build(cfg, request)?;
+        let mut call = self.build(cfg, request)?;
+        let log = (self.id == "agy")
+            .then(|| agy_output::Log::attach(&mut call))
+            .transpose()?;
         std::path::Path::new(&call.program)
             .is_absolute()
             .then_some(())
@@ -167,27 +165,33 @@ impl Builtin {
             cfg.key(self.id),
         )
         .await?;
-        if let Some(mut limit) = limits::cli(self.id, &output, &request.prompt) {
+        let log = log
+            .map(|log| log.read(call.args.last().unwrap_or(&request.prompt), cfg))
+            .transpose()?
+            .unwrap_or_default();
+        let text = std::str::from_utf8(&output.stdout);
+        let complete = self.id == "agy"
+            && request.reply != ReplyContract::Plain
+            && text.is_ok_and(|t| crate::final_reply::tagged(t).is_some());
+        if let Some(mut limit) = limits::cli(self.id, &output, &request.prompt).or_else(|| {
+            if output.status.success() && !complete {
+                agy_output::limit(&log)
+            } else {
+                None
+            }
+        }) {
             if self.id == "agy" {
                 agy_cli::add_reset(cfg, &request.model, &mut limit, cancel).await;
             }
             return Err(limit.into());
         }
-        ensure!(
-            output.status.success(),
-            "{} 调用失败 {}",
-            self.id,
-            output.status
-        );
-        let text = String::from_utf8(output.stdout)?;
-        ensure!(!text.trim().is_empty(), "空回复");
+        ensure!(output.status.success(), "{} 调用失败 {}", self.id, output.status);
+        let text = text?;
+
         if self.id == "codex" && matches!(request.session, SessionMode::Persistent { .. }) {
-            return codex_cli::parse_events(&text, request);
+            return codex_cli::parse_events(text, request);
         }
-        if self.id == "claude" && request.blind {
-            return reply_parser::extract_final(&text);
-        }
-        Ok(text.trim().into())
+        request.reply.extract(text, agy_output::denied(&log))
     }
 }
 fn options(request: &Request, args: &mut Vec<String>, codex: bool) {
@@ -196,10 +200,7 @@ fn options(request: &Request, args: &mut Vec<String>, codex: bool) {
     }
     if let Some(level) = request.effort {
         if codex {
-            args.extend([
-                "-c".into(),
-                format!("model_reasoning_effort={:?}", level.as_str()),
-            ]);
+            args.extend(["-c".into(), format!("model_reasoning_effort={:?}", level.as_str())]);
         } else {
             args.extend(["--effort".into(), level.as_str().into()]);
         }

@@ -1,22 +1,23 @@
 use rt_infra::{Context, Result};
 use rt_protocol::*;
-use rt_providers::{config::{company, Configs}, profile};
+use rt_providers::{
+    config::{Configs, company},
+    profile,
+};
 use std::collections::BTreeMap;
 pub const RESERVE: f64 = 25.;
 pub const FLOOR: f64 = 10.;
 pub const FRESH: f64 = 90.;
 pub type Quotas = BTreeMap<String, QuotaReading>;
 pub fn allowed(remaining: f64, cost: f64, started: bool) -> bool {
-    if started { remaining - cost >= FLOOR } else { remaining >= FRESH || remaining - cost >= RESERVE }
+    if started {
+        remaining - cost >= FLOOR
+    } else {
+        remaining >= FRESH || remaining - cost >= RESERVE
+    }
 }
 pub fn kind(task: &PlanTaskSpec) -> TaskKind {
-    if task.files.is_empty() {
-        TaskKind::Design
-    } else if task.files.iter().all(|path| path.ends_with(".md") || path.ends_with(".txt")) {
-        TaskKind::Docs
-    } else {
-        TaskKind::Implement
-    }
+    Features::new(task).kind()
 }
 pub fn assign<'a>(
     members: &'a [MemberRecord],
@@ -35,15 +36,12 @@ pub fn assign_with_config<'a>(
     started: bool,
     configs: &Configs,
 ) -> Option<&'a MemberRecord> {
-    members
-        .iter()
-        .filter(|member| member.health == MemberHealth::Ok && eligible(member, quotas, kind, author, started))
-        .max_by_key(|member| {
-            let distinct = author.is_some_and(|owner| other_company(configs, owner, member));
-            (profile(&member.runtime).skill[&kind] * 100.) as i32 + 30 * i32::from(distinct)
-        })
+    match choose(members, quotas, kind, author, started, configs) {
+        Choice::Ready(m) => Some(m),
+        _ => None,
+    }
 }
-fn other_company(configs: &Configs, one: &MemberRecord, two: &MemberRecord) -> bool {
+pub fn other_company(configs: &Configs, one: &MemberRecord, two: &MemberRecord) -> bool {
     company(configs, &one.runtime, &one.model) != company(configs, &two.runtime, &two.model)
 }
 /// Everything except the health, which a cooldown changes only for a while.
@@ -62,8 +60,9 @@ fn eligible(
     {
         return false;
     }
-    let remaining = quotas.get(&member.who).map_or(50., |quota| quota.remaining_percent);
-    allowed(remaining, profile(&member.runtime).cost[&kind], started)
+    quotas
+        .get(&member.who)
+        .is_none_or(|quota| allowed(quota.remaining_percent, profile(&member.runtime).cost[&kind], started))
 }
 /// Waiting helps only when somebody suitable exists.
 #[derive(Debug)]
@@ -81,21 +80,90 @@ pub fn choose<'a>(
     started: bool,
     configs: &Configs,
 ) -> Choice<'a> {
-    let ready = assign_with_config(members, quotas, kind, author, started, configs);
-    let resting: Vec<_> = members
-        .iter()
-        .filter(|m| m.health == MemberHealth::Cooldown && eligible(m, quotas, kind, author, started))
-        .collect();
-    let distinct = |member: &MemberRecord| author.is_none_or(|owner| other_company(configs, owner, member));
-    // A missing quota is no reason to accept a reviewer from the company of the author.
-    let waits_for_other = !ready.is_some_and(distinct) && resting.iter().any(|m| distinct(m));
-    match ready {
-        Some(member) if !waits_for_other => Choice::Ready(member),
-        _ => resting
+    Terms {
+        quotas,
+        configs,
+        ledger: &Ledger::default(),
+        features: None,
+        started,
+    }
+    .pick(members, kind, author, None)
+}
+use crate::{
+    balance::{self, Ledger, Work, WorkloadShare},
+    task_profile::Features,
+};
+pub struct Terms<'a> {
+    pub quotas: &'a Quotas,
+    pub configs: &'a Configs,
+    pub ledger: &'a Ledger,
+    pub features: Option<Features>,
+    pub started: bool,
+}
+impl Terms<'_> {
+    pub fn pick<'a>(
+        &self,
+        members: &'a [MemberRecord],
+        kind: TaskKind,
+        author: Option<&MemberRecord>,
+        preferred: Option<&str>,
+    ) -> Choice<'a> {
+        let mut pool: Vec<_> = members
+            .iter()
+            .filter(|m| {
+                matches!(m.health, MemberHealth::Ok | MemberHealth::Cooldown)
+                    && eligible(m, self.quotas, kind, author, self.started)
+            })
+            .collect();
+        if let Some(owner) = author
+            && pool.iter().any(|m| other_company(self.configs, owner, m))
+        {
+            pool.retain(|m| other_company(self.configs, owner, m));
+        }
+        let resting = pool
+            .iter()
+            .copied()
+            .filter(|m| m.health == MemberHealth::Cooldown)
+            .min_by_key(|m| m.sleep_until.unwrap_or(i64::MAX));
+        pool.retain(|m| m.health == MemberHealth::Ok);
+        if let Some(member) = pool.iter().find(|m| Some(m.who.as_str()) == preferred) {
+            return Choice::Ready(member);
+        }
+        let skill = |m: &MemberRecord| {
+            self.features.map_or_else(
+                || (profile(&m.runtime).skill[&kind] * 100.).round() as i64,
+                |t| t.skill(&m.runtime, kind),
+            )
+        };
+        let Some(best) = pool.iter().map(|m| skill(m)).max() else {
+            return resting.map_or(Choice::Missing, Choice::Resting);
+        };
+        let gap = self.features.map_or(100, Features::gap);
+        let review = kind == TaskKind::Review;
+        let cap = (self.ledger.reviews + 1).div_ceil(2);
+        let mut candidates = pool
             .into_iter()
-            .filter(|m| !waits_for_other || distinct(m))
-            .min_by_key(|m| m.sleep_until.unwrap_or(i64::MAX))
-            .map_or(Choice::Missing, Choice::Resting),
+            .filter(|m| {
+                let diff = best - skill(m);
+                diff <= gap && (!review || diff <= 15 || self.ledger.count(&m.who) < cap)
+            })
+            .map(|m| {
+                let (load, role, last) = self.ledger.pressure(m, review);
+                let projected = load + balance::cost(m, kind, self.features.map_or(1., |t| t.weight)) as i64;
+                (m, projected, role, last, profile(&m.runtime).minutes[&kind] as i64)
+            })
+            .collect::<Vec<_>>();
+        let min = candidates.iter().map(|c| c.1).min().unwrap_or_default();
+        let role_min = candidates.iter().map(|c| c.2).min().unwrap_or_default();
+        let fastest = candidates.iter().map(|c| c.4).min().unwrap_or_default();
+        candidates.sort_by_key(|&(m, total, role, last, minutes)| {
+            let score = 100 * skill(m)
+                - (total - min + 1) / 2
+                - (role - role_min + 2) / 5
+                - 100 * (minutes - fastest).min(15);
+            (-score, total, role, last, &m.who)
+        });
+        candidates.first().map_or(Choice::Missing, |c| Choice::Ready(c.0))
     }
 }
 pub fn worker_for<'a>(
@@ -104,16 +172,32 @@ pub fn worker_for<'a>(
     task: &PlanTaskSpec,
     started: bool,
 ) -> Option<&'a MemberRecord> {
-    if task.owner.is_empty() {
-        return assign(members, quotas, kind(task), None, started);
+    let members = owner(members, task)?;
+    match (Terms {
+        quotas,
+        configs: &Configs::new(),
+        ledger: &Ledger::default(),
+        features: Some(Features::new(task)),
+        started,
+    })
+    .pick(members, kind(task), None, None)
+    {
+        Choice::Ready(m) => Some(m),
+        _ => None,
     }
-    let designated = members.iter().find(|peer| peer.who == task.owner)?;
-    assign(std::slice::from_ref(designated), quotas, kind(task), None, started)
+}
+fn owner<'a>(members: &'a [MemberRecord], task: &PlanTaskSpec) -> Option<&'a [MemberRecord]> {
+    if task.owner.is_empty() {
+        Some(members)
+    } else {
+        members.iter().find(|m| m.who == task.owner).map(std::slice::from_ref)
+    }
 }
 #[derive(Default, Debug)]
 pub struct Forecast {
     pub minutes: f64,
     pub cost: BTreeMap<String, f64>,
+    pub planned: Vec<WorkloadShare>,
 }
 pub fn forecast(graph: &PlanGraphSpec, members: &[MemberRecord], quotas: &Quotas) -> Result<Forecast> {
     forecast_with_config(graph, members, quotas, &Configs::new())
@@ -124,25 +208,50 @@ pub fn forecast_with_config(
     quotas: &Quotas,
     configs: &Configs,
 ) -> Result<Forecast> {
-    let mut finishes = BTreeMap::new();
-    let mut available = BTreeMap::new();
+    forecast_with_history(graph, members, quotas, configs, &[])
+}
+pub fn forecast_with_history(
+    graph: &PlanGraphSpec,
+    members: &[MemberRecord],
+    quotas: &Quotas,
+    configs: &Configs,
+    drafting: &[Work],
+) -> Result<Forecast> {
+    let mut ledger = Ledger::derive(drafting, &[], graph, members);
     let mut result = Forecast::default();
     for index in crate::schema::order(graph)? {
         let task = &graph.tasks[index];
-        let work = kind(task);
-        let worker = worker_for(members, quotas, task, false).context("没有可用执行者")?;
-        let reviewer =
-            assign_with_config(members, quotas, TaskKind::Review, Some(worker), false, configs)
-                .context("没有可用复核者")?;
-        let mut time = task.deps.iter().map(|id| finishes[id]).fold(0., f64::max);
-        for (member, kind) in [(worker, work), (reviewer, TaskKind::Review)] {
-            let base = profile(&member.runtime);
-            time = time.max(*available.get(&member.who).unwrap_or(&0.)) + base.minutes[&kind];
-            available.insert(member.who.clone(), time);
-            *result.cost.entry(member.who.clone()).or_default() += base.cost[&kind];
+        let features = Features::new(task);
+        let terms = Terms {
+            quotas,
+            configs,
+            ledger: &ledger,
+            features: Some(features),
+            started: false,
+        };
+        let Choice::Ready(worker) = terms.pick(
+            owner(members, task).context("没有可用执行者")?,
+            features.kind(),
+            None,
+            None,
+        ) else {
+            rt_infra::bail!("没有可用执行者")
+        };
+        let Choice::Ready(reviewer) = terms.pick(members, TaskKind::Review, Some(worker), None) else {
+            rt_infra::bail!("没有可用复核者")
+        };
+        for (m, kind) in [(worker, features.kind()), (reviewer, TaskKind::Review)] {
+            let p = profile(&m.runtime);
+            result.minutes += p.minutes[&kind] * balance::factor(kind, features.weight);
+            *result.cost.entry(m.who.clone()).or_default() += p.cost[&kind];
+            let mut work = Work::new(m, Some(features), kind == TaskKind::Review);
+            if kind == TaskKind::Review {
+                ledger.assign_review(&m.who);
+                work.verdict = Some("OK".into());
+            }
+            ledger.add(&task.id, &work);
         }
-        finishes.insert(task.id.clone(), time);
-        result.minutes = result.minutes.max(time);
     }
+    result.planned = ledger.shares();
     Ok(result)
 }

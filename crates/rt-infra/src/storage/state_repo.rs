@@ -88,11 +88,22 @@ impl StateRepo {
     }
 
     pub fn record_call(&self, room: &str, phase: &str) -> Result<()> {
+        self.record_assignment(room, phase, None)
+    }
+    pub fn record_assignment(&self, room: &str, phase: &str, reviewer: Option<&str>) -> Result<()> {
         self.transition(&format!("rust/plan/{room}"), |p| {
             ensure!(
                 matches!(p["status"].as_str(), Some("planning" | "running")),
                 "计划已停止"
             );
+            if let Some(who) = reviewer {
+                let id = p["automation"]["taskId"].clone();
+                if let Some(row) = p["tasks"].as_array_mut()
+                    .and_then(|rows| rows.iter_mut().find(|r| r["id"] == id && r["state"] == "working"))
+                {
+                    row["reviewer"] = who.into();
+                }
+            }
             let calls = p["automation"]["callsUsed"].as_u64().unwrap_or(0);
             p["automation"]["callsUsed"] = (calls + 1).into();
             if phase != "implementing" || p["automation"]["phase"] != "repairing" {

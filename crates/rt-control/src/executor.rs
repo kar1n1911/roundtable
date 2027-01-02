@@ -19,6 +19,7 @@ pub enum Stage {
 
 pub struct Call {
     pub permission: rt_protocol::WorkspacePermission,
+    pub workspace_bound: bool,
     pub port: Option<u16>,
     pub stage: Stage,
     pub peer: PeerNodeSpec,
@@ -46,6 +47,8 @@ impl PeerExecutor for ProviderExecutor {
                 port: call.port,
                 session: SessionMode::Ephemeral,
                 blind: true,
+                workspace_bound: call.workspace_bound,
+                reply: rt_providers::ReplyContract::Final,
                 effort: Some(rt_protocol::EffortTier::Medium),
                 cwd: call.cwd,
                 prompt: call.prompt,

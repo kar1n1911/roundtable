@@ -134,6 +134,7 @@ async fn convergence_shares_the_same_cooldown() -> Result<()> {
     let now = chrono::Utc::now().timestamp_millis();
     app.state.settle_quota("claude/*", None, QuotaOutcome::Exhausted(limit), now)?;
     let call = Call {
+        workspace_bound: false,
         permission: WorkspacePermission::Read,
         port: None,
         stage: Stage::Proposal,

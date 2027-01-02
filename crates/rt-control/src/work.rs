@@ -4,18 +4,14 @@ use crate::{
     crd::*,
     parse, seats, waiting,
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 
 impl Engine {
-    pub fn next_work(&mut self) -> Result<Option<Job>> {
+    pub fn next_work(&mut self, load: &crate::balance::Load) -> Result<Option<Job>> {
         let s = &self.run;
         let ready = |i: usize| s.nodes[i].status.state == "Ready";
-        let healthy = s
-            .nodes
-            .iter()
-            .filter(|n| n.status.state != "Degraded")
-            .count();
+        let healthy = s.nodes.iter().filter(|n| n.status.state != "Degraded").count();
         for (i, w) in s.work_items.iter().enumerate() {
             if s.nodes
                 .iter()
@@ -27,45 +23,33 @@ impl Engine {
             let peers = 0..s.nodes.len();
             match w.status.phase.as_str() {
                 "PeerReview" => {
-                    let author = w.status.attempts.last().unwrap();
-                    let reviewer =
-                        seats::reviewer(&s.nodes, &author.worker, &author.worker_company, 0)
-                            .or_else(|| peers.filter(|_| healthy == 1).find(|&j| ready(j)));
+                    let author = w.status.attempts.last().context("工作项缺少成果")?;
+                    let reviewer = seats::reviewer(&s.nodes, &author.worker, &author.worker_company, load)
+                        .or_else(|| peers.filter(|_| healthy == 1).find(|&j| ready(j)));
                     if let Some(j) = reviewer {
                         if s.nodes[j].meta.name == author.worker {
                             let id = w.meta.name.clone();
-                            self.event(
-                                "SinglePeer",
-                                "WorkItem",
-                                &id,
-                                "仅剩一个节点，使用独立会话自审",
-                            )?;
+                            self.event("SinglePeer", "WorkItem", &id, "仅剩一个节点，使用独立会话自审")?;
                         }
                         return Ok(Some(Job(Review, j, i)));
                     }
                 }
                 "Consulting" => {
-                    let c = w.status.consults.last().unwrap();
-                    let target = if c.reply.is_empty() {
-                        Some(&c.to_peer)
-                    } else {
-                        owner
-                    };
+                    let c = w.status.consults.last().context("工作项缺少咨询")?;
+                    let target = if c.reply.is_empty() { Some(&c.to_peer) } else { owner };
                     let preferred = s
                         .nodes
                         .iter()
                         .position(|n| Some(&n.meta.name) == target && waiting::available(n));
-                    let j = preferred.or_else(|| peers.clone().find(|&j| ready(j)));
+                    let j = preferred
+                        .filter(|&j| s.nodes[j].status.last_error.is_none())
+                        .or_else(|| {
+                            peers
+                                .filter(|&j| ready(j))
+                                .min_by_key(|&j| (s.nodes[j].status.last_error.is_some(), load.at(j)))
+                        });
                     if let Some(j) = j.filter(|&j| ready(j)) {
-                        return Ok(Some(Job(
-                            if c.reply.is_empty() {
-                                Consult
-                            } else {
-                                Finalize
-                            },
-                            j,
-                            i,
-                        )));
+                        return Ok(Some(Job(if c.reply.is_empty() { Consult } else { Finalize }, j, i)));
                     }
                 }
                 "Open" | "RevisionNeeded" => {
@@ -76,19 +60,19 @@ impl Engine {
                     }) {
                         continue;
                     }
-                    let j = peers
-                        .filter(|&j| ready(j))
-                        .max_by_key(|&j| {
-                            let name = &s.nodes[j].meta.name;
-                            (
-                                Some(name) == owner,
-                                !s.work_items.iter().any(|u| {
-                                    w.spec.deps.contains(&u.meta.name)
-                                        && u.status.claimed_by.as_ref() == Some(name)
-                                }),
-                            )
-                        })
-                        .unwrap();
+                    let Some(j) = peers.filter(|&j| ready(j)).min_by_key(|&j| {
+                        let name = &s.nodes[j].meta.name;
+                        (
+                            Some(name) != owner,
+                            s.nodes[j].status.last_error.is_some(),
+                            s.work_items.iter().any(|u| {
+                                w.spec.deps.contains(&u.meta.name) && u.status.claimed_by.as_ref() == Some(name)
+                            }),
+                            load.at(j),
+                        )
+                    }) else {
+                        continue;
+                    };
                     let name = s.nodes[j].meta.name.clone();
                     let id = w.meta.name.clone();
                     let status = self.run.work_items[i].update();
@@ -128,9 +112,7 @@ pub fn accept(
         Work => {
             let mut output = value["draft"].as_str().unwrap_or(&raw).to_owned();
             let mut ask = serde_json::from_value::<Question>(value["consult"].clone()).ok();
-            if let Some(c) =
-                regex::Regex::new(r#"<consult to="([^"]+)">([\s\S]+?)</consult>"#)?.captures(&raw)
-            {
+            if let Some(c) = regex::Regex::new(r#"<consult to="([^"]+)">([\s\S]+?)</consult>"#)?.captures(&raw) {
                 ask = Some(Question {
                     to_work_item: c[1].into(),
                     question: c[2].into(),
@@ -144,17 +126,11 @@ pub fn accept(
                 });
             }
             let consult = ask.and_then(|q| {
-                let target = s
-                    .work_items
-                    .iter()
-                    .find(|u| u.meta.name == q.to_work_item)?;
+                let target = s.work_items.iter().find(|u| u.meta.name == q.to_work_item)?;
                 let to = target.status.claimed_by.as_ref()?;
                 if to == &name
                     || q.question.trim().is_empty()
-                    || !s
-                        .nodes
-                        .iter()
-                        .any(|n| &n.meta.name == to && waiting::available(n))
+                    || !s.nodes.iter().any(|n| &n.meta.name == to && waiting::available(n))
                 {
                     return None;
                 }
@@ -167,10 +143,7 @@ pub fn accept(
                 })
             });
             let w = s.work_items[i].update();
-            ensure!(
-                !output.trim().is_empty() || consult.is_some(),
-                "缺少工作成果"
-            );
+            ensure!(!output.trim().is_empty() || consult.is_some(), "缺少工作成果");
             w.attempts.push(WorkAttempt {
                 attempt: w.attempts.len() as u32 + 1,
                 worker: name,
@@ -189,7 +162,7 @@ pub fn accept(
             }
         }
         Consult => {
-            let c = s.work_items[i].update().consults.last_mut().unwrap();
+            let c = s.work_items[i].update().consults.last_mut().context("工作项缺少咨询")?;
             c.to_peer = name;
             c.reply = raw;
             c.duration_ms = ms;
@@ -197,7 +170,7 @@ pub fn accept(
         }
         Finalize => {
             let w = s.work_items[i].update();
-            let a = w.attempts.last_mut().unwrap();
+            let a = w.attempts.last_mut().context("工作项缺少成果")?;
             a.output_markdown = raw;
             a.duration_ms += ms;
             a.worker = name.clone();
@@ -210,7 +183,7 @@ pub fn accept(
             let verdict = parse::verdict(&value)?;
             let critique = value["critique"].as_str().unwrap_or(&raw).to_owned();
             let w = s.work_items[i].update();
-            let a = w.attempts.last_mut().unwrap();
+            let a = w.attempts.last_mut().context("工作项缺少成果")?;
             a.review = Some(WorkReview {
                 reviewer: name,
                 reviewer_company: company,
@@ -226,22 +199,16 @@ pub fn accept(
                             .review
                             .as_ref()
                             .zip(pair[1].review.as_ref())
-                            .is_some_and(|(x, y)| {
-                                !x.critique.is_empty() && x.critique == y.critique
-                            })
+                            .is_some_and(|(x, y)| !x.critique.is_empty() && x.critique == y.critique)
                 });
-            let a = w.attempts.last().unwrap();
+            let a = w.attempts.last().context("工作项缺少成果")?;
             if verdict == "DISPUTE" && a.attempt < limit && !stalled {
                 w.phase = "RevisionNeeded".into();
                 "RevisionNeeded"
             } else {
                 w.phase = "Integrated".into();
                 w.final_markdown = a.output_markdown.clone();
-                if verdict == "OK" {
-                    "Integrated"
-                } else {
-                    "ReviewLimit"
-                }
+                if verdict == "OK" { "Integrated" } else { "ReviewLimit" }
             }
         }
         _ => unreachable!(),

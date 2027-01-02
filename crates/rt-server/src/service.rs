@@ -154,7 +154,9 @@ impl AppService {
                 &waits,
             ),
         );
-        if let Some(plan) = plan {
+        let peers = self.with_cooldowns(self.state.load_members(room)?)?;
+        if let Some(mut plan) = plan {
+            crate::plans::include_workload(&mut plan, &peers);
             metadata.insert("plan".into(), plan);
         }
         metadata.insert("quotaWaits".into(), json!(waits));
@@ -164,7 +166,7 @@ impl AppService {
             online: true,
             permission: self.state.get_room_permission(room)?,
             project: self.project(room)?,
-            peers: self.with_cooldowns(self.state.load_members(room)?)?,
+            peers,
             events: board.events,
             tasks: board.tasks,
             cursor: board.cursor,

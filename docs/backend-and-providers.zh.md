@@ -50,9 +50,11 @@ English: [backend-and-providers.md](backend-and-providers.md)
 | 文件 | 内容 |
 |---|---|
 | `trait_def.rs` | `ProviderAdapter`、`Request`、`SessionMode`、能力画像 `profile`、公司归属 `company` |
+| `final_reply.rs` | `ReplyContract`：判断回复是否完整，以及不完整的原因 |
 | `registry.rs` | `ProviderRegistry`，登记全部入口 |
 | `adapters/` | 六个入口各一个文件，`mod.rs` 中的 `Builtin` 按标识分派 |
 | `reply_parser.rs` | 从回复中取出 JSON 对象，或 `<roundtable-final>` 标记内的终稿 |
+| `adapters/agy_output.rs` | `agy` 调用的私有日志：找出输出中没有提到的限额和被拒绝的工具 |
 | `adapters/limits.rs` | 从命令行输出和 HTTP 响应读取限额 |
 | `quota/` | `detect.rs` 区分限额类型，`reset.rs` 和 `clock.rs` 解析重置时间，`guard.rs` 拦住对冷却账号的调用 |
 
@@ -81,6 +83,9 @@ English: [backend-and-providers.md](backend-and-providers.md)
 |---|---|
 | `schema.rs` | 路径安全检查、拓扑排序、读写冲突检查、`spec_hash` |
 | `scheduler.rs` | 执行者与复核者的选择、时长预估 |
+| `task_profile.rs` | 任务的类别、大小和权重，以及需要谨慎处理的路径 |
+| `balance.rs` | 根据调用记录推算各账号和成员的工作量 |
+| `granularity.rs` | 找出过大或过碎的任务，核对重拆后的草案 |
 | `sandbox.rs` | 导出隔离副本，用文件摘要找出改动 |
 | `gates.rs` | 运行验收检查、项目测试和基线测试 |
 | `baseline.rs` | 对比当前失败的测试与计划开始前已失败的测试 |
@@ -96,7 +101,8 @@ English: [backend-and-providers.md](backend-and-providers.md)
 
 - `room.rs` 和 `seats.rs` 优先解析显式节点，包括 `claude-skeptic` 等角色别名。否则服务使用房间中未暂停、未排除且有适配器的成员。不足两席时默认使用 Claude（`claude-opus-5-6`）和 Codex（`gpt-6.3-astra`）。模型字段为空时也使用这些默认值。同一入口的不同角色保留真实公司归属。每次调用使用独立会话、房间权限及项目目录，没有项目时使用当前目录。
 - `controllers.rs` 给就绪节点分配租约，执行独立提案和匿名互评。综合席位裁决分歧并生成契约。`parse.rs` 检查两到三个任务的依赖，拒绝缺失引用和环路。
-- `work.rs` 并行调度独立任务。下游执行者可咨询上游作者。有健康的其他公司节点时等待其复核。其他公司都永久失效时，改用同公司其他席位，仅剩一席时另开会话自审。第二次仍有异议时记录 `ReviewLimit`，成果继续进入汇总，但不计为通过复核。普通调用失败会释放租约，并把节点标为 `Degraded`。额度不足时标为 `CoolingDown`，该席位仍算作一家公司，不会因此退为同公司互评，见[等待额度](#等待额度)。最终文档按章节保留来源。
+- `work.rs` 并行调度独立任务。下游执行者可咨询上游作者。有健康的其他公司节点时等待其复核。其他公司都永久失效时，改用同公司其他席位，仅剩一席时另开会话自审。第二次仍有异议时记录 `ReviewLimit`，成果继续进入汇总，但不计为通过复核。回复缺少终稿或格式错误时，先换其他席位。同一席位连续两次如此，或遇到其他调用失败，才标为 `Degraded`。额度不足时标为 `CoolingDown`，该席位仍算作一家公司，不会因此退为同公司互评，见[等待额度](#等待额度)。最终文档按章节保留来源。
+- `balance.rs` 按账号累计已完成和进行中的步骤。互评和复核在符合条件的席位中选工作最少的。工作项还会避开上游作者。综合同时考虑设计能力和负载，统一文档在有其他就绪席位时换人完成。
 - `store.rs` 在每次通知前原子替换数据目录中的 `control-runs/<room>/<runId>.json`。文件锁保证跨进程每个房间只运行一轮，不同房间可并行。`main` 还读取旧版 `control-runs/<runId>.json`。进程中断且没有持锁者时，运行显示为失败。
 
 - `launch.rs` 在后台运行引擎。`waiting.rs` 判断是否需要等待，`resume.rs` 继续、结束等待中的运行，或更换其席位。
@@ -123,7 +129,7 @@ English: [backend-and-providers.md](backend-and-providers.md)
 | `http_rpc.rs` | HTTP、SSE、静态文件、后台租约和退出信号 |
 | `discussion.rs` | 发言、调用被选中的成员、应用成员的动作 |
 | `studies.rs` | 发起研究、保存进度和停止调用 |
-| `drafting.rs`、`draft.rs`、`plans.rs` | 起草、修改、审批和合入计划 |
+| `drafting.rs`、`draft.rs`、`draft_prompt.rs`、`plans.rs` | 起草、修改、审批和合入计划 |
 | `quota/` | `policy.rs` 决定何时继续，`pause.rs` 保存等待中的工作，`waker.rs` 和 `resume.rs` 负责续跑，`rpc.rs` 处理命令 |
 | `plan_recovery.rs` | 重试或放弃受阻任务，重写失败的计划 |
 | `execution.rs`、`worktree.rs` | 启动和继续已批准的计划，重建丢失的 worktree |
@@ -263,7 +269,7 @@ HTTP 后台每 2 秒续约一次，有效期 6 秒，用来保证同一数据目
 |---|---|
 | `implementation`、`check`、`test`、`review` | 带着日志在原任务内返工，直到上限 |
 | `temporary` | 最多再调用两次，仍失败则计划停下。不计入返工 |
-| `format`（复核没有给出结论） | 最多再问复核者两次，仍没有则计划停下 |
+| `format`（复核没有给出结论） | 最多再问复核者两次，然后换另一位合适的成员复核一次，仍没有则计划停下。不计入返工 |
 | 能识别出限额的 `quota` | [等待额度](#等待额度)，不计入返工 |
 | `defect`、`environment`、`login`、`safety`，以及其他 `quota` 错误 | 计划停下，等待用户 |
 
@@ -276,7 +282,48 @@ HTTP 后台每 2 秒续约一次，有效期 6 秒，用来保证同一数据目
 
 草案的限制：1 到 24 个任务，每个任务最多 8 个检查，单个脚本不超过 4000 字符。起草提示词要求每项任务最多写 4 个检查。路径不能指向 `.git`、`.env*` 或 `.roundtable-checks`，也不能经过符号链接。起草时，读写冲突的任务会自动补上依赖；批准时再次校验，有冲突即拒绝。
 
-执行者只能是 `codex`、`claude` 或 `agy`（见 `scheduler.rs` 的 `assign`）。复核者不能是执行者本人，不同公司的成员优先。如果其他公司的成员只是在冷却，计划会等它恢复，不改用与执行者同公司的成员。房间里没有第二名合适的成员时直接报错，不会进入等待。
+提示词还要求每项任务只涉及 1 到 4 个紧密相关的文件。`granularity.rs` 检查三种情况：有 L 任务，有任务的权重超过中位数的 2.5 倍，或任务超过 12 项且一半以上为 S。出现任何一种，由原作者重拆一次。新草案必须保留目标、约束、文件、负责人、验收条件和检查，也不能读取更多文件。做不到、调用失败或额度不足时，沿用原草案。已有 20 项或更多任务时，只为合并小任务而重拆，因为拆分可能超过 24 项的上限。
+
+### 分配成员
+
+预估和每一稿都由 `scheduler.rs` 的 `Terms::pick` 选人：
+
+1. 执行者只能是 `codex`、`claude` 或 `agy`，复核者不能是执行者本人。只要其他公司有合适的成员，即使正在冷却，也只从其他公司选复核者。
+2. `task_profile.rs` 根据 `files` 和检查脚本的总长度判断任务的类别、大小和权重。
+3. 能力与最强者相差过大的成员不参与。L 任务和关键路径允许相差 15 分，M 任务和 `Integration` 类 25 分，其余 40 分。复核能力相差超过 15 分的成员最多承担一半复核。
+4. 得分最高者入选。同分时依次选工作较少的账号、同类工作较少的账号、最久未使用的账号，最后按名称排序。
+
+```
+权重 = clamp(0.6 + 0.2 × 文件数 + 字符数 / 2500, 0.75, 3)
+负载 = max(能力画像中的消耗, 3) × 权重，复核为 × (1 + 权重) / 2
+得分 = 能力 − 0.5 × 工作量 − 0.2 × 同类工作量 − min(多用的分钟数, 15)
+```
+
+能力按 100 分计。工作量包含本项任务，同类工作指同为实现或同为复核。三项扣分都以候选人中的最低值为基准。`balance.rs` 按账号累计，同一登录下的两个席位合并计算。
+
+| 大小 | 条件 |
+|---|---|
+| L | 至少 5 个文件，或超过 1600 字符 |
+| S | 不超过 2 个文件且不超过 800 字符 |
+| M | 其余 |
+
+| 类别 | 文件 | 实现能力 |
+|---|---|---|
+| `Design` | 没有文件 | 设计 |
+| `Docs` | 全部是文本文档 | 文档 |
+| `Tests` | 测试目录和测试文件名 | 实现 50%、复核 30%、设计 20% |
+| `Configuration` | 数据格式、`i18n` 和 `locales` | 实现 50%、设计 25%、文档 25% |
+| `Interface` | 样式、组件和 `*View.swift` | 实现 60%、设计 20%、文档 20% |
+| `Integration` | 适配器、桥接和协议，或混合了以上几类 | 实现 70%、设计 30% |
+| `Core` | 其余文件，以及含有关键路径的任务 | 实现 |
+
+关键路径包括 CI 和部署文件、依赖清单、锁文件，以及 `auth`、`security` 这类名称。与其他文件一起修改的文档不影响类别。
+
+工作量只来自 `attempts[].work` 和起草时的调用，都随计划保存。它不包含其他计划和房间，也不是账号额度。用户指定的 `owner` 和接手成员只检查资格与独立性，该成员的账号冷却时计划等待它恢复。已开始的任务沿用原执行者，原复核者可用时也沿用。
+
+任务逐个执行，所以预估按同样的顺序逐项选人、累计工作量并相加时长。分散工作可能使预估时间变长。预计的分工保存在 `planned`，计划开始前显示它。
+
+如果其他公司的成员只是在冷却，计划会等它恢复，不改用与执行者同公司的成员。房间里没有第二名合适的成员时直接报错，不会进入等待。
 
 ## 自动模式
 
@@ -294,8 +341,8 @@ HTTP 后台每 2 秒续约一次，有效期 6 秒，用来保证同一数据目
 - 两项设置仍然开启，草案仍是引擎刚写出的那一版。
 - 审稿结论为 `OK` 或 `OK_WITH_NOTES`，且其 `specHash` 与草案一致。
 - 作者和审稿者仍在启用，模型没有变化。
-- `files` 和 `inputs` 中没有疑似 CI、发布或部署配置的路径（见 `draft_review.rs` 的 `sensitive`）。
-- 来源收敛运行已完成，每项任务的最后一次复核都是 `OK`。
+- `files` 和 `inputs` 中没有疑似 CI、发布或部署配置的路径（见 `task_profile.rs` 的 `sensitive`）。
+- 来源收敛运行已完成，每项任务的最后一次复核都是 `OK`，且由不同公司的另一位成员作出。单席自审和同公司其他角色的复核都不算。此时草案等待用户，用户仍可批准。
 - 项目仍在起草时的分支和提交上，工作区没有未提交的修改。
 
 关闭自动模式后，当前这一稿会做完，然后计划变为 `stopped`。用户在手动模式下批准的计划不受影响。合入始终由用户操作。
@@ -398,6 +445,8 @@ HTTP 后台每 2 秒续约一次，有效期 6 秒，用来保证同一数据目
 
 - `blind`：盲审调用。必须使用 `SessionMode::Ephemeral`，否则返回错误。
 - `session`：`Ephemeral` 表示不留会话。`Persistent { session_id, resume }` 用于讨论，`resume` 为假时新建，为真时继续。
+- `reply`：[回复约定](#完整的回复)，三家命令行由 `Builtin` 统一处理。
+- `workspace_bound`：`cwd` 是项目或其隔离副本时为真。只有此时，适配器才能为该目录写沙箱规则。
 - `permission`：必须映射成该命令行自己的限制，不要只在提示词里说明。
 - `effort`：为 `None` 时不要传参数，由模型决定。
 
@@ -405,16 +454,41 @@ HTTP 后台每 2 秒续约一次，有效期 6 秒，用来保证同一数据目
 
 | 权限 | Claude | Codex | agy |
 |---|---|---|---|
-| 只读 | `--permission-mode plan --tools Read,Glob,Grep` | `read-only` | `--mode plan`，拒绝命令和写文件 |
+| 只读 | `--permission-mode plan --tools Read,Glob,Grep` | `read-only` | `--mode plan`。macOS 上可在沙箱中运行命令，禁止写入项目。其他系统禁止命令和写文件 |
 | 工作区读写 | `--permission-mode acceptEdits` | `workspace-write` | `--mode accept-edits` |
 | 完全访问 | 与工作区读写相同 | `danger-full-access` | 另允许访问项目外的文件 |
 
 ### 命令行参数与流式解析
 
-- Claude 使用 `-p --strict-mcp-config` 和 `--output-format text`，按会话选择 `--no-session-persistence`、`--session-id` 或 `--resume`。盲审只提取完整标记中的终稿。
+- Claude 使用 `-p --strict-mcp-config` 和 `--output-format text`，按会话选择 `--no-session-persistence`、`--session-id` 或 `--resume`。
 - Codex 使用 `exec`、`--skip-git-repo-check` 和表示标准输入的 `-`，临时调用加 `--ephemeral`。新会话用 `-s` 指定沙箱，续接用 `resume <id> -c sandbox_mode=...`。持久会话加 `--json`，`parse_events` 逐行解析，从 `thread.started` 保存线程标识，取 `item.completed` 中最后一条 `agent_message`，遇到 `turn.failed` 或缺少终稿时报错。
+- 在 print 模式下，需要确认的工具会结束 `agy` 的整条回复，退出码往往仍是 0，只留下「我先查看文件」之类的话。因此 macOS 的只读设置为 `proceed-in-sandbox`，并加上禁止规则 `write_file(<项目路径>)`。没有项目、在其他系统上，或路径无法解析、是根目录、含有 `(`、`)`、`*` 或换行时，使用 `request-review`，并禁止 `command(*)` 和 `write_file(*)`。两种情况下 `allowNonWorkspaceAccess` 都是 false。每次调用写一份私有的临时日志，适配器只读取末尾，用后删除。
 - agy 使用 `--sandbox`、`--disable-slash-commands`、`--output-format text` 和 JSON 格式的 `--settings`，用 `-p` 传提示词。公共参数函数按需加 `--model`，用 `--effort` 或 Codex 的 `-c model_reasoning_effort=...` 指定思考等级。
 - 本地 HTTP 的 `stream` 为 false。ChatGPT OAuth 读取 SSE 的 `data:` 行，拼接 `response.output_text.delta`，收到 `response.completed` 且正文非空才返回。仅收到 `[DONE]` 不算完成。
+
+### 完整的回复
+
+回复可能提前结束却不报错。`Request.reply` 说明调用方需要什么：
+
+| 约定 | 用于 | 规则 |
+|---|---|---|
+| `Final` | 研究和收敛的所有阶段 | 必须有完整的 `<roundtable-final>` 标签，只取其中的内容 |
+| `Verdict` | 任务复核、草案审稿 | 有标签时取其中的内容，没有标签时用全文，标签不完整则视为不完整。之后必须以 `[OK]`、`[OK_WITH_NOTES]` 或 `[DISPUTE]` 开头 |
+| `Plain` | 起草、实现、讨论、连接测试 | 任意文本。草案能解析为有效的 JSON，就证明它完整 |
+
+标签须各占一行，正文中提到标签不受影响。没有完整标签时，只要 `agy` 的日志显示工具被拒绝，回复就算不完整，`Plain` 也一样。错误为 `IncompleteReply`，原因有四种：没有终稿，或者读取、命令、其他工具的请求被拒绝。不根据长度或措辞判断。
+
+每次重试都是新会话，只有原提示词和一句纠正说明，不附上不完整的内容，也不提升权限。
+
+| 调用方 | 重试 |
+|---|---|
+| 研究 | 1 次，开启自动重试时最多 2 次。之后席位变为 `failed`，原因写入 `seats[].reason` |
+| 收敛 | 有合适的席位时换人。提案只能由原席位重做 |
+| 复核 | 按 `format` 失败处理 |
+| 起草 | 1 次 |
+| 实现 | 不在原处重试，按 `implementation` 失败返工 |
+
+HTTP 入口和自定义命令行目前不强制这项约定。
 
 ### 1. 编写适配器
 

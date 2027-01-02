@@ -16,10 +16,7 @@ fn validate_note(note: &str) -> Result<()> {
 impl Plan {
     pub(super) fn decide(&mut self, id: &str, choice: PlanTaskDecision, note: &str) -> Result<()> {
         validate_note(note)?;
-        ensure!(
-            matches!(self.status.as_str(), "blocked" | "stopped"),
-            "没有阻塞任务"
-        );
+        ensure!(matches!(self.status.as_str(), "blocked" | "stopped"), "没有阻塞任务");
         let blocked = |task: &Value| task["state"] == "blocked";
         let all = choice == PlanTaskDecision::Retry && matches!(id, "" | "*");
         ensure!(
@@ -98,6 +95,23 @@ pub(super) fn revision(old: &Value, repo: &str, change: &str) -> Result<(String,
             "previousStatus":status,"blockedError":old["error"],
             "taskProgress":old["tasks"],"userNote":change.trim()
         });
+        for row in context["taskProgress"].as_array_mut().into_iter().flatten() {
+            if let Some(obj) = row.as_object_mut() {
+                for key in ["worker", "reviewer", "replacement"] {
+                    obj.remove(key);
+                }
+            }
+            for attempt in row
+                .get_mut("attempts")
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                if let Some(obj) = attempt.as_object_mut() {
+                    obj.remove("work");
+                }
+            }
+        }
         if let Some(spec) = [&old["spec"], &old["previous"]["spec"]]
             .into_iter()
             .find(|s| s["tasks"].as_array().is_some_and(|tasks| !tasks.is_empty()))

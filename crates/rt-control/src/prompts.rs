@@ -1,4 +1,5 @@
 use crate::{Stage::*, controllers::Job, crd::*};
+use anyhow::Context;
 use serde_json::json;
 
 pub fn build(
@@ -30,7 +31,7 @@ pub fn build(
             )
         }
         Work => {
-            let w = item.unwrap();
+            let w = item.context("工作项缺失")?;
             let upstream: Vec<_> = s
                 .work_items
                 .iter()
@@ -43,12 +44,17 @@ pub fn build(
             )
         }
         Consult => {
-            let c = item.unwrap().status.consults.last().unwrap();
+            let c = item
+                .context("工作项缺失")?
+                .status
+                .consults
+                .last()
+                .context("工作项缺少咨询")?;
             let upstream = s
                 .work_items
                 .iter()
                 .find(|u| u.meta.name == c.to_work_item)
-                .unwrap();
+                .context("上游缺失")?;
             (
                 "Answer this interface question as the upstream owner. <=80 words.",
                 json!({"question":c.question,"scope":upstream.spec,"result":upstream.status.attempts.last()}),
@@ -59,10 +65,10 @@ pub fn build(
             json!(item),
         ),
         Review => {
-            let w = item.unwrap();
+            let w = item.context("工作项缺失")?;
             (
                 r#"Check the anonymous result against both contracts. Flag substantive errors, omissions and unsupported claims. JSON {"verdict":"OK or DISPUTE","critique":"specific actionable feedback"}"#,
-                json!({"task":w.spec,"output":w.status.attempts.last().unwrap().output_markdown}),
+                json!({"task":w.spec,"output":w.status.attempts.last().context("工作项缺少成果")?.output_markdown}),
             )
         }
         Delivery => {

@@ -264,12 +264,14 @@ Components call `controller.execute`. Results flow into `StudioStore` and update
 
 ### Plan page components
 
-- `ApprovalGate.tsx` shows the draft review, the sensitive path warning, the repair limit and a shortcut to the automatic approval setting. `TaskAttempts.tsx` lists the earlier drafts of a task. Task cards and graph nodes show the number of the current draft.
+- `ApprovalGate.tsx` shows the draft review, the sensitive path warning, the repair limit and a shortcut to the automatic approval setting. `TaskAttempts.tsx` lists the earlier drafts of a task and who worked on each. Task cards and graph nodes show the number of the current draft.
 - Parse `metadata.automation` only in `state/automation.ts`. `automation-text.ts` turns phases and log entries into text. Show the engine's findings as they are and do not repeat its approval checks.
 - `DiffViewer.tsx` lists files and offers side-by-side and unified views. `diff-parser.ts` and `split-diff.ts` parse changes. `DiffTables.tsx` renders the tables.
 - `TaskGraphView.tsx` draws dependencies in SVG. Pure functions in `task-graph.ts` compute layers and coordinates. `PlanTasks.tsx` holds the selected task. Selecting a node or a card title highlights both and the edges between the task and its direct neighbors. The graph scrolls only sideways, so a vertical wheel still scrolls the page.
+- `WorkloadLine.tsx` shows the split of the work between the task heading and the graph. It is labeled as planned for a draft, and hidden unless at least two members take part. The tooltip lists percentages and explains that they are not account quota.
+- `state/plan-workload.ts` words the split and each attempt. A member counts as reviewer only with a `verdict`. Otherwise the text says that the review was not finished or not reached. `PlanWorkload.swift` has the same rules, and both test suites use the same data.
 
-The Swift equivalents are `ApprovalGate.swift`, `TaskAttemptsView.swift`, `AutomationView.swift`, `DiffParser.swift`, `NativeDiffViewer.swift`, `TaskGraphLayout.swift` and `TaskDAGCanvasView.swift`. macOS also has buttons that move the graph one column at a time.
+The Swift equivalents are `ApprovalGate.swift`, `WorkloadLine.swift`, `TaskAttemptsView.swift`, `AutomationView.swift`, `DiffParser.swift`, `NativeDiffViewer.swift`, `TaskGraphLayout.swift` and `TaskDAGCanvasView.swift`. macOS also has buttons that move the graph one column at a time.
 
 ### Steps in dense text
 

@@ -30,6 +30,8 @@ pub(crate) struct Plan {
     #[serde(default)]
     pub automation: Automation,
     pub forecast: String,
+    #[serde(default)]
+    pub planned: Vec<rt_plan::balance::WorkloadShare>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Branch {
@@ -98,10 +100,7 @@ impl AppService {
                 return self.start_plan(plan, guard, lease).await;
             }
             DecideBlockedTask {
-                task_id,
-                choice,
-                note,
-                ..
+                task_id, choice, note, ..
             } => {
                 let mut plan = self.load_plan(room)?;
                 ensure!(plan.repo == project, "项目不符");
@@ -123,10 +122,7 @@ impl AppService {
             runner = detect_runner(Path::new(&repo)).into();
         }
         gates::command(&runner)?;
-        ensure!(
-            !goal.trim().is_empty() && goal.chars().count() <= 4000,
-            "想法无效"
-        );
+        ensure!(!goal.trim().is_empty() && goal.chars().count() <= 4000, "想法无效");
         if let Some(old) = self.state.load_plan_state::<Value>(room)? {
             ensure!(
                 !matches!(old["status"].as_str(), Some("running" | "planning")),
@@ -162,13 +158,10 @@ impl AppService {
         Ok(run.run_id.is_empty()
             || (!run.running
                 && run.charter.status.phase == "Completed"
+                && !run.work_items.is_empty()
                 && run.work_items.iter().all(|w| {
                     w.status.phase == "Integrated"
-                        && w.status
-                            .attempts
-                            .last()
-                            .and_then(|a| a.review.as_ref())
-                            .is_some_and(|r| r.verdict == "OK")
+                        && w.status.attempts.last().is_some_and(rt_control::independently_reviewed)
                 })))
     }
     pub(crate) fn stop_plan(&self, room: &str) -> Result<()> {
@@ -230,4 +223,15 @@ fn detect_runner(path: &Path) -> &'static str {
     .into_iter()
     .find(|(file, _)| path.join(file).is_file())
     .map_or("node", |(_, runner)| runner)
+}
+
+/// Derived for the hosts only. Never change approval input or write the ledger back.
+pub(super) fn include_workload(plan: &mut Value, peers: &[MemberRecord]) {
+    if plan["status"] == "draft" && plan["planned"].is_array() {
+        plan["workload"] = plan["planned"].clone();
+    } else if let Ok(spec) = PlanGraphSpec::deserialize(&plan["spec"]) {
+        let drafting = Vec::deserialize(&plan["automation"]["drafting"]).unwrap_or_default();
+        let rows = plan["tasks"].as_array().map_or(&[][..], Vec::as_slice);
+        plan["workload"] = json!(rt_plan::balance::Ledger::derive(&drafting, rows, &spec, peers).shares());
+    }
 }

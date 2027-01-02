@@ -311,8 +311,8 @@ curl -s http://127.0.0.1:4317/api/rpc \
 
 | 字段 | 内容 |
 |---|---|
-| `study` | `round`、`question`、`phase`、`mode`、`participants`、`editor`、`budget`、`source`、`failed`、`incomplete`、`staffing`（选人理由）、`published`（已公开的阶段）、`submitted` 和 `total`（当前阶段的份数，结束后省略）、`seats[]`（`who`、`state`、`submitted`、`resetAtMs`）。席位 `state` 为当前阶段、`failed` 或 `cooldown`。答卷公开前不提供正文 |
-| `plan` | `version`、`status`、`goal`（用户原话）、`spec`、`specHash`、`repo`、`runner`、`base`、`target`、`branch`、`tasks[]`、`error`、`forecast`、`automation`（保存的推进状态，含 `sourceRunId`） |
+| `study` | `round`、`question`、`phase`、`mode`、`participants`、`editor`、`budget`、`source`、`failed`、`incomplete`、`staffing`（选人理由）、`published`（已公开的阶段）、`submitted` 和 `total`（当前阶段的份数，结束后省略）、`seats[]`（`who`、`state`、`submitted`、`resetAtMs`、`reason`）。席位 `state` 为当前阶段、`failed` 或 `cooldown`。`reason` 说明席位为何没有交出终稿，没有原因时为空。它只有四种固定文案，不引用模型原文。答卷公开前不提供正文 |
+| `plan` | `version`、`status`、`goal`（用户原话）、`spec`、`specHash`、`repo`、`runner`、`base`、`target`、`branch`、`tasks[]`、`error`、`forecast`、`workload[]`、`automation`（保存的推进状态，含 `sourceRunId`） |
 | `automation` | `enabled`、`allowAutoApprove`、`state`、`phase`、`taskId`、`attempt`、`attemptLimit`、`repairsUsed`、`repairLimit`、`callsUsed`、`elapsedMs`、`draftReview`、`log[]`、`needsUser`、`approval` |
 | `quotaWaits` | `QuotaWait[]`，定义在 `crates/rt-protocol/src/quota.rs`。始终存在，通常为空。`kind` 为 `draft`、`plan`、`study` 或 `converge`，`target` 分别为计划版本、研究轮次或 `runId` |
 | `autoResumeQuota` | 布尔值，始终存在 |
@@ -323,12 +323,22 @@ curl -s http://127.0.0.1:4317/api/rpc \
 
 ### 计划中的任务
 
-`plan.tasks[]` 的每一项有 `id`、`state`、`attempt`、`attempts[]` 和 `notes[]`，需要时还有 `feedback`、`error` 和 `awaitingDecision`。引擎还没处理到的任务没有对应的项。
+`plan.tasks[]` 的每一项有 `id`、`state`、`attempt`、`attempts[]` 和 `notes[]`，需要时还有 `worker`、`reviewer`、`feedback`、`error` 和 `awaitingDecision`。`reviewer` 是已安排的成员，不代表已经复核。引擎还没处理到的任务没有对应的项。
 
 - 任务状态：`pending`、`working`、`interrupted`、`blocked`、`waiting_dependency`、`integrated`、`dropped`。
 - `attempts[]` 每项有 `attempt`、`state`（`integrated`、`failed` 或 `interrupted`）、`calls`、`elapsedMs` 和 `digest`，未成功时另有 `kind`、`error` 和 `fingerprint`。
 - `kind`：`temporary`、`format`、`implementation`、`check`、`test`、`review`、`defect`、`environment`、`quota`、`login`、`safety`。
 - `notes[]` 是不影响通过的复核建议。
+- `attempts[].work[]` 按先后列出这一稿的模型调用：`who`、`model`、`account`、`kind`（`implement` 或 `review`）、`calls`、`elapsedMs` 和 `load`。只有给出有效结论的复核才有 `verdict`（`OK`、`OK_WITH_NOTES` 或 `DISPUTE`）。重复的请求各占一项。遇到限流后由引擎自行重试时，`calls` 大于 1。旧版本的记录没有 `work`。
+- `plan.automation.drafting[]` 结构相同，`kind` 为 `draft` 或 `draft_review`。
+
+### 计划的分工
+
+`plan.workload[]` 说明工作如何分配。每项有 `who`、`drafted`、`implemented`、`reviewed` 和 `share`，按 `share` 从高到低排列。
+
+- 计划为 `draft` 时是预估得到的分工。此后每次生成快照时由调用记录推算，不落盘。
+- `drafted` 是调用次数，包含修正和重拆。`implemented` 是最近一次由该成员实现的任务数，不含已放弃的任务。`reviewed` 是该成员至少给出过一次结论的任务数。
+- `share` 是估算工作量的百分比，与账号额度无关。
 
 ### 自动推进字段
 
@@ -352,6 +362,8 @@ curl -s http://127.0.0.1:4317/api/rpc \
 | 命令 | `crates/rt-protocol/src/rpc.rs` | `ui/src/protocol/commands.ts` | `Models/StudioCommand.swift` |
 | RPC 方法 | `crates/rt-server/src/rpc.rs` | `ui/src/protocol/rpc.ts` | `Engine/RpcMethods.swift` |
 | `metadata.study`、`metadata.plan` | `crates/rt-server/src/studies.rs`、`plans.rs`、`drafting.rs`、`repairs.rs` | `ui/src/state/room-views.ts` | `Models/StudyView.swift`、`PlanView.swift` |
+| `plan.workload`、`attempts[].work` | `crates/rt-plan/src/balance.rs`、`crates/rt-server/src/service.rs`、`task_loop.rs` | `ui/src/state/plan-workload.ts` | `Models/PlanWorkload.swift` |
+| `seats[].reason` 的文案 | `crates/rt-providers/src/final_reply.rs` | `ui/src/i18n/engine.ts` | `Models/EngineLabels.swift` |
 | `metadata.automation` | `crates/rt-server/src/automation.rs`、`draft_review.rs` | `ui/src/state/automation.ts` | `Models/AutomationView.swift` |
 | 收敛的 `waiting`、`absentSeats` 和节点状态 `CoolingDown` | `crates/rt-control/src/crd.rs`、`waiting.rs` | `ui/src/protocol/control.ts` | `Models/ControlModels.swift`、`QuotaModels.swift` |
 | `quota.*`、`metadata.quotaWaits`、`metadata.autoResumeQuota` | `crates/rt-protocol/src/quota.rs`、`crates/rt-server/src/quota/` | `ui/src/protocol/quota.ts`、`rpc.ts`、`ui/src/state/quota.ts` | `Models/QuotaModels.swift`、`Engine/RpcMethods.swift` |

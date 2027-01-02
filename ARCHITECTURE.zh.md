@@ -67,6 +67,8 @@ React 界面只通过 `HostBridge`（`ui/src/bridge/types.ts`）访问外部，m
 
 盲审调用（`Request.blind`）必须互相隔离，不能沿用已有会话，也不能把作者身份带进提示词。
 
+`Request.reply` 说明怎样才算完整的回复。研究和收敛必须交出带标签的终稿，过程说明不会被当成答卷，见[完整的回复](docs/backend-and-providers.zh.md#完整的回复)。
+
 ## 界面
 
 本节介绍 `ui/` 中的 React 界面，使用 React 19 和 Tailwind CSS v4，网页、Windows 桌面版和 Orca 插件共用一份产物。macOS 应用见[宿主](#macos-应用)一节。

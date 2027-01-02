@@ -14,6 +14,7 @@ struct PlanTasksView: View {
             Spacer()
             if !plan.progress.isEmpty { Text(summary).font(theme.small.monospacedDigit()).foregroundStyle(theme.muted) }
         }
+        WorkloadLine(plan: plan)
         TaskDAGCanvasView(tasks: plan.tasks, progress: plan.progress, selectedID: selectedTaskID) { id in
             selectedTaskID = id
             scrollTo(id)

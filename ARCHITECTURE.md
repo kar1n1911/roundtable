@@ -57,7 +57,7 @@ Each provider implements `ProviderAdapter` from `crates/rt-providers/src/trait_d
 | Method | Responsibility |
 |---|---|
 | `metadata` | Return the ID, display name, default role and effort, and capability profile |
-| `resolve_company` | Identify the model company so staffing can pair reviewers from different companies. A default implementation exists |
+| `resolve_company` | Identify the model company so that members of different companies review each other. A default implementation exists |
 | `discover` | Check local availability for automatic team formation |
 | `list_models` | List available models |
 | `build_invocation` | Convert a request to an executable name, arguments and stdin without a shell |
@@ -66,6 +66,8 @@ Each provider implements `ProviderAdapter` from `crates/rt-providers/src/trait_d
 Create an adapter file under `crates/rt-providers/src/adapters/` and register it in `adapters/mod.rs` and `registry.rs`. The UI reads `providers.list` automatically. See [Adding a provider](docs/backend-and-providers.md#adding-a-provider) for a code skeleton and full instructions.
 
 Isolate each blind call (`Request.blind`). Start a fresh session and omit author identities from the prompt.
+
+`Request.reply` says what counts as a complete answer. Studies and convergence need a tagged final text, so notes about the process are never taken for an answer. See [Complete replies](docs/backend-and-providers.md#complete-replies).
 
 ## React UI
 

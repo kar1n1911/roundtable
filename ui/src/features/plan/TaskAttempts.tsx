@@ -2,6 +2,7 @@
 import { StepText } from '../../components/StepText'
 import { FailureText } from '../../components/FailureText'
 import { Badge, Disclosure, Row } from '../../components/ui'
+import { attemptWorkText } from '../../state/plan-workload'
 import type { PlanTaskAttempt, PlanTaskProgress } from '../../state/room-views'
 import { formatElapsed } from '../convergence/run-view'
 import { FAILURE_LABELS, PLAN_STATE_LABELS, joinParts } from '../labels'
@@ -10,7 +11,8 @@ import { t } from '../../i18n'
 const resultOf = ({ state, kind }: PlanTaskAttempt): string =>
   (state === 'failed' ? FAILURE_LABELS[kind] : PLAN_STATE_LABELS[state]) ?? (kind || state)
 
-function Attempt({ attempt }: { attempt: PlanTaskAttempt }) {
+export function Attempt({ attempt }: { attempt: PlanTaskAttempt }) {
+  const work = attemptWorkText(attempt.work)
   return (
     <li className="flex flex-col gap-1">
       <Row>
@@ -25,6 +27,7 @@ function Attempt({ attempt }: { attempt: PlanTaskAttempt }) {
           )}
         </span>
       </Row>
+      {work && <p className="text-xs break-words text-muted">{work}</p>}
       {attempt.error && <FailureText text={attempt.error} />}
     </li>
   )

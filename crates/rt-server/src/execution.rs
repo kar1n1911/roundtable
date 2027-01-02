@@ -63,13 +63,11 @@ impl AppService {
         if plan.branch.is_none() {
             let quotas = self.quota.read().clone();
             let configs = rt_providers::config::load(&self.data_dir)?;
-            let estimate = forecast_with_config(&plan.spec, &members, &quotas, &configs)?;
+            let estimate =
+                forecast_with_history(&plan.spec, &members, &quotas, &configs, &plan.automation.drafting)?;
             for (name, cost) in estimate.cost {
                 if let Some(reading) = quotas.get(&name) {
-                    ensure!(
-                        allowed(reading.remaining_percent, cost, false),
-                        "额度不足，等待重置"
-                    );
+                    ensure!(allowed(reading.remaining_percent, cost, false), "额度不足，等待重置");
                 }
             }
             let name = format!("roundtable/{}", uuid::Uuid::new_v4());
@@ -89,10 +87,7 @@ impl AppService {
                 !plan.target.is_empty() && git.command(&["status", "--porcelain"]).await?.is_empty(),
                 "自动批准需要干净的项目分支"
             );
-            ensure!(
-                self.state.automation(&plan.room)? == (true, true),
-                "自动批准已关闭"
-            );
+            ensure!(self.state.automation(&plan.room)? == (true, true), "自动批准已关闭");
         }
         plan.status = "running".into();
         plan.error.clear();

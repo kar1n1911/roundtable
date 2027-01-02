@@ -59,6 +59,17 @@ export const PLAN = {
   // Tasks
   '任务 · {count}': 'Tasks · {count}',
   '已完成 {finishedCount} / {countedCount}': '{finishedCount} of {countedCount} done',
+  分工: 'Work split',
+  预计分工: 'Planned split',
+  '起草 {count}': 'drafts {count}',
+  '实现 {count}': 'implements {count}',
+  '复核 {count}': 'reviews {count}',
+  '按任务大小和调用次数估算的工作量占比，不是账号额度':
+    'Share of the work, estimated from task sizes and model calls. This is not account quota.',
+  '{who} 实现': '{who} implemented',
+  '{who} 复核': '{who} reviewed',
+  '{who} 复核未完成': '{who} did not finish the review',
+  未到复核: 'not reviewed yet',
   任务依赖图: 'Task dependency graph',
   在依赖图中标出: 'Show in the graph',
   依赖: 'Needs',

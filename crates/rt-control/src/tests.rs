@@ -1,4 +1,5 @@
 mod concurrency;
+mod balance;
 mod quota;
 use crate::{
     Call, ControlPlane, MockExecutor, PeerExecutor, RunRequest, Stage, crd::*, executor::Response,

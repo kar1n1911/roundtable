@@ -14,11 +14,18 @@ pub fn company(model: &str) -> CompanyId {
 pub fn build(request: &Request, call: &mut Invocation) {
     let read = request.permission == WorkspacePermission::Read;
     let mode = if read { "plan" } else { "accept-edits" };
-    let settings = if read {
-        serde_json::json!({"toolPermission":"request-review","allowNonWorkspaceAccess":false,"permissions":{"deny":["command(*)","write_file(*)"]}})
+    let path = request
+        .workspace_bound
+        .then(|| request.cwd.canonicalize().ok())
+        .flatten();
+    let settings = settings(request.permission, path.as_deref(), cfg!(target_os = "macos"));
+    call.stdin.push_str(if settings["toolPermission"] == "request-review" {
+        "\n使用内置文件读取、目录和搜索工具，不调用终端或需要确认的工具。"
+    } else if read {
+        "\n只在工作区内只读检索。可用沙箱终端列目录和搜索，禁止写入。工具受限时说明证据缺口并交付终稿。"
     } else {
-        serde_json::json!({"toolPermission":"proceed-in-sandbox","allowNonWorkspaceAccess":request.permission==WorkspacePermission::Full})
-    };
+        "\n仅在授权范围内读取和编辑，优先使用内置文件工具，避免需要确认的操作。"
+    });
     call.args = [
         "--sandbox",
         "--mode",
@@ -32,8 +39,7 @@ pub fn build(request: &Request, call: &mut Invocation) {
     .to_vec();
     call.args.push(settings.to_string());
     options(request, &mut call.args, false);
-    call.args
-        .extend(["-p".into(), std::mem::take(&mut call.stdin)]);
+    call.args.extend(["-p".into(), std::mem::take(&mut call.stdin)]);
 }
 pub async fn models(cfg: &config::ProviderConfig) -> Result<Vec<String>> {
     let program = cfg
@@ -99,10 +105,16 @@ pub(crate) fn exhausted_window(report: &str, model: &str, now: i64) -> Option<Qu
     static COLOR: std::sync::LazyLock<regex::Regex> =
         std::sync::LazyLock::new(|| regex::Regex::new("\x1b\\[[0-9;]*m").unwrap());
     let report = COLOR.replace_all(report, "");
-    let group = if is_gemini(model) { "gemini models" } else { "claude and gpt models" };
+    let group = if is_gemini(model) {
+        "gemini models"
+    } else {
+        "claude and gpt models"
+    };
     let rows = report.lines().filter_map(|line| {
         let cells: Vec<_> = line.split('\t').map(str::trim).collect();
-        let [name, label, left, reset, ..] = cells[..] else { return None };
+        let [name, label, left, reset, ..] = cells[..] else {
+            return None;
+        };
         let left: f64 = left.trim_end_matches('%').trim().parse().ok()?;
         let at = chrono::DateTime::parse_from_rfc3339(reset).ok()?.timestamp_millis();
         if !name.eq_ignore_ascii_case(group) || left != 0. || at <= now {
@@ -125,4 +137,41 @@ pub(crate) fn exhausted_window(report: &str, model: &str, now: i64) -> Option<Qu
         source: QuotaSource::Usage,
         billing: false,
     })
+}
+
+fn settings(permission: WorkspacePermission, cwd: Option<&std::path::Path>, mac: bool) -> serde_json::Value {
+    use serde_json::json;
+    if permission != WorkspacePermission::Read {
+        return json!({"toolPermission":"proceed-in-sandbox","allowNonWorkspaceAccess":permission==WorkspacePermission::Full});
+    }
+    if mac
+        && let Some(path) = cwd.and_then(|p| p.to_str())
+        && !path.contains(['(', ')', '*', '\n', '\r'])
+        && path.starts_with('/')
+        && path != "/"
+    {
+        return json!({"toolPermission":"proceed-in-sandbox","allowNonWorkspaceAccess":false,"permissions":{"deny":[format!("write_file({path})")]}});
+    }
+    json!({"toolPermission":"request-review","allowNonWorkspaceAccess":false,"permissions":{"deny":["command(*)","write_file(*)"]}})
+}
+
+#[test]
+fn readonly_policy_requires_a_safe_directory_and_macos() {
+    use std::path::Path;
+    let read = WorkspacePermission::Read;
+    let root = Some(Path::new("/repo"));
+    let cfg = settings(read, root, true);
+    assert_eq!(cfg["permissions"]["deny"][0], "write_file(/repo)");
+    assert_eq!(cfg["toolPermission"], "proceed-in-sandbox");
+    assert_eq!(cfg["allowNonWorkspaceAccess"], false);
+    for cfg in [
+        settings(read, root, false),
+        settings(read, None, true),
+        settings(read, Some(Path::new("/x(*)")), true),
+    ] {
+        assert_eq!(
+            cfg["permissions"]["deny"],
+            serde_json::json!(["command(*)", "write_file(*)"])
+        );
+    }
 }

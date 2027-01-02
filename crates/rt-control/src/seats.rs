@@ -26,10 +26,7 @@ fn seat(id: &str, configs: &rt_providers::config::Configs) -> Result<PeerNode> {
     if let Some(cfg) = configs.get(runtime).filter(|cfg| cfg.custom) {
         let role = alias.unwrap_or("analyst");
         ensure!(
-            !role.is_empty()
-                && role
-                    .chars()
-                    .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_')),
+            !role.is_empty() && role.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_')),
             "无效角色"
         );
         let role = ROLES.iter().find(|r| r.0 == role).map_or(role, |r| r.1);
@@ -51,9 +48,7 @@ fn seat(id: &str, configs: &rt_providers::config::Configs) -> Result<PeerNode> {
     let id = id.trim().replace(':', "-");
     let (runtime, alias) = id
         .split_once('-')
-        .map_or((id.as_str(), None), |(runtime, alias)| {
-            (runtime, Some(alias))
-        });
+        .map_or((id.as_str(), None), |(runtime, alias)| (runtime, Some(alias)));
     let (company, role) = match runtime {
         "claude" => ("anthropic", "架构"),
         "codex" => ("openai", "工程"),
@@ -86,18 +81,12 @@ fn seat(id: &str, configs: &rt_providers::config::Configs) -> Result<PeerNode> {
     ))
 }
 
-pub(crate) fn nodes(
-    ids: Vec<String>,
-    configs: &rt_providers::config::Configs,
-) -> Result<Vec<PeerNode>> {
+pub(crate) fn nodes(ids: Vec<String>, configs: &rt_providers::config::Configs) -> Result<Vec<PeerNode>> {
     ensure!(!ids.is_empty(), "至少选择一个节点");
     let mut nodes = Vec::<PeerNode>::new();
     for id in ids {
         let node = seat(&id, configs)?;
-        ensure!(
-            !nodes.iter().any(|n| n.meta.name == node.meta.name),
-            "节点重复"
-        );
+        ensure!(!nodes.iter().any(|n| n.meta.name == node.meta.name), "节点重复");
         nodes.push(node);
     }
     Ok(nodes)
@@ -110,20 +99,22 @@ pub(crate) fn reviewer(
     nodes: &[PeerNode],
     author: &str,
     company: &str,
-    start: usize,
+    load: &crate::balance::Load,
 ) -> Option<usize> {
     let other_company = nodes
         .iter()
         .any(|n| n.status.state != "Degraded" && n.spec.company != company);
+    let start = nodes.iter().position(|n| n.meta.name == author).map_or(0, |i| i + 1);
     (0..nodes.len())
-        .map(|k| (start + k) % nodes.len())
-        .find(|&j| {
+        .filter(|&j| {
             let n = &nodes[j];
-            n.status.state == "Ready"
-                && if other_company {
-                    n.spec.company != company
-                } else {
-                    n.meta.name != author
-                }
+            n.status.state == "Ready" && n.meta.name != author && (!other_company || n.spec.company != company)
+        })
+        .min_by_key(|&j| {
+            (
+                nodes[j].status.last_error.is_some(),
+                load.at(j),
+                (j + nodes.len() - start) % nodes.len(),
+            )
         })
 }

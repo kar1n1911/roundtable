@@ -71,6 +71,11 @@ pub struct Request {
     pub prompt: String,
     pub port: Option<u16>,
     pub blind: bool,
+    pub reply: crate::ReplyContract,
+    /// Only explicit workspaces may grant sandboxed terminal access to read-only agy.
+    pub workspace_bound: bool,
+    /// Transport attempts, excluding local cooldown refusals.
+    pub invocations: Option<std::sync::Arc<std::sync::atomic::AtomicU32>>,
     /// The user asked for this very call, so a resting account is tried anyway.
     pub by_hand: bool,
     /// Codex allocates its own thread id on the first persistent invocation.

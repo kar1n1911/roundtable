@@ -76,6 +76,9 @@ impl Guard {
         let mut waited = 0;
         let mut round = 0;
         loop {
+            if let Some(count) = &request.invocations {
+                count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
             let error = match self.inner.invoke(request.clone(), cancel.clone()).await {
                 Ok(text) => return Ok(text),
                 Err(error) => error,

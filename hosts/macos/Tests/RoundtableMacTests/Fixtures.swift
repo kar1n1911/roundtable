@@ -43,6 +43,7 @@ enum Fixtures {
         }
         return """
             {"room":"main","version":1,"status":"draft","goal":"原想法","specHash":"abc",
+             "workload":[{"who":"codex","implemented":11,"share":60},{"who":"claude","reviewed":16,"share":40}],
              "tasks":[],"spec":{"goal":"目标","constraints":"","tasks":[\(tasks.joined(separator: ","))]}}
             """
     }

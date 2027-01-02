@@ -15,6 +15,7 @@ import { IDLE_STATES } from './task-graph'
 import { canDrop } from './plan-recovery'
 import { TaskAttempts } from './TaskAttempts'
 import { TaskGraphView, taskCardId } from './TaskGraphView'
+import { WorkloadLine } from './WorkloadLine'
 import { t } from '../../i18n'
 
 const FINISHED_STATES = new Set(['integrated', 'approved', 'dropped'])
@@ -192,6 +193,7 @@ export function PlanTasks({ plan }: { plan: PlanView }) {
         <h3 className="text-[17px]">{t('任务 · {count}', { count: tasks.length })}</h3>
         <ProgressSummary plan={plan} tasks={tasks} />
       </Row>
+      <WorkloadLine plan={plan} />
       <TaskGraphView plan={plan} selectedId={selectedId} onSelect={setChosenId} />
       {ordered.map((task) => (
         <TaskCard

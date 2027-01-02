@@ -9,7 +9,11 @@ use rt_protocol::{StudyPhase::*, WorkflowMode::*, *};
 use rt_providers::quota::QuotaExhausted;
 use tokio::sync::mpsc;
 fn document(body: &str) -> PublishedDocument {
-    PublishedDocument { label: "A".into(), who: "作者".into(), body: body.into() }
+    PublishedDocument {
+        label: "A".into(),
+        who: "作者".into(),
+        body: body.into(),
+    }
 }
 #[test]
 fn blind() {
@@ -69,6 +73,7 @@ fn study(names: &[&str], mode: WorkflowMode) -> Study {
         source: None,
         rationale: String::new(),
         failed: vec![],
+        reasons: Default::default(),
         incomplete: false,
         materials: Materials::new(),
         published: vec![],
@@ -130,7 +135,10 @@ async fn resting_seat_waits_until_the_others_are_saved() -> rt_infra::Result<()>
     assert!(!last.to_string().contains("private"));
     let saved: StudyCheckpoint = serde_json::from_value(last)?;
     let mut study = saved.restore(vec![])?;
-    assert_eq!((study.phase, study.answers.len(), study.missing().len()), (Answer, 2, 0));
+    assert_eq!(
+        (study.phase, study.answers.len(), study.missing().len()),
+        (Answer, 2, 0)
+    );
     assert!(study.retry("乙"));
     assert_eq!(study.missing(), ["乙"]);
     assert!(!study.prompt("乙")?.contains("观点"));
@@ -162,7 +170,53 @@ fn replacement_has_its_own_identity() -> rt_infra::Result<()> {
     assert_eq!(study.missing(), ["丁"]);
     study.answers.insert("丁".into(), "四".into());
     let report = study.report();
-    let labels: Vec<_> = report.documents.iter().map(|doc| (doc.who.as_str(), doc.label.as_str())).collect();
+    let labels: Vec<_> = report
+        .documents
+        .iter()
+        .map(|doc| (doc.who.as_str(), doc.label.as_str()))
+        .collect();
     assert_eq!(labels, [("甲", "A"), ("丁", "D"), ("丙", "C")]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn incomplete_answer_never_reaches_a_report()->rt_infra::Result<()>{
+    use rt_providers::{Gap,IncompleteReply};
+    use std::sync::{Arc,atomic::{AtomicUsize,Ordering}};
+    for recover in [false,true]{
+        let mut s=study(&["甲","乙"],Quick);
+        s.recover=recover;
+        let count=Arc::new(AtomicUsize::new(0));
+        let n=count.clone();
+        let call=move |name:String,prompt:String,_phase|{
+            let n=n.clone();
+            async move{
+                let payload:serde_json::Value=serde_json::from_str(&prompt)?;
+                if name=="乙"{
+                    let i=n.fetch_add(1,Ordering::Relaxed);
+                    assert_eq!(payload["question"].as_str().unwrap().contains("不要调用终端"),i>0);
+                    assert!(!prompt.contains("甲的独立答卷"));
+                    return Err(IncompleteReply(Gap::CommandDenied).into());
+                }
+                Ok("甲的独立答卷".into())
+            }
+        };
+        let (tx,rx)=mpsc::channel(4);
+        let token=Default::default();
+        let result=run(&mut s,rx,&token,call,|s,_|{
+            if !s.failed.is_empty(){
+                assert!(!s.answers.contains_key("乙"));
+                let check:StudyCheckpoint=serde_json::from_value(s.checkpoint())?;
+                let mut restored=check.restore(vec![])?;
+                assert_eq!(restored.reasons["乙"],"命令请求被拒绝，没有交出终稿");
+                assert!(restored.retry("乙") && restored.reasons.is_empty());
+                tx.try_send(Control::Skip("乙".into())).unwrap();
+            }
+            Ok(())
+        });
+        assert_eq!(tokio::time::timeout(LIMIT,result).await??,Ended::Finished);
+        assert!(s.reasons.is_empty());
+        assert_eq!(count.load(Ordering::Relaxed),if recover{3}else{2});
+    }
     Ok(())
 }

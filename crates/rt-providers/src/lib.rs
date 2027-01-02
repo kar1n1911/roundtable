@@ -1,3 +1,5 @@
+pub mod final_reply;
+pub use final_reply::*;
 pub mod adapters;
 pub mod quota;
 pub mod registry;
@@ -9,6 +11,6 @@ pub mod config;
 pub mod diagnostics;
 mod status_cache;
 pub use parking_lot::Mutex as SyncMutex;
-pub mod live_test;
 mod cli_probe;
+pub mod live_test;
 mod validation;

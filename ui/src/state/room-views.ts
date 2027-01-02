@@ -13,6 +13,7 @@ import type {
   WorkflowMode,
 } from '../protocol/types'
 import { readAutomation } from './automation'
+import { type AttemptWork, type WorkloadShare, readAttemptWork, readWorkload } from './plan-workload'
 import { isWaiting, planWait, studyWait, waitsOf } from './quota'
 import {
   asNumber,
@@ -62,6 +63,7 @@ export interface PlanTaskAttempt {
   error: string
   calls: number
   elapsedMs: number
+  work: AttemptWork[]
 }
 
 export interface PlanTaskProgress {
@@ -98,6 +100,7 @@ export interface PlanView {
   notice: string
   summary: string
   forecast: string
+  workload: WorkloadShare[]
   spec: PlanGraphSpec | null
   progress: Map<string, PlanTaskProgress>
   branch: PlanBranchView | null
@@ -183,6 +186,7 @@ function readAttempt(record: JsonRecord): PlanTaskAttempt {
     error: asText(record.error),
     calls: asNumber(record.calls) ?? 0,
     elapsedMs: asNumber(record.elapsedMs) ?? 0,
+    work: readAttemptWork(record.work),
   }
 }
 
@@ -229,6 +233,7 @@ export function readPlan(snapshot: RoomSnapshot): PlanView | null {
     notice: asText(plan.notice),
     summary: asText(plan.summary),
     forecast: asText(asRecord(plan.forecast)?.text ?? plan.forecast),
+    workload: readWorkload(plan.workload),
     spec: readPlanSpec(plan.spec),
     progress: new Map(progress),
     branch: readBranch(plan.branch),

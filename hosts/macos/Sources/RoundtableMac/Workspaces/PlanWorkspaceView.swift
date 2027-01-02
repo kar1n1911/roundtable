@@ -90,7 +90,7 @@ private struct PlanHeader: View {
                         Labels.planState(plan.status),
                         ["draft", "blocked", "failed"].contains(plan.status) ? \.warn : \.good)
                 }
-                if !plan.forecast.isEmpty { Badge(plan.forecast) }
+                if !plan.forecast.isEmpty { Badge(Labels.diagnostic(plan.forecast)) }
                 Spacer()
                 AutoModeSwitch()
                 if plan.status == "running" {

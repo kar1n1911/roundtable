@@ -10,9 +10,9 @@ pub fn advance(phase: StudyPhase, mode: WorkflowMode, documents: &[PublishedDocu
         Answer => Review,
         Review
             if mode == WorkflowMode::Full
-                || documents.iter().any(|doc| {
-                    !doc.body.trim_start().starts_with("[OK]") || doc.body.contains("[DISPUTE]")
-                }) =>
+                || documents
+                    .iter()
+                    .any(|doc| !doc.body.trim_start().starts_with("[OK]") || doc.body.contains("[DISPUTE]")) =>
         {
             Verify
         }
@@ -36,6 +36,8 @@ pub struct Study {
     pub source: Option<ContinuationSource>,
     pub rationale: String,
     pub failed: Vec<String>,
+    #[serde(default)]
+    pub reasons: std::collections::BTreeMap<String, String>,
     pub incomplete: bool,
     #[serde(skip)]
     pub materials: Materials,
@@ -72,6 +74,7 @@ impl Study {
     }
     /// Gives a failed or resting seat another chance.
     pub fn retry(&mut self, name: &str) -> bool {
+        self.reasons.remove(name);
         let held = self.failed.len() + self.resting.len();
         self.failed.retain(|failed| failed != name);
         self.resting.retain(|seat| seat.who != name);
@@ -93,6 +96,7 @@ impl Study {
         self.answers.clear();
         self.resting.clear();
         self.failed.clear();
+        self.reasons.clear();
     }
     /// Gives the open seat of `former` to `name`, who keeps their own identity.
     pub fn replace(&mut self, former: &str, name: &str) -> Result<()> {
@@ -104,7 +108,11 @@ impl Study {
                 !self.roster.iter().any(|who| who == name),
                 "该成员已参与本轮盲审，不能再占一个席位，请选择其他成员"
             );
-            let index = self.participants.iter().position(|who| who == former).context("席位不存在")?;
+            let index = self
+                .participants
+                .iter()
+                .position(|who| who == former)
+                .context("席位不存在")?;
             ensure!(self.roster.len() < 26, "参与者过多");
             self.participants[index] = name.into();
             self.roster.push(name.into());
@@ -139,7 +147,11 @@ impl Study {
                     body = format!("{SKIPPED}\n{body}");
                 }
                 let index = self.roster.iter().position(|name| name == &who)?;
-                Some(PublishedDocument { label: char::from(b'A' + index as u8).to_string(), who, body })
+                Some(PublishedDocument {
+                    label: char::from(b'A' + index as u8).to_string(),
+                    who,
+                    body,
+                })
             })
             .collect();
         Report {

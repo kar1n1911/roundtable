@@ -311,8 +311,8 @@ Snapshot fields use camelCase.
 
 | Field | Contents |
 |---|---|
-| `study` | `round`, `question`, `phase`, `mode`, `participants`, `editor`, `budget`, `source`, `failed`, `incomplete`, `staffing` (selection rationale), `published` (published phases), `submitted` and `total` (answers of the current phase, omitted at the end), `seats[]` (`who`, `state`, `submitted`, `resetAtMs`). The `state` of a seat is the current phase, `failed` or `cooldown`. No answer text appears before publication |
-| `plan` | `version`, `status`, `goal` (the user's original words), `spec`, `specHash`, `repo`, `runner`, `base`, `target`, `branch`, `tasks[]`, `error`, `forecast`, `automation` (stored state, including `sourceRunId`) |
+| `study` | `round`, `question`, `phase`, `mode`, `participants`, `editor`, `budget`, `source`, `failed`, `incomplete`, `staffing` (selection rationale), `published` (published phases), `submitted` and `total` (answers of the current phase, omitted at the end), `seats[]` (`who`, `state`, `submitted`, `resetAtMs`, `reason`). The `state` of a seat is the current phase, `failed` or `cooldown`. `reason` tells why a seat handed in no final text, and is null otherwise. It is one of four fixed texts and never quotes the model. No answer text appears before publication |
+| `plan` | `version`, `status`, `goal` (the user's original words), `spec`, `specHash`, `repo`, `runner`, `base`, `target`, `branch`, `tasks[]`, `error`, `forecast`, `workload[]`, `automation` (stored state, including `sourceRunId`) |
 | `automation` | `enabled`, `allowAutoApprove`, `state`, `phase`, `taskId`, `attempt`, `attemptLimit`, `repairsUsed`, `repairLimit`, `callsUsed`, `elapsedMs`, `draftReview`, `log[]`, `needsUser`, `approval` |
 | `quotaWaits` | `QuotaWait[]` from `crates/rt-protocol/src/quota.rs`. Always present, usually empty. `kind` is `draft`, `plan`, `study` or `converge`, and `target` is the plan version, the study round or the `runId` |
 | `autoResumeQuota` | Boolean. Always present |
@@ -323,12 +323,22 @@ Snapshot fields use camelCase.
 
 ### Plan tasks
 
-Each entry in `plan.tasks[]` has `id`, `state`, `attempt`, `attempts[]` and `notes[]`, plus `feedback`, `error` and `awaitingDecision` when they apply. A task the engine has not reached has no entry.
+Each entry in `plan.tasks[]` has `id`, `state`, `attempt`, `attempts[]` and `notes[]`, plus `worker`, `reviewer`, `feedback`, `error` and `awaitingDecision` when they apply. `reviewer` is the assigned member and does not prove that a review took place. A task the engine has not reached has no entry.
 
 - Task states are `pending`, `working`, `interrupted`, `blocked`, `waiting_dependency`, `integrated` and `dropped`.
 - An `attempts[]` entry has `attempt`, `state` (`integrated`, `failed` or `interrupted`), `calls`, `elapsedMs` and `digest`. Unsuccessful ones add `kind`, `error` and `fingerprint`.
 - `kind` is `temporary`, `format`, `implementation`, `check`, `test`, `review`, `defect`, `environment`, `quota`, `login` or `safety`.
 - `notes[]` holds review suggestions that did not block the task.
+- `attempts[].work[]` lists the model calls of an attempt in order: `who`, `model`, `account`, `kind` (`implement` or `review`), `calls`, `elapsedMs` and `load`. `verdict` (`OK`, `OK_WITH_NOTES` or `DISPUTE`) is present only after a valid review. A repeated request has its own entry. `calls` is above 1 when the engine called the model again by itself after a rate limit. Attempts from older versions have no `work`.
+- `plan.automation.drafting[]` has the same structure with the kinds `draft` and `draft_review`.
+
+### Plan workload
+
+`plan.workload[]` shows how the work is split. Each entry has `who`, `drafted`, `implemented`, `reviewed` and `share`, sorted by `share` in descending order.
+
+- For a `draft` it is the expected split from the forecast. Afterwards the engine derives it from the recorded calls for every snapshot and does not store it.
+- `drafted` counts calls, including corrections and a resize. `implemented` counts the tasks a member implemented last, without dropped ones. `reviewed` counts the tasks it gave at least one verdict on.
+- `share` is a percentage of the estimated work and says nothing about the quota of an account.
 
 ### Automation fields
 
@@ -352,6 +362,8 @@ The project maintains all three implementations by hand. Update the correspondin
 | Commands | `crates/rt-protocol/src/rpc.rs` | `ui/src/protocol/commands.ts` | `Models/StudioCommand.swift` |
 | RPC methods | `crates/rt-server/src/rpc.rs` | `ui/src/protocol/rpc.ts` | `Engine/RpcMethods.swift` |
 | `metadata.study`, `metadata.plan` | `crates/rt-server/src/studies.rs`, `plans.rs`, `drafting.rs`, `repairs.rs` | `ui/src/state/room-views.ts` | `Models/StudyView.swift`, `PlanView.swift` |
+| `plan.workload`, `attempts[].work` | `crates/rt-plan/src/balance.rs`, `crates/rt-server/src/service.rs`, `task_loop.rs` | `ui/src/state/plan-workload.ts` | `Models/PlanWorkload.swift` |
+| Reasons in `seats[].reason` | `crates/rt-providers/src/final_reply.rs` | `ui/src/i18n/engine.ts` | `Models/EngineLabels.swift` |
 | `metadata.automation` | `crates/rt-server/src/automation.rs`, `draft_review.rs` | `ui/src/state/automation.ts` | `Models/AutomationView.swift` |
 | `waiting`, `absentSeats` and the node state `CoolingDown` in convergence | `crates/rt-control/src/crd.rs`, `waiting.rs` | `ui/src/protocol/control.ts` | `Models/ControlModels.swift`, `QuotaModels.swift` |
 | `quota.*`, `metadata.quotaWaits`, `metadata.autoResumeQuota` | `crates/rt-protocol/src/quota.rs`, `crates/rt-server/src/quota/` | `ui/src/protocol/quota.ts`, `rpc.ts`, `ui/src/state/quota.ts` | `Models/QuotaModels.swift`, `Engine/RpcMethods.swift` |

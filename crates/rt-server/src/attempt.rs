@@ -14,6 +14,7 @@ use std::path::Path;
 pub(crate) struct Staff {
     pub worker: MemberRecord,
     pub reviewer: MemberRecord,
+    pub backup: Option<MemberRecord>,
 }
 fn missing(text: &str) -> anyhow::Error {
     Failure(Kind::Environment, text.into()).into()
@@ -29,6 +30,7 @@ impl AppService {
         members: &[MemberRecord],
         repair: &mut Repair,
         calls: &Calls<'_>,
+        plan: &crate::plans::Plan,
     ) -> Result<Staff> {
         let members = self.with_cooldowns(members.to_vec())?;
         let quotas = self.quota.read().clone();
@@ -40,13 +42,25 @@ impl AppService {
         let author = saved
             .as_ref()
             .and_then(|saved| members.iter().find(|m| enabled(m) && saved.stamp.author.matches(m)));
-        let choose = |members, kind, author| choose(members, &quotas, kind, author, true, &calls.configs);
+        let ledger =
+            rt_plan::balance::Ledger::derive(&plan.automation.drafting, &plan.tasks, &plan.spec, &members);
+        let terms = Terms {
+            quotas: &quotas,
+            configs: &calls.configs,
+            ledger: &ledger,
+            features: calls.features,
+            started: true,
+        };
+        let choose = |members, kind, author| terms.pick(members, kind, author, None);
         let work = kind(task);
         let worker = match author.filter(|_| saved.as_ref().is_some_and(|saved| saved.is_frozen())) {
             // The draft is complete, so its author does not have to answer.
             Some(author) => author,
             None => {
                 let fixed = named(&row["replacement"]["worker"]);
+                if row["replacement"]["worker"].is_string() && fixed.is_none() {
+                    return Err(missing("指定的执行者不可用"));
+                }
                 let original = || named(&row["worker"]).filter(|_| started);
                 let choice = match fixed {
                     Some(member) => choose(std::slice::from_ref(member), work, None),
@@ -77,15 +91,40 @@ impl AppService {
             store.stamp.author = Seat::from(worker);
         }
         let fixed = named(&row["replacement"]["reviewer"]);
-        let reviewer = match fixed.filter(|peer| independent(&calls.configs, worker, peer)) {
-            Some(reviewer) => reviewer,
-            None => match choose(&members, TaskKind::Review, Some(worker)) {
-                // The task can still be implemented while its reviewer rests.
-                Choice::Ready(member) | Choice::Resting(member) => member,
+        let previous = named(&row["reviewer"])
+            .filter(|m| started && independent(&calls.configs, worker, m))
+            .map(|m| m.who.as_str());
+        let reviewer = match fixed {
+            // The choice of the user stands while the account rests. The task waits for it then.
+            Some(member) if independent(&calls.configs, worker, member) => member,
+            _ if row["replacement"]["reviewer"].is_string() => {
+                return Err(missing("指定的复核者不再符合独立性要求"));
+            }
+            _ => match terms.pick(&members, TaskKind::Review, Some(worker), previous) {
+                Choice::Ready(m) | Choice::Resting(m) => m,
                 Choice::Missing => return Err(missing("没有可用复核者")),
             },
         };
-        Ok(Staff { worker: worker.clone(), reviewer: reviewer.clone() })
+        let cross = other_company(&calls.configs, worker, reviewer);
+        let alternatives: Vec<_> = members
+            .iter()
+            .filter(|m| {
+                fixed.is_none()
+                    && m.who != reviewer.who
+                    && independent(&calls.configs, worker, m)
+                    && (!cross || other_company(&calls.configs, worker, m))
+            })
+            .cloned()
+            .collect();
+        let backup = match terms.pick(&alternatives, TaskKind::Review, Some(worker), None) {
+            Choice::Ready(m) => Some(m.clone()),
+            _ => None,
+        };
+        Ok(Staff {
+            worker: worker.clone(),
+            reviewer: reviewer.clone(),
+            backup,
+        })
     }
 
     pub(crate) async fn attempt(
@@ -96,20 +135,32 @@ impl AppService {
         (retry, repair): (&runner::TaskRetryContext, &mut Repair),
         calls: &Calls<'_>,
     ) -> Result<String> {
-        runner::run_attempt(root, task, runner, calls.cancel, Some(retry), repair, |path, review, prompt| {
-            let peer = if review { &staff.reviewer } else { &staff.worker };
-            let path = path.to_owned();
-            async move {
-                let work = if review { TaskKind::Review } else { kind(task) };
-                let before = calls.used();
-                let result = calls.ask(peer, &path, prompt, !review, review).await;
-                if let Some(reading) = self.quota.write().get_mut(&peer.who) {
-                    reading.remaining_percent -=
-                        rt_providers::profile(&peer.runtime).cost[&work] * (calls.used() - before) as f64;
+        runner::run_attempt(
+            root,
+            task,
+            runner,
+            calls.cancel,
+            Some(retry),
+            repair,
+            |path, review, prompt| {
+                let peer = if review { &staff.reviewer } else { &staff.worker };
+                let path = path.to_owned();
+                async move {
+                    let copy = (review && staff.backup.is_some())
+                        .then(|| rt_plan::sandbox::Sandbox::export(&path, task.files.iter().chain(&task.inputs)))
+                        .transpose()?;
+                    let result = calls.ask(peer, &path, prompt.clone(), !review, review).await;
+                    if review
+                        && result.as_ref().is_err_and(|e| Kind::of(e) == Kind::Format)
+                        && let (Some(backup), Some(copy)) = (&staff.backup, copy)
+                    {
+                        // A fresh copy prevents the first reviewer from affecting the second.
+                        return calls.ask_backup(backup, &copy.root, prompt).await;
+                    }
+                    result
                 }
-                result
-            }
-        })
+            },
+        )
         .await
     }
 }

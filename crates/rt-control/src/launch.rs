@@ -66,6 +66,7 @@ impl ControlPlane {
         });
         let ports = settings.members.iter().map(|m| (m.who.clone(), m.port));
         let mut engine = Engine {
+            leases: Default::default(),
             terms,
             ports: ports.collect(),
             limits: Default::default(),

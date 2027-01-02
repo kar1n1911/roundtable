@@ -122,5 +122,9 @@ enum QuotaDiagnostics {
         "统一交付已完成，曾因额度不足缺席：{0}": "The unified result is ready. Absent for lack of quota: {0}",
         "{0} 第 {1} 稿等待额度": "{0}, attempt {1}: waiting for quota",
         "{0} 额度不足，等待审稿": "{0} is out of quota. The review waits",
+        // The size of planned tasks
+        "预计 {0} 分钟": "About {0} minutes",
+        "{0} 较大，涉及 {1} 个文件": "{0} is large and covers {1} files",
+        "小任务过多：{0}": "Too many small tasks: {0}",
     ]
 }

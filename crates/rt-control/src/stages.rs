@@ -97,6 +97,7 @@ impl ControlPlane {
         let context = json!({"goal":run.charter.spec.goal,"stage":target.content,"priorExplanations":history,
             "rfc":run.rfc.status,"relatedWork":if kind=="delivery"{Some(&run.work_items)}else{None}});
         let call = Call {
+            workspace_bound: settings.project.is_some(),
             stage: Stage::Explain,
             object: id.into(),
             attempt: 0,
